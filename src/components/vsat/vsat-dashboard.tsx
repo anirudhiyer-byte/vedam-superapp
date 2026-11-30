@@ -585,7 +585,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
             ) : appl === "interview_selected" ? (
               // #1: "Join interview" only clickable once a campus is selected
               <div className={`${leadCard} mb-4`}>
-                <h2 className="font-display text-[19px] font-extrabold">Interview {campus ? "aligned 🎉" : "— select your campus first"}</h2>
+                <h2 className="font-display text-[19px] font-extrabold">Interview {campus ? "aligned" : "— select your campus first"}</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">{campus ? `Campus: ${campus}. Your interview is aligned — join below.` : "Choose your campus to unlock the Join Interview button."}</p>
                 {!campus && (
                   <div className="mt-4 space-y-2">
@@ -595,8 +595,8 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                   </div>
                 )}
                 <button disabled={!campus || busy} onClick={() => track("vsat_join_interview")}
-                  className={`mt-4 ${campus ? btn : "inline-flex items-center justify-center rounded-xl bg-[#f0edf8] px-5 py-2.5 text-sm font-semibold text-[#b4adc4] cursor-not-allowed"}`}>
-                  {campus ? "Join interview" : "🔒 Join interview (select campus)"}
+                  className={`mt-4 ${campus ? btn : "inline-flex items-center justify-center gap-2 rounded-xl bg-[#f0edf8] px-5 py-2.5 text-sm font-semibold text-[#b4adc4] cursor-not-allowed"}`}>
+                  {campus ? "Join interview" : <><Lock size={16} />Join interview (select campus)</>}
                 </button>
               </div>
             ) : hasResults ? (
