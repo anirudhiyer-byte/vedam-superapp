@@ -49,9 +49,12 @@ JSON string with an `OVERALL` object + `SECTIONWISE` block; method GET or POST.
 - The `<secret>` path segment must equal `WHEEBOX_CALLBACK_SECRET`.
 - The candidate is matched by `emailId` in the payload (= our loginId = application
   id, or the registered email).
-- **mock vs main** is the `<kind>` path segment (one URL per kind). Anything other
-  than `mock` ⇒ **exam** — the safe default, because a mock result is student-visible
-  and a main-VSAT one must not be.
+- **mock vs main** comes from the **test** in the payload, not from the `<kind>` path
+  segment: `Test Id` (else test + domain name) is matched against every VSAT date's
+  Wheebox test (→ **exam**) and the mock test in the Exam Center (→ **mock**); an exam
+  match wins. A test we don't know is kept in the ledger only and touches no student.
+  Why: on 30 Nov 2026 the live account pushed a main-VSAT result (test 169872) to our
+  `/mock` URL. A mock result is student-visible and a main-VSAT one must not be.
 - Writes the admin-only `vsat_exam_results` ledger always; then **mock** →
   `mock_given` + `mock_result` (student-visible); **main VSAT** → `exam_given` +
   `exam_overall/_obtained_marks/_max_marks/_percentile/_sections` (**admin-only**).

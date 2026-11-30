@@ -162,3 +162,33 @@ export function studentMockResult(p: ParsedResult): Record<string, unknown> {
   // email-only link that errors ("invalid request") when opened directly.
   return out;
 }
+
+/** The tests we know: every VSAT date's Wheebox test, and the mock test (vsat_exam_dates / vsat_exam_settings). */
+export type KnownTests = {
+  exams: { testId: string | null; testName: string | null; domainName: string | null }[];
+  mock: { testId: string | null; testName: string | null; domainName: string | null } | null;
+};
+
+/**
+ * Is a pushed Wheebox result the MAIN VSAT or the MOCK? Decided by the TEST, not by the callback URL
+ * (on 30 Nov 2026 the live account pushed a main-VSAT result, test 169872, to our /mock URL).
+ *   1. Test id given → an exam date's test → "exam"; else the mock test → "mock".
+ *   2. No test id → the same by test name (+ domain, when both sides have one).
+ *   3. Exam wins a tie (a main result must never become student-visible).
+ *   4. Not a test we know → null: the caller keeps it in the admin ledger only and touches no student.
+ */
+export function resultKind(got: { testId: string | null; testName: string | null; domainName: string | null }, known: KnownTests): "exam" | "mock" | null {
+  const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+  const id = norm(got.testId);
+  if (id) {
+    if (known.exams.some((e) => norm(e.testId) === id)) return "exam";
+    if (known.mock && norm(known.mock.testId) === id) return "mock";
+    return null;
+  }
+  const name = norm(got.testName);
+  if (!name) return null;
+  const sameDomain = (d: string | null) => !norm(d) || !norm(got.domainName) || norm(d) === norm(got.domainName);
+  if (known.exams.some((e) => norm(e.testName) === name && sameDomain(e.domainName))) return "exam";
+  if (known.mock && norm(known.mock.testName) === name && sameDomain(known.mock.domainName)) return "mock";
+  return null;
+}

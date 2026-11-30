@@ -10,9 +10,11 @@
  * application_id, or the registered email) and `testName`.
  *
  * Guard: the <secret> path segment must equal WHEEBOX_CALLBACK_SECRET.
- * <kind> ("mock" | "exam") decides mock vs main — we register one URL per kind.
- * Anything other than "mock" is treated as EXAM, the safe default: a mock result is
- * student-visible and a main-VSAT result must never be.
+ * Mock vs main is decided by the TEST in the payload (`Test Id`, else test + domain name),
+ * matched against the VSAT dates' Wheebox tests and the mock test — NOT by <kind>: the live
+ * account pushed a main-VSAT result to our /mock URL (30 Nov 2026). An exam match wins, as a
+ * mock result is student-visible and a main-VSAT result must never be. A test we don't know
+ * is kept in the admin ledger only and touches no student.
  *
  * Student visibility (migration 0040): mock → application_manager.mock_result
  * (student-visible). main VSAT → admin-only exam_* columns + the ledger, never
@@ -21,7 +23,7 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/supabase/service";
 import { wheeboxCreds, wheeboxDecrypt } from "@/lib/wheebox/crypto";
-import { parseWheeboxResult, studentMockResult } from "@/lib/wheebox/exam";
+import { parseWheeboxResult, studentMockResult, resultKind, type KnownTests } from "@/lib/wheebox/exam";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -61,7 +63,9 @@ async function handle(req: Request, { params }: Params): Promise<NextResponse> {
   if (!secret) return json({ ok: false, code: "CALLBACK_NOT_CONFIGURED" }, 503);
   const { secret: urlSecret, kind: urlKind } = await params;
   if (!timingSafeEq(urlSecret ?? "", secret)) return json({ ok: false, code: "FORBIDDEN" }, 403);
-  const kind = urlKind === "mock" ? "mock" : "exam"; // anything else ⇒ exam (safe default)
+  // The URL's <kind> is only a hint, kept for the ledger of a result we can't place. Mock vs main is
+  // decided below by the TEST (see resultKind): the live account pushed a main-VSAT result to /mock.
+  const urlSaysMock = urlKind === "mock";
 
   const url = new URL(req.url);
   let testresult = url.searchParams.get("testresult");
@@ -94,7 +98,10 @@ async function handle(req: Request, { params }: Params): Promise<NextResponse> {
     "candidateId", "applicationId", "application_id"];
   const emailId = str(overall, idKeys) ?? str(payload, idKeys);
   const testName = str(overall, ["testName", "test_name"]) ?? str(payload, ["testName", "test_name"]);
-  const testId = str(overall, ["testId", "testNo", "test_id"]) ?? str(payload, ["testId", "testNo", "test_id"]);
+  // the live payload sends the id as "Test Id" (with a space)
+  const testIdKeys = ["testId", "Test Id", "testNo", "test_id"];
+  const testId = str(overall, testIdKeys) ?? str(payload, testIdKeys);
+  const domainName = str(overall, ["domainName", "domain_name"]) ?? str(payload, ["domainName", "domain_name"]);
   if (!emailId) {
     // Secret-guarded endpoint — echo the key NAMES we received (never values) so the
     // integrator can see which identifier field is missing/misnamed.
@@ -118,10 +125,21 @@ async function handle(req: Request, { params }: Params): Promise<NextResponse> {
     if (r.data) { app = r.data; break; }
   }
 
-  const isMock = kind === "mock";
+  // Mock or main VSAT, from the test (every VSAT date's Wheebox test vs the mock test).
+  const [{ data: dates }, { data: settings }] = await Promise.all([
+    admin.from("vsat_exam_dates").select("wheebox_test_id, test_name, domain_name"),
+    admin.from("vsat_exam_settings").select("mock_test_id, mock_test_name, mock_domain_name").eq("id", 1).maybeSingle(),
+  ]);
+  const known: KnownTests = {
+    exams: ((dates ?? []) as { wheebox_test_id: string | null; test_name: string | null; domain_name: string | null }[])
+      .map((d) => ({ testId: d.wheebox_test_id, testName: d.test_name, domainName: d.domain_name })),
+    mock: settings ? { testId: settings.mock_test_id ?? null, testName: settings.mock_test_name ?? null, domainName: settings.mock_domain_name ?? null } : null,
+  };
+  const kind = resultKind({ testId, testName, domainName }, known); // null = not a test we know
+  const isMock = kind ? kind === "mock" : urlSaysMock;
   const parsed = parseWheeboxResult(payload);
 
-  // Admin-only ledger — always, even if no applicant matched.
+  // Admin-only ledger — always, even if no applicant matched or the test is unknown.
   await admin.from("vsat_exam_results").insert({
     application_id: app?.application_id ?? emailId,
     lead_id: app?.lead_id ?? null,
@@ -135,9 +153,9 @@ async function handle(req: Request, { params }: Params): Promise<NextResponse> {
     raw: payload,
   });
 
-  // Update the application. OVERALL and SECTIONWISE may arrive in separate hits, so
-  // only write the fields present in THIS payload.
-  if (app?.lead_id) {
+  // Update the application — only for a test we know. OVERALL and SECTIONWISE may arrive in
+  // separate hits, so only write the fields present in THIS payload.
+  if (app?.lead_id && kind) {
     const hasOverall = parsed.overall !== null || parsed.obtainedMarks !== null || parsed.maxMarks !== null;
     const hasSections = Object.keys(parsed.sections).length > 0;
     if (isMock) {
@@ -157,7 +175,7 @@ async function handle(req: Request, { params }: Params): Promise<NextResponse> {
     }
   }
 
-  return json({ ok: true, matched: !!app?.lead_id, isMock });
+  return json({ ok: true, matched: !!app?.lead_id, isMock, kind: kind ?? "unknown_test", applied: !!(app?.lead_id && kind) });
 }
 
 export async function POST(req: Request, ctx: Params) { return handle(req, ctx); }
