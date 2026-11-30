@@ -16,7 +16,9 @@ GET    (same URL, with the result in the ?testresult= query — also supported)
 - **`<SECRET>`** — the shared callback secret we gave you. **This is the authentication.**
   It goes **in the URL path**, NOT in an `Authorization` header. There is no separate
   auth header. (If you added the key as a header earlier, that is why it failed.)
-- **`<KIND>`** — `mock` or `exam`. Use `mock` for the mock test, `exam` for the main VSAT.
+- **`<KIND>`** — `mock` or `exam`. Either works: we decide mock vs main VSAT from the
+  test in the result (`Test Id`, else test name + domain), so one URL can serve both tests.
+  Please always include `Test Id` in `OVERALL`.
 
 ## 2. Headers
 
