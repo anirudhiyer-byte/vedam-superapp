@@ -358,7 +358,10 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
     { label: "Gurugram campus brochure", icon: BookOpen, open: true, href: bHref("sushant-gurugram-brochure.pdf.pdf") },
     { label: "Sample papers", icon: FileText, open: paid, href: `${DOCS}/vsat-sample-paper.pdf` },
     { label: "Prep kit", icon: Books, open: paid, href: `${DOCS}/vsat-prep-kit.pdf` },
-    { label: "Mock test", icon: ClipboardPen, open: false, soon: true },
+    // Mock: "Soon" while the mock flag is off; once it is on, paid applicants in the exam phase jump to
+    // the mock card (vsat-exam-block) and the rest see it locked like the other paid-only links.
+    { label: "Mock test", icon: ClipboardPen, open: examFlags.mock && inExamPhase, soon: !examFlags.mock,
+      onClick: () => document.getElementById("vsat-exam")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
   ];
   if (formSubmitted) quickLinks.push({ label: "Application PDF", icon: Receipt, open: true, onClick: downloadApplicationPdf });
   if (offerActive) quickLinks.push({ label: "Offer letter", icon: Award, open: true });
@@ -553,7 +556,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 )}
               </div>
             ) : inExamPhase ? (
-              <div className="mb-4">
+              <div id="vsat-exam" className="mb-4 scroll-mt-4">
                 <div className="mb-2 flex items-center justify-between gap-2.5">
                   <h2 className="font-display text-[19px] font-extrabold">Your VSAT exam</h2>
                   <span className={pillGood}><span className="h-1.5 w-1.5 rounded-full bg-[#1f9d57]" />Fee paid</span>
