@@ -140,3 +140,35 @@ describe("resultKind (mock vs main VSAT, from the test — not the callback URL)
     expect(resultKind({ testId: "167696", testName: null, domainName: null }, { exams: [], mock: null })).toBeNull();
   });
 });
+
+describe("questions and per-section attempts (live account payload shape)", () => {
+  // Shape of a real push from the live account (25/26 Nov 2026), trimmed, two sections.
+  const payload = {
+    OVERALL: { "Test Id": "167696", obtainMark: "11.0", maximumMark: "200.0", percentage: "5.5", totalQuestion: "50", totalQuestionAttempted: 9 },
+    SECTIONWISE: [
+      { sectionName: "Algebra", markObtainInSection: "6.0", correctAttemptInSection: "2", incorrectAttemptInSection: "1", totalQuestionInSection: "4", leftBlankInSection: "1", totalQuestionAttempt: "9" },
+      { sectionName: "Logarithms", markObtainInSection: "0.0", correctAttemptInSection: "0", incorrectAttemptInSection: "0", totalQuestionInSection: "3", leftBlankInSection: "3", totalQuestionAttempt: "9" },
+    ],
+  };
+  it("parses questions attempted / total and attempts per section from correct + incorrect", () => {
+    const p = parseWheeboxResult(payload);
+    expect(p.questionsAttempted).toBe(9);
+    expect(p.questionsTotal).toBe(50);
+    expect(p.sectionAttempts).toEqual({ Algebra: 3, Logarithms: 0 });
+  });
+  it("falls back to questions − left blank when correct / incorrect are missing", () => {
+    const p = parseWheeboxResult({ SECTIONWISE: [{ sectionName: "CS", markObtainInSection: "1", totalQuestionInSection: "5", leftBlankInSection: "2" }] });
+    expect(p.sectionAttempts).toEqual({ CS: 3 });
+  });
+  it("stores them for the student: 'Questions attempted' + internal _attempts", () => {
+    const out = studentMockResult(parseWheeboxResult(payload));
+    expect(out["Questions attempted"]).toBe("9 / 50");
+    expect(out["_attempts"]).toEqual({ Algebra: 3, Logarithms: 0 });
+    expect(out["Score"]).toBe("11 / 200");
+  });
+  it("leaves the fields out when Wheebox sends no counts", () => {
+    const p = parseWheeboxResult({ OVERALL: { obtainMark: "3", maximumMark: "5" }, SECTIONWISE: [{ sectionName: "A", markObtainInSection: "3" }] });
+    expect("questionsAttempted" in p || "sectionAttempts" in p).toBe(false);
+    expect(Object.keys(studentMockResult(p))).toEqual(["Score", "Sections"]);
+  });
+});

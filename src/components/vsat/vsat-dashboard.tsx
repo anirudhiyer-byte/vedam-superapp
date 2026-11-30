@@ -5,10 +5,11 @@ import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
 import { track } from "@/lib/analytics/track";
 import { VsatFormFill } from "@/components/vsat/vsat-form-fill";
-import { VsatExamBlock } from "@/components/vsat/vsat-exam-block";
 import { HelpBox } from "@/components/vsat/help-box";
 import { offerPayable, type EnrollApp } from "@/lib/payments/enroll-fee";
 import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
+import { LaunchMessages, MockCard, SlotCard, StartExamButton, ui, useExamDates, useExamLaunch, useNow } from "@/components/vsat/vsat-exam-block";
+import { examWindow, istParts, timeLeft } from "@/lib/vsat/exam-window";
 
 type IconC = typeof ArrowRight;
 
@@ -37,13 +38,14 @@ function loadCashfree(mode: string): Promise<CashfreeCheckout> {
 
 // #11: pay + date-selection + form fill run in parallel, so they collapse into one
 // "Apply" step; then Give VSAT (flipped by the Wheebox result callback), then the rest.
+// Short labels for the horizontal stepper (redesign, Dec 2026).
 const MILESTONES = [
-  { key: "started", label: "Application started" },
-  { key: "apply", label: "Pay · Select date · Fill form" },
+  { key: "started", label: "Applied" },
+  { key: "apply", label: "Pay · date · form" },
   { key: "exam", label: "Give VSAT" },
-  { key: "result", label: "VSAT result" },
+  { key: "result", label: "Result" },
   { key: "interview", label: "Interview" },
-  { key: "counselling", label: "Counselling & offer" },
+  { key: "counselling", label: "Counselling" },
   { key: "enrolled", label: "Enroll" },
 ];
 
@@ -76,15 +78,16 @@ function useCountdown(endsAt: string | null): string | null {
 }
 
 // ── brand tokens (light, restrained: gradient only on the hero) ──────────────
+// ink #1b1030 · muted #6c6485 · grey text #7a7291 (≥ 4.5:1) · line #ece8f4 · violet #8a18ff · page #f6f4fa
 const HERO_GRAD = "linear-gradient(104deg,#f97d03 0%,#c200db 52%,#8a18ff 100%)";
-const card = "rounded-2xl border border-[#e9e4f2] bg-white p-5 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)]";
+const card = ui.card;
 const leadCard = `${card} border-t-[3px] border-t-[#8a18ff]`;
-const btn = "inline-flex items-center justify-center gap-2 rounded-xl bg-[#8a18ff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7312e0] disabled:opacity-50";
-const btnGhost = "inline-flex items-center justify-center gap-2 rounded-xl border border-[#e9e4f2] bg-white px-4 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff] disabled:opacity-50";
-const pillGood = "inline-flex items-center gap-1.5 rounded-md bg-[#eafaf1] px-2.5 py-1 text-xs font-bold text-[#1f9d57]";
-const pillOrange = "inline-flex items-center gap-1.5 rounded-md bg-[#fff3e6] px-2.5 py-1 text-xs font-bold text-[#f97d03]";
+const btn = "inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#8a18ff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2 disabled:opacity-50";
+const btnGhost = "inline-flex items-center justify-center gap-2 rounded-[12px] border border-[#ece8f4] bg-white px-4 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff] disabled:opacity-50";
+const pillGood = "inline-flex items-center gap-1.5 rounded-md bg-[#eafaf1] px-2.5 py-1 text-xs font-bold text-[#177a46]";
+const pillOrange = "inline-flex items-center gap-1.5 rounded-md bg-[#fff3e6] px-2.5 py-1 text-xs font-bold text-[#b26a00]";
 const iconTint = "grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-[#8a18ff]";
-const linkBox = "flex items-center gap-3 rounded-2xl border border-[#e9e4f2] bg-white p-3.5 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)] transition hover:border-[#8a18ff]";
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const firstName = (s: string) => (s || "").trim().split(/\s+/)[0] || "";
 
@@ -274,16 +277,27 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const countdown = useCountdown(quote?.within24h ? quote?.windowEndsAt ?? null : null);
   // #3 live countdown to the booked exam slot (null until a date is picked / after it passes)
   const examLeft = useCountdown(app ? ((app as Record<string, string>).vsat_slot_datetime_1 || null) : null);
+  // Exam dates / clock / test launcher — shared by the hero card and the slot + mock cards (hooks stay above the early returns).
+  const paidEarly = !!app && ((app as Record<string, unknown>).payment_stage_1 === "payment_approved" || (isAdmin && simPaid));
+  const { dates } = useExamDates(paidEarly);
+  const now = useNow();
+  const launcher = useExamLaunch(load);
+  const { clear: clearLaunch } = launcher;
+  // Once a test is completed, drop any lingering launch link / note (re-opening a finished test errors on Wheebox).
+  const mockGiven = (app as Record<string, unknown> | null)?.mock_given === true;
+  const examGivenFlag = (app as Record<string, unknown> | null)?.exam_given === true;
+  useEffect(() => { if (mockGiven || examGivenFlag) clearLaunch(); }, [mockGiven, examGivenFlag, clearLaunch]);
 
+  const WRAP = "mx-auto max-w-[1360px] px-4 py-5 sm:px-6 lg:px-10 lg:py-7";
   const BackBar = (
-    <div className="mb-4 flex items-center justify-between">
+    <div className="mb-5 flex items-center justify-between">
       <Image src="/vedam-logo.png" alt="Vedam School of Technology" width={200} height={70} className="h-8 w-auto" priority />
-      <Link href="/apply" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]"><ArrowLeft size={16} />Back</Link>
+      <Link href="/apply" className="inline-flex items-center gap-2 rounded-[12px] border border-[#ece8f4] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]"><ArrowLeft size={16} />Back</Link>
     </div>
   );
 
-  if (loading) return <div className="min-h-screen bg-[#f6f4fa]"><div className="mx-auto max-w-[1200px] px-4 py-5">{BackBar}<div className="py-10 text-[#6c6485]">Loading your dashboard…</div></div></div>;
-  if (!app) return <div className="min-h-screen bg-[#f6f4fa]"><div className="mx-auto max-w-[1200px] px-4 py-5">{BackBar}<div className="py-10 text-[#1b1030]">No VSAT application found. <a href="/apply" className="inline-flex items-center gap-1 font-semibold text-[#8a18ff] underline">Start one <ArrowRight size={15} /></a></div></div></div>;
+  if (loading) return <div className="min-h-screen bg-[#f6f4fa]"><div className={WRAP}>{BackBar}<div className="py-10 text-[#6c6485]">Loading your dashboard…</div></div></div>;
+  if (!app) return <div className="min-h-screen bg-[#f6f4fa]"><div className={WRAP}>{BackBar}<div className="py-10 text-[#1b1030]">No VSAT application found. <a href="/apply" className="inline-flex items-center gap-1 font-semibold text-[#8a18ff] underline">Start one <ArrowRight size={15} /></a></div></div></div>;
 
   const a = app as Record<string, string>;
   const ao = app as Record<string, unknown>;
@@ -296,7 +310,6 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const attempt2Unlocked = !!a.payment_stage_2 && a.payment_stage_2 !== "payment_not_initiated";
   const viewAppl = a[`application_stage_${perfAtt}`] || (perfAtt === 1 ? appl : "");
   const idx = activeIndex(viewAppl);
-  const pct = Math.round((idx / (MILESTONES.length - 1)) * 100);
   const payAmount = quote?.net ?? 1000;
   const showDiscount = !!quote && quote.discount > 0 && !paid;
 
@@ -331,22 +344,32 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const SB = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const bHref = (f: string) => (SB ? `${SB}/storage/v1/object/public/vsat-docs/${f}` : undefined);
   const formSubmitted = !!((a.form_data as { _meta?: { submitted?: boolean } } | undefined)?._meta?.submitted);
-  const quickLinks: { label: string; icon: IconC; open: boolean; href?: string; soon?: boolean; onClick?: () => void }[] = [
-    // NOTE: the brochure objects in the vsat-docs bucket are stored with a doubled
-    // ".pdf.pdf" extension (uploaded manually that way). Point at the real object
-    // names so the links resolve. If they're ever re-uploaded with clean names via
-    // the admin Documents panel, drop the extra ".pdf" here.
-    { label: "Pune campus brochure", icon: BookOpen, open: true, href: bHref("adypu-pune-brochure.pdf.pdf") },
-    { label: "Gurugram campus brochure", icon: BookOpen, open: true, href: bHref("sushant-gurugram-brochure.pdf.pdf") },
-    { label: "Sample papers", icon: FileText, open: paid, href: `${DOCS}/vsat-sample-paper.pdf` },
-    { label: "Prep kit", icon: Books, open: paid, href: `${DOCS}/vsat-prep-kit.pdf` },
-    // Mock: "Soon" while the mock flag is off; once it is on, paid applicants in the exam phase jump to
-    // the mock card (vsat-exam-block) and the rest see it locked like the other paid-only links.
-    { label: "Mock test", icon: ClipboardPen, open: examFlags.mock && inExamPhase, soon: !examFlags.mock,
-      onClick: () => document.getElementById("vsat-exam")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+  // Right-rail resources (redesign): grouped Prepare / Documents / Account. Paid-only items stay locked until paid.
+  type Res = { label: string; icon: IconC; href?: string; ext?: boolean; onClick?: () => void; locked?: boolean; badge?: string; aside?: string };
+  const toMock = () => document.getElementById("vsat-mock")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const resources: { group: string; items: Res[]; note?: string }[] = [
+    { group: "Prepare", note: !paid ? "Unlock after you pay the VSAT fee." : undefined, items: [
+      // Mock: "Soon" while the mock flag is off; then paid applicants in the exam phase jump to the mock card.
+      !examFlags.mock ? { label: "Mock test", icon: ClipboardPen, locked: true, badge: "Soon" }
+        : ao.mock_given === true ? { label: "Mock test", icon: ClipboardPen, onClick: inExamPhase ? toMock : undefined, badge: "Done", locked: !inExamPhase }
+        : { label: "Mock test", icon: ClipboardPen, onClick: toMock, locked: !inExamPhase },
+      { label: "Sample papers", icon: FileText, href: `${DOCS}/vsat-sample-paper.pdf`, ext: true, locked: !paid },
+      { label: "Prep kit", icon: Books, href: `${DOCS}/vsat-prep-kit.pdf`, ext: true, locked: !paid },
+    ] },
+    { group: "Documents", items: [
+      // NOTE: the brochure objects in the vsat-docs bucket are stored with a doubled ".pdf.pdf" extension
+      // (uploaded manually that way). If they're re-uploaded with clean names, drop the extra ".pdf" here.
+      { label: "Pune campus brochure", icon: BookOpen, href: bHref("adypu-pune-brochure.pdf.pdf"), ext: true },
+      { label: "Gurugram campus brochure", icon: BookOpen, href: bHref("sushant-gurugram-brochure.pdf.pdf"), ext: true },
+      ...(formSubmitted ? [{ label: "Application PDF", icon: Receipt, onClick: downloadApplicationPdf } as Res] : []),
+      // (production has no /api/vsat/offer-letter route yet, so the issued letter is shown as a status, not a link)
+      offerActive ? { label: "Offer letter", icon: Award, aside: "Issued" } : { label: "Offer letter", icon: Lock, locked: true, aside: "After counselling" },
+    ] },
+    { group: "Account", items: [
+      { label: "My payments", icon: Receipt, href: "/apply/dashboard/payments" },
+      { label: "My communications", icon: Mail, href: "/apply/dashboard/communications" },
+    ] },
   ];
-  if (formSubmitted) quickLinks.push({ label: "Application PDF", icon: Receipt, open: true, onClick: downloadApplicationPdf });
-  if (offerActive) quickLinks.push({ label: "Offer letter", icon: Award, open: true });
 
   // ── performance rows per attempt (student-facing; raw marks stay admin-only) ──
   const buildRows = (att: number) => {
@@ -370,123 +393,187 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   };
   const perf = buildRows(perfAtt);
 
+  // ── hero card: the booked slot (countdown + Start exam), else this stage's next step ──
+  const win = examWindow(ao, dates, now ?? 0);
+  const booked = inExamPhase && win.slotSelected;
+  const examGiven = ao.exam_given === true;
+  const formDone = a.form_status === "completed" || formSubmitted;
+  const jump = (id: string) => () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  type Next = { title: string; sub?: string; cta?: { text: string; to: string } };
+  const firstDate = dates[0];
+  const next: Next | null = booked ? null
+    : !paid ? { title: "Pay your VSAT fee", sub: "Unlocks your exam date, mock test and application form.", cta: { text: `Pay ₹${payAmount}`, to: "vsat-action" } }
+    : inExamPhase ? { title: "Book your VSAT date",
+        sub: firstDate ? (() => { const p = istParts(new Date(firstDate.startAt).getTime()); return `${firstDate.label} opens ${p.wd}, ${p.dayMon} · ${p.time}`; })() : "Pick the date you'll take the VSAT.",
+        cta: { text: "Select exam date", to: "vsat-slot" } }
+    : enrolled ? { title: "You're enrolled", sub: "Welcome to Vedam! Our team will reach out with your joining details." }
+    : canEnroll ? { title: "Enroll and block your seat", sub: `Scholarship ${String(ao.scholarship_percentage)}% offered.`, cta: { text: "Enroll now", to: "vsat-action" } }
+    : offerIssued ? { title: "Your offer is no longer active", sub: "Contact the admissions team if you still wish to enroll." }
+    : appl === "vsat_cleared" && !campus ? { title: "Choose your campus", sub: "You've cleared VSAT — pick a campus to move to the interview.", cta: { text: "Choose campus", to: "vsat-action" } }
+    : appl === "interview_selected" ? { title: "Your interview", cta: { text: "See interview details", to: "vsat-action" } }
+    : secondEligible ? { title: "Take VSAT again", sub: "A second attempt is available.", cta: { text: "See details", to: "vsat-second" } }
+    : appl === "vsat_not_cleared" || appl === "interview_rejected" ? { title: appl === "vsat_not_cleared" ? "VSAT result" : "Interview result", cta: { text: "See result", to: "vsat-action" } }
+    : hasResults ? { title: appl === "vsat_cleared" ? "You've cleared VSAT" : appl === "counselling_done" ? "Counselling done" : "Offer released", sub: "Watch your email/WhatsApp for the next step." }
+    : null;
+  const left = now !== null && win.startMs > now ? timeLeft(win.startMs, now) : null;
+  const startP = win.startMs ? istParts(win.startMs) : null;
+  const stepNo = idx + 1;
+  const Progress = (
+    <span className="flex items-center gap-2 whitespace-nowrap text-xs font-semibold text-[#6c6485]">
+      <span className="h-1.5 w-[64px] overflow-hidden rounded-full bg-[#ece6f7]"><span className="block h-full rounded-full" style={{ width: `${(stepNo / MILESTONES.length) * 100}%`, background: "linear-gradient(90deg,#f97d03,#8a18ff)" }} /></span>
+      Step {stepNo} of {MILESTONES.length}
+    </span>
+  );
+  const resRow = "flex w-full items-center gap-3 rounded-[12px] px-1 py-2.5 text-left text-sm font-semibold transition";
+
   return (
     <div className="min-h-screen bg-[#f6f4fa] text-[#1b1030]">
-      <div className="mx-auto max-w-[1200px] px-4 py-5">
+      <div className={WRAP}>
         {BackBar}
 
-        {/* ── personalised hero (the single gradient moment) ── */}
-        <section className="relative hidden overflow-hidden rounded-[20px] p-6 text-white lg:block" style={{ background: HERO_GRAD }}>
-          <div className="flex flex-wrap items-center gap-5">
-            <div className="min-w-0 flex-1 basis-80">
-              <span className="text-[13px] font-semibold opacity-90">Welcome back,</span>
-              <h1 className="font-display text-[clamp(22px,4.2vw,30px)] font-extrabold leading-tight tracking-tight text-balance">
+        {/* ── hero: personal greeting + the one thing to do next (the single gradient moment) ── */}
+        <section className="relative overflow-hidden rounded-[24px] p-5 text-white sm:px-[30px] sm:py-[26px]" style={{ background: HERO_GRAD }}>
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_120%_at_85%_0%,rgba(255,255,255,0.18),transparent_60%)]" />
+          <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:gap-7">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium opacity-90">Welcome back,</p>
+              <h1 className="mt-1 font-display text-[clamp(22px,3.4vw,30px)] font-extrabold leading-tight tracking-[-0.02em] text-balance">
                 {name ? `${name}, ` : ""}your VSAT journey is on track.
               </h1>
               <div className="mt-3.5 flex flex-wrap gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/[0.15] px-2.5 py-1 text-xs font-semibold"><span className="opacity-75">App ID</span> <span className="tabular-nums">{appId}</span></span>
-                {campus && <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/[0.15] px-2.5 py-1 text-xs font-semibold"><span className="opacity-75">Campus</span> {campus}</span>}
-                {stream && <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/[0.15] px-2.5 py-1 text-xs font-semibold"><span className="opacity-75">Stream</span> {stream}</span>}
+                <span className="inline-flex items-center gap-1.5 rounded-[10px] border border-white/30 bg-white/[0.15] px-2.5 py-[5px] text-[12.5px] font-semibold"><span className="opacity-80">App ID</span> <span className="tabular-nums">{appId}</span></span>
+                {campus && <span className="inline-flex items-center gap-1.5 rounded-[10px] border border-white/30 bg-white/[0.15] px-2.5 py-[5px] text-[12.5px] font-semibold"><span className="opacity-80">Campus</span> {campus}</span>}
+                {stream && <span className="inline-flex items-center gap-1.5 rounded-[10px] border border-white/30 bg-white/[0.15] px-2.5 py-[5px] text-[12.5px] font-semibold"><span className="opacity-80">Stream</span> {stream}</span>}
               </div>
             </div>
-            <div className="relative grid h-[110px] w-[110px] shrink-0 place-items-center">
-              <svg viewBox="0 0 120 120" width="110" height="110" className="absolute inset-0 -rotate-90">
-                <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.26)" strokeWidth="10" />
-                <circle cx="60" cy="60" r="52" fill="none" stroke="#fff" strokeWidth="10" strokeLinecap="round" strokeDasharray="326.7" strokeDashoffset={326.7 * (1 - pct / 100)} />
-              </svg>
-              <div className="text-center">
-                <div className="font-display text-[25px] font-extrabold leading-none tabular-nums">{pct}%</div>
-                <div className="mt-0.5 text-[10px] uppercase tracking-wide opacity-85">Step {idx + 1} / {MILESTONES.length}</div>
+
+            {(booked || next) && (
+              <div className="w-full rounded-[18px] bg-white/[0.97] px-[18px] py-4 text-[#1b1030] shadow-[0_18px_40px_-20px_rgba(30,0,60,0.55)] lg:w-[420px] lg:shrink-0">
+                {booked ? (
+                  <>
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-[#7312e0]"><Timer size={14} strokeWidth={2} />{examGiven ? "Your VSAT is submitted" : "Your VSAT is booked"}</p>
+                    <p className="mt-1.5 font-display text-[17px] font-bold">{win.sel ? `${win.sel.label} · ` : ""}{startP ? `${startP.wd}, ${startP.dayMon} · ${startP.time}` : "Your slot"}</p>
+                    {examGiven ? (
+                      <p className="mt-2 text-[13px] text-[#6c6485]">We&apos;ll share your result after evaluation.</p>
+                    ) : left && !win.inWindow ? (
+                      <div className="mt-3 grid grid-cols-3 gap-2.5" aria-label={`Starts in ${left.d} days ${left.h} hours ${left.m} minutes`}>
+                        {([[left.d, plural(left.d, "day", "days")], [left.h, plural(left.h, "hr", "hrs")], [left.m, "min"]] as const).map(([n, u]) => (
+                          <div key={u} className="rounded-[12px] bg-[#f6f3fc] py-2 text-center">
+                            <b className="block font-display text-2xl font-extrabold leading-[1.1] tracking-[-0.02em] tabular-nums">{n}</b>
+                            <span className="text-[11.5px] font-semibold text-[#6c6485]">{u}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : win.inWindow && examFlags.exam ? (
+                      <p className="mt-2 text-[13px] font-semibold text-[#177a46]">Your exam is open — start when you&apos;re ready.</p>
+                    ) : win.windowClosed ? (
+                      <p className="mt-2 text-[13px] font-semibold text-[#c53a3a]">Your exam window has closed.</p>
+                    ) : null}
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
+                      <StartExamButton win={win} launcher={launcher} examEnabled={examFlags.exam} isAdmin={isAdmin} examGiven={examGiven} from="hero" showOpensAt />
+                      {Progress}
+                    </div>
+                    <LaunchMessages launcher={launcher} at="hero" className="mt-2" />
+                  </>
+                ) : next ? (
+                  <>
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-[#7312e0]"><ArrowRight size={14} strokeWidth={2} />{next.cta ? "Your next step" : "Where you are"}</p>
+                    <p className="mt-1.5 font-display text-[17px] font-bold">{next.title}</p>
+                    {next.sub && <p className="mt-0.5 text-[13px] text-[#6c6485]">{next.sub}</p>}
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+                      {next.cta ? <button onClick={jump(next.cta.to)} className={btn}>{next.cta.text} <ArrowRight size={16} /></button> : <span />}
+                      {Progress}
+                    </div>
+                  </>
+                ) : null}
               </div>
-            </div>
+            )}
           </div>
         </section>
 
-        {/* mobile-only compact progress (variation C) — desktop keeps the gradient hero above */}
-        <div className="lg:hidden">
-          <div className="rounded-2xl border border-[#e9e4f2] bg-white p-4 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)]">
-            <h1 className="font-display text-[17px] font-extrabold leading-tight">{name ? `${name}, ` : ""}you&apos;re on track</h1>
-            <p className="mt-1 text-[12.5px] font-semibold tabular-nums text-[#6c6485]">{appId} · Step {idx + 1} of {MILESTONES.length} · {pct}%</p>
-            <div className="mt-2.5 h-[7px] w-full overflow-hidden rounded-full bg-[#e8e2f3]"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: HERO_GRAD }} /></div>
-          </div>
-        </div>
-
-        <div className="mt-5 grid items-start gap-[18px] lg:grid-cols-[252px_minmax(0,1fr)_252px]">
-          {/* LEFT · journey rail + quick entries (payments / communications pages) */}
-          <div className="order-2 flex flex-col gap-[18px] lg:order-1">
-          <aside className={card}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.13em] text-[#a79fbd]">Your journey</p>
-            <p className="mt-1 font-display text-sm font-bold tabular-nums">{appId}</p>
-            <div className="mb-4 mt-3 flex gap-2">
-              {(attempt2Unlocked ? [1, 2] : [1]).map((n) => (
-                <button key={n} onClick={() => setPerfAtt(n)}
-                  className={`rounded-full border px-3 py-1 text-xs font-bold transition ${perfAtt === n ? "border-[#8a18ff] bg-[#8a18ff] text-white" : "border-[#e9e4f2] text-[#6c6485] hover:border-[#8a18ff]"}`}>
+        {/* ── journey: horizontal stepper (desktop), current step + expandable list (phone) ── */}
+        <nav aria-label="Your admission steps" className="mt-[18px] rounded-[18px] border border-[#ece8f4] bg-white px-4 py-3.5 sm:px-5">
+          {attempt2Unlocked && (
+            <div className="mb-3 flex items-center gap-2">
+              {[1, 2].map((n) => (
+                <button key={n} onClick={() => setPerfAtt(n)} aria-pressed={perfAtt === n}
+                  className={`rounded-full border px-3 py-1 text-xs font-bold transition ${perfAtt === n ? "border-[#8a18ff] bg-[#8a18ff] text-white" : "border-[#ece8f4] text-[#6c6485] hover:border-[#8a18ff]"}`}>
                   Attempt {n}
                 </button>
               ))}
             </div>
-            {/* mobile: collapse the journey to the current step (variation C); desktop shows it all */}
-            {!journeyOpen && (
-              <div className="lg:hidden">
+          )}
+          <ol className="hidden items-center lg:flex">
+            {MILESTONES.map((m, i) => {
+              const done = i < idx, cur = i === idx, last = i === MILESTONES.length - 1;
+              return (
+                <li key={m.key} className={`flex items-center gap-2.5 ${last ? "" : "flex-1"} text-[13.5px] font-semibold ${cur ? "text-[#1b1030]" : done ? "text-[#6c6485]" : "text-[#7a7291]"}`} aria-current={cur ? "step" : undefined}>
+                  <span className={`grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border-[1.5px] font-display text-xs font-bold ${done ? "border-[#1f9d57] bg-[#1f9d57] text-white" : cur ? "border-[#8a18ff] bg-[#8a18ff] text-white shadow-[0_0_0_4px_#f3ecfe]" : "border-[#ece8f4] bg-white text-[#7a7291]"}`}>
+                    {done ? <Check size={13} strokeWidth={2.8} /> : i + 1}
+                  </span>
+                  <span className="whitespace-nowrap">
+                    {m.label}
+                    {cur && <small className="block text-[11px] font-semibold text-[#7312e0]">{i === 2 && booked && startP ? `${startP.dayMon}, ${startP.time}` : "You're here"}</small>}
+                  </span>
+                  {!last && <span className={`mx-3 h-0.5 flex-1 rounded-full ${done ? "bg-[#1f9d57]" : "bg-[#ece8f4]"}`} />}
+                </li>
+              );
+            })}
+          </ol>
+          <div className="lg:hidden">
+            {!journeyOpen ? (
+              <>
                 <div className="flex items-center gap-3">
-                  <span className="grid h-[25px] w-[25px] shrink-0 place-items-center rounded-full border-[1.5px] border-[#8a18ff] bg-[#8a18ff] font-display text-[11px] font-bold text-white shadow-[0_0_0_4px_#f2ebfd]">{idx + 1}</span>
+                  <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full bg-[#8a18ff] font-display text-xs font-bold text-white shadow-[0_0_0_4px_#f3ecfe]">{stepNo}</span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#a79fbd]">You&apos;re here · Step {idx + 1} of {MILESTONES.length}</div>
-                    <div className="font-display text-[13.5px] font-bold">{MILESTONES[idx].label}</div>
+                    <p className="text-[11.5px] font-semibold text-[#6c6485]">Step {stepNo} of {MILESTONES.length}</p>
+                    <p className="font-display text-[15px] font-bold">{MILESTONES[idx].label}{idx === 2 && booked && startP ? <span className="font-semibold text-[#7312e0]"> · {startP.dayMon}</span> : null}</p>
                   </div>
                 </div>
-                <button onClick={() => setJourneyOpen(true)} className="mt-3 w-full rounded-lg border border-[#e9e4f2] py-2 text-xs font-bold text-[#8a18ff] transition hover:border-[#8a18ff]"><span className="inline-flex items-center justify-center gap-1">View all {MILESTONES.length} steps <ChevronDown size={14} /></span></button>
-              </div>
+                <div className="mt-3 grid grid-cols-7 gap-1" aria-hidden="true">
+                  {MILESTONES.map((m, i) => <span key={m.key} className={`h-[5px] rounded-full ${i < idx ? "bg-[#1f9d57]" : i === idx ? "bg-[#8a18ff]" : "bg-[#ece8f4]"}`} />)}
+                </div>
+                <button onClick={() => setJourneyOpen(true)} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#7312e0]">View all {MILESTONES.length} steps <ChevronDown size={14} /></button>
+              </>
+            ) : (
+              <>
+                <ol>
+                  {MILESTONES.map((m, i) => (
+                    <li key={m.key} className="flex items-start gap-3" aria-current={i === idx ? "step" : undefined}>
+                      <div className="flex flex-col items-center">
+                        <span className={`grid h-[25px] w-[25px] place-items-center rounded-full border-[1.5px] font-display text-[11px] font-bold ${i < idx ? "border-[#1f9d57] bg-[#1f9d57] text-white" : i === idx ? "border-[#8a18ff] bg-[#8a18ff] text-white shadow-[0_0_0_4px_#f3ecfe]" : "border-[#ece8f4] bg-white text-[#7a7291]"}`}>{i < idx ? <Check size={13} strokeWidth={2.6} /> : i + 1}</span>
+                        {i < MILESTONES.length - 1 && <span className={`my-[3px] w-0.5 flex-1 ${i < idx ? "bg-[#1f9d57]" : "bg-[#ece8f4]"}`} style={{ minHeight: 19 }} />}
+                      </div>
+                      <span className={`pb-3 pt-[3px] text-[13.5px] ${i === idx ? "font-bold text-[#1b1030]" : i < idx ? "text-[#6c6485]" : "text-[#7a7291]"}`}>
+                        {m.label}{i === idx && <small className="mt-0.5 block text-[11.5px] font-semibold text-[#7312e0]">You&apos;re here</small>}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <button onClick={() => setJourneyOpen(false)} className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#6c6485]">Show less <ChevronUp size={14} /></button>
+              </>
             )}
-            <ol className={`${journeyOpen ? "block" : "hidden"} lg:block`}>
-              {MILESTONES.map((m, i) => (
-                <li key={m.key} className="flex items-start gap-3">
-                  <div className="flex flex-col items-center">
-                    <span className={`grid h-[25px] w-[25px] place-items-center rounded-full border-[1.5px] font-display text-[11px] font-bold ${i < idx ? "border-[#1f9d57] bg-[#1f9d57] text-white" : i === idx ? "border-[#8a18ff] bg-[#8a18ff] text-white shadow-[0_0_0_4px_#f2ebfd]" : "border-[#e9e4f2] bg-white text-[#a79fbd]"}`}>{i < idx ? <Check size={13} strokeWidth={2.6} /> : i + 1}</span>
-                    {i < MILESTONES.length - 1 && <span className={`my-[3px] w-0.5 flex-1 ${i < idx ? "bg-[#1f9d57]" : "bg-[#e9e4f2]"}`} style={{ minHeight: 19 }} />}
-                  </div>
-                  <span className={`pb-3 pt-[3px] text-[13.5px] ${i === idx ? "font-bold text-[#1b1030]" : i < idx ? "text-[#6c6485]" : "text-[#a79fbd]"}`}>
-                    {m.label}{i === idx && <small className="mt-0.5 block text-[11.5px] font-semibold text-[#8a18ff]">You&apos;re here</small>}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {journeyOpen && (
-              <button onClick={() => setJourneyOpen(false)} className="mt-1 w-full rounded-lg py-1.5 text-xs font-bold text-[#a79fbd] lg:hidden"><span className="inline-flex items-center justify-center gap-1">Show less <ChevronUp size={14} /></span></button>
-            )}
-          </aside>
-          <nav className="flex flex-col gap-2.5">
-            <Link href="/apply/dashboard/payments" className={linkBox}>
-              <span className={iconTint}><Receipt size={18} /></span>
-              <span className="min-w-0 flex-1 font-display text-[13.5px] font-bold">My payments</span>
-              <ChevronRight size={18} className="text-[#a79fbd]" />
-            </Link>
-            <Link href="/apply/dashboard/communications" className={linkBox}>
-              <span className={iconTint}><Mail size={18} /></span>
-              <span className="min-w-0 flex-1 font-display text-[13.5px] font-bold">My communications</span>
-              <ChevronRight size={18} className="text-[#a79fbd]" />
-            </Link>
-          </nav>
-          <HelpBox />
           </div>
+        </nav>
 
-          {/* MIDDLE · action box + form-progress / performance slot */}
-          <main className="order-1 min-w-0 lg:order-2">
+        <div className="mt-5 grid items-start gap-5 lg:mt-[22px] lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-[22px]">
+          {/* MAIN · banners, this stage's action, the exam cards, form / performance */}
+          <main className="flex min-w-0 flex-col gap-5 lg:gap-[22px]">
             {isAdmin && simPaid && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
                 <span className="inline-flex items-center gap-2"><Zap size={16} />Admin: a <b>simulated</b> payment is active (not a real payment).</span>
                 <button onClick={resetSimulation} className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"><span className="inline-flex items-center gap-1">Reset simulation <ArrowRight size={13} /> pay for real</span></button>
               </div>
             )}
-            {note && <div className="mb-4 rounded-xl border border-[#8a18ff]/25 bg-[#f6f0ff] p-3 text-sm font-medium text-[#7312e0]">{note}</div>}
+            {note && <div className="rounded-xl border border-[#8a18ff]/25 bg-[#f6f0ff] p-3 text-sm font-medium text-[#7312e0]">{note}</div>}
             {countdown && !paid && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#f3d79a] bg-[#fff6e6] px-3.5 py-2.5 text-[13px] font-semibold text-[#b26a00]">
+              <div className="flex items-center gap-2 rounded-xl border border-[#f3d79a] bg-[#fff6e6] px-3.5 py-2.5 text-[13px] font-semibold text-[#b26a00]">
                 <Hourglass size={16} /><span><b className="tabular-nums text-sm">{countdown}</b> left on your early-bird window{showDiscount ? ` — pay now to save ₹${quote?.discount}.` : "."}</span>
               </div>
             )}
             {/* #3 exam countdown — appears once a date is booked and still upcoming */}
             {examLeft && !formSubmitted && (
-              <div className="mb-4 rounded-xl border border-[#f3c89a] bg-[#fff6e6] px-3.5 py-3">
+              <div className="rounded-xl border border-[#f3c89a] bg-[#fff6e6] px-3.5 py-3">
                 <p className="flex items-start gap-2 text-[13px] font-semibold text-[#b26a00]">
                   <Timer size={16} className="mt-px" /><span>Your VSAT is in <b className="tabular-nums text-sm">{examLeft}</b> — finish your application form now, or you can&apos;t sit the test.</span>
                 </p>
@@ -499,14 +586,14 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
 
             {/* action box */}
             {!paid ? (
-              <div className={`${leadCard} mb-4`}>
+              <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <h2 className="font-display text-[19px] font-extrabold">Pay your VSAT fee</h2>
                 </div>
                 <p className="mt-1.5 text-sm text-[#6c6485]">Unlocks your exam slot, mock tests and the application form.</p>
                 <div className="mt-3 flex items-baseline gap-2.5">
                   <span className="font-display text-[27px] font-extrabold tabular-nums">₹{payAmount}</span>
-                  {showDiscount && <span className="text-base text-[#a79fbd] line-through tabular-nums">₹{quote?.base}</span>}
+                  {showDiscount && <span className="text-base text-[#7a7291] line-through tabular-nums">₹{quote?.base}</span>}
                   {showDiscount && <span className={pillOrange}>₹{quote?.discount} off</span>}
                 </div>
                 {quote?.earlyReg && !paid && (
@@ -521,37 +608,35 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 {/* manual coupon — codes are never shown here; the student types one in if they have it */}
                 <div className="mt-3">
                   <div className="flex gap-2">
-                    <input value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Have a coupon code?"
-                      className="min-w-0 flex-1 rounded-xl border border-[#e3ddf0] bg-white px-3 py-2 text-sm font-semibold uppercase tracking-wide placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-[#a79fbd] focus:border-[#8a18ff] focus:outline-none" />
+                    <input value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Have a coupon code?" aria-label="Coupon code"
+                      className="min-w-0 flex-1 rounded-xl border border-[#e3ddf0] bg-white px-3 py-2 text-sm font-semibold uppercase tracking-wide placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-[#7a7291] focus:border-[#8a18ff] focus:outline-none" />
                     <button onClick={applyCoupon} type="button" className="shrink-0 rounded-xl border border-[#8a18ff]/35 bg-[#f6f0ff] px-4 py-2 text-sm font-bold text-[#7312e0] transition hover:bg-[#efe6ff]">Apply</button>
                   </div>
-                  {couponMsg && <p className={`mt-1.5 text-xs font-semibold ${couponMsg.ok ? "text-[#1f9d57]" : "text-[#d14343]"}`}>{couponMsg.text}</p>}
+                  {couponMsg && <p className={`mt-1.5 text-xs font-semibold ${couponMsg.ok ? "text-[#177a46]" : "text-[#c53a3a]"}`}>{couponMsg.text}</p>}
                 </div>
                 <button onClick={startPayment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : `Pay ₹${payAmount}`}</button>
                 {pay === "payment_initiated" && <p className="mt-3 text-xs text-[#b26a00]">Payment initiated — if you didn&apos;t complete it, click Pay to try again.</p>}
-                {pay === "payment_failed" && <p className="mt-3 text-xs text-[#d14343]">Last payment failed. You can try again.</p>}
+                {pay === "payment_failed" && <p className="mt-3 text-xs text-[#c53a3a]">Last payment failed. You can try again.</p>}
                 {isAdmin && (
                   <div className="mt-4 border-t border-dashed border-[#d9d2ef] pt-3">
                     <button onClick={simulatePayment} className="w-full rounded-xl border border-[#8a18ff]/35 bg-[#f6f0ff] px-4 py-2.5 text-sm font-semibold text-[#7312e0] transition hover:bg-[#efe6ff]"><span className="inline-flex items-center justify-center gap-2"><Zap size={16} />Simulate payment &amp; continue (admin)</span></button>
-                    <p className="mt-1.5 text-[11px] text-[#9a93ad]">Admin-only. Skips the real payment to walk the next screens — no real payment is created.</p>
+                    <p className="mt-1.5 text-[11px] text-[#7a7291]">Admin-only. Skips the real payment to walk the next screens — no real payment is created.</p>
                   </div>
                 )}
               </div>
             ) : inExamPhase ? (
-              <div id="vsat-exam" className="mb-4 scroll-mt-4">
-                <div className="mb-2 flex items-center justify-between gap-2.5">
-                  <h2 className="font-display text-[19px] font-extrabold">Your VSAT exam</h2>
-                  <span className={pillGood}><span className="h-1.5 w-1.5 rounded-full bg-[#1f9d57]" />Fee paid</span>
-                </div>
-                <VsatExamBlock app={app as Record<string, unknown>} onChange={load} isAdmin={isAdmin} mockEnabled={examFlags.mock} examEnabled={examFlags.exam} />
+              <div id="vsat-exam" className="flex scroll-mt-4 flex-col gap-5 lg:gap-[22px]">
+                <MockCard app={ao} launcher={launcher} mockEnabled={examFlags.mock} isAdmin={isAdmin} />
+                <SlotCard app={ao} dates={dates} win={win} now={now} launcher={launcher} examEnabled={examFlags.exam} mockEnabled={examFlags.mock}
+                  isAdmin={isAdmin} formDone={formDone} onFillForm={() => setFillOpen(true)} onChange={load} />
               </div>
             ) : enrolled ? (
-              <div className={`${card} mb-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
-                <h2 className="font-display text-[19px] font-extrabold text-[#1f9d57]">You&apos;re enrolled</h2>
+              <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
+                <h2 className="font-display text-[19px] font-extrabold text-[#177a46]">You&apos;re enrolled</h2>
                 <p className="mt-2 text-sm text-[#2b135c]/70">Welcome to Vedam! Our team will reach out with your joining details.</p>
               </div>
             ) : canEnroll ? (
-              <div className={`${leadCard} mb-4`}>
+              <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
                 <h2 className="font-display text-[19px] font-extrabold">You&apos;re offered admission</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">
                   Scholarship <b className="text-[#1b1030]">{String(ao.scholarship_percentage)}%</b>. Block your seat with the enrollment fee.
@@ -559,49 +644,49 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 </p>
                 <button onClick={startEnrollment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : `Enroll · pay ₹${Number(ao.enrollment_amount ?? 50000)}`}</button>
                 {ao.enrollment_stage === "initiated" && <p className="mt-3 text-xs text-[#b26a00]">Enrollment payment initiated — click Enroll to complete it.</p>}
-                {ao.enrollment_stage === "failed" && <p className="mt-3 text-xs text-[#d14343]">Last enrollment payment failed. You can try again.</p>}
+                {ao.enrollment_stage === "failed" && <p className="mt-3 text-xs text-[#c53a3a]">Last enrollment payment failed. You can try again.</p>}
               </div>
             ) : offerIssued ? (
-              <div className={`${card} mb-4 border-[#f3d79a] bg-[#fff6e6]`}>
+              <div id="vsat-action" className={`${card} scroll-mt-4 border-[#f3d79a] bg-[#fff6e6]`}>
                 <h2 className="font-display text-[19px] font-extrabold text-[#b26a00]">Your offer is no longer active</h2>
                 <p className="mt-2 text-sm text-[#b26a00]">The enrollment window for your offer has closed. Please contact the admissions team if you still wish to enroll.</p>
               </div>
             ) : appl === "vsat_not_cleared" || appl === "interview_rejected" ? (
-              <div className={`${card} mb-4`}>
+              <div id="vsat-action" className={`${card} scroll-mt-4`}>
                 <h2 className="font-display text-[19px] font-extrabold">{appl === "vsat_not_cleared" ? "VSAT result" : "Interview result"}</h2>
                 <p className="mt-2 text-sm text-[#6c6485]">Thank you for appearing. You weren&apos;t selected to proceed this time. The admissions team will share details and any next options.</p>
               </div>
             ) : appl === "vsat_cleared" && !campus ? (
               // #1: campus is chosen here (post-VSAT-cleared), not in the /vsat form
-              <div className={`${leadCard} mb-4`}>
+              <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
                 <h2 className="font-display text-[19px] font-extrabold">You&apos;ve cleared VSAT — choose your campus</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">Select your preferred campus to move ahead to the interview.</p>
                 <div className="mt-4 space-y-2">
                   {CAMPUSES.map((c) => (
-                    <button key={c} onClick={() => saveStage({ campus_applied: c })} disabled={busy} className="block w-full rounded-xl border border-[#e9e4f2] bg-white px-4 py-3 text-left text-sm font-semibold transition hover:border-[#8a18ff] disabled:opacity-50">{c}</button>
+                    <button key={c} onClick={() => saveStage({ campus_applied: c })} disabled={busy} className="block w-full rounded-xl border border-[#ece8f4] bg-white px-4 py-3 text-left text-sm font-semibold transition hover:border-[#8a18ff] disabled:opacity-50">{c}</button>
                   ))}
                 </div>
               </div>
             ) : appl === "interview_selected" ? (
               // #1: "Join interview" only clickable once a campus is selected
-              <div className={`${leadCard} mb-4`}>
+              <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
                 <h2 className="font-display text-[19px] font-extrabold">Interview {campus ? "aligned" : "— select your campus first"}</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">{campus ? `Campus: ${campus}. Your interview is aligned — join below.` : "Choose your campus to unlock the Join Interview button."}</p>
                 {!campus && (
                   <div className="mt-4 space-y-2">
                     {CAMPUSES.map((c) => (
-                      <button key={c} onClick={() => saveStage({ campus_applied: c })} disabled={busy} className="block w-full rounded-xl border border-[#e9e4f2] bg-white px-4 py-3 text-left text-sm font-semibold transition hover:border-[#8a18ff] disabled:opacity-50">{c}</button>
+                      <button key={c} onClick={() => saveStage({ campus_applied: c })} disabled={busy} className="block w-full rounded-xl border border-[#ece8f4] bg-white px-4 py-3 text-left text-sm font-semibold transition hover:border-[#8a18ff] disabled:opacity-50">{c}</button>
                     ))}
                   </div>
                 )}
                 <button disabled={!campus || busy} onClick={() => track("vsat_join_interview")}
-                  className={`mt-4 ${campus ? btn : "inline-flex items-center justify-center gap-2 rounded-xl bg-[#f0edf8] px-5 py-2.5 text-sm font-semibold text-[#b4adc4] cursor-not-allowed"}`}>
+                  className={`mt-4 ${campus ? btn : "inline-flex items-center justify-center gap-2 rounded-[12px] border border-[#ece8f4] bg-[#f4f1f9] px-5 py-2.5 text-sm font-semibold text-[#a79fbd] cursor-not-allowed"}`}>
                   {campus ? "Join interview" : <><Lock size={16} />Join interview (select campus)</>}
                 </button>
               </div>
             ) : hasResults ? (
-              <div className={`${card} mb-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
-                <h2 className="font-display text-[19px] font-extrabold text-[#1f9d57]">
+              <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
+                <h2 className="font-display text-[19px] font-extrabold text-[#177a46]">
                   {appl === "vsat_cleared" ? "You've cleared VSAT" : appl === "counselling_done" ? "Counselling done" : "Offer released"}
                 </h2>
                 <p className="mt-2 text-sm text-[#2b135c]/70">You&apos;re progressing through the admissions funnel. Watch your email/WhatsApp for the next step.</p>
@@ -611,19 +696,20 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
             {/* Second attempt: shown whenever the server says attempt 1 closed in a terminal-fail
                 state (VSAT/PI/counselling, not-cleared or no-show) and attempt 2 isn't paid yet. */}
             {secondEligible && (
-              <div className={`${card} mb-4 border-[#f3d79a] bg-[#fff6e6]`}>
+              <div id="vsat-second" className={`${card} scroll-mt-4 border-[#f3d79a] bg-[#fff6e6]`}>
                 <h2 className="font-display text-[19px] font-extrabold text-[#b26a00]">Take VSAT again</h2>
                 <p className="mt-2 text-sm text-[#b26a00]">You can take a second attempt — pay a one-time ₹500 fee, pick a new exam date and go through the journey again. Your first attempt stays on record.</p>
                 <button onClick={startSecondAttempt} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : "Start 2nd attempt · pay ₹500"}</button>
                 {a.payment_stage_2 === "payment_initiated" && <p className="mt-3 text-xs text-[#b26a00]">Second-attempt payment initiated — click to complete it.</p>}
-                {a.payment_stage_2 === "payment_failed" && <p className="mt-3 text-xs text-[#d14343]">Last payment failed. You can try again.</p>}
+                {a.payment_stage_2 === "payment_failed" && <p className="mt-3 text-xs text-[#c53a3a]">Last payment failed. You can try again.</p>}
               </div>
             )}
 
-            {/* secondary slot: application form in exam phase → performance summary after results */}
+            {/* secondary slot: application form in exam phase → performance summary after results.
+                Once booked, a submitted form shows as a tick in the slot card's "Before your exam" list instead. */}
             {inExamPhase ? (
               a.form_status === "completed" ? (
-                <div className={card}><p className="flex items-center gap-2 text-sm font-semibold text-[#1f9d57]"><span className={pillGood}><Check size={13} strokeWidth={2.6} />Submitted</span> Application form</p></div>
+                booked ? null : <div className={card}><p className="flex items-center gap-2 text-sm font-semibold text-[#177a46]"><span className={pillGood}><Check size={13} strokeWidth={2.6} />Submitted</span> Application form</p></div>
               ) : fillOpen || a.form_status === "in_progress" ? (
                 <div ref={formRef} style={{ scrollMarginTop: 16 }}><VsatFormFill onDone={() => { setFillOpen(false); void load(); }} /></div>
               ) : (
@@ -637,12 +723,12 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               )
             ) : hasResults ? (
               <div className={card}>
-                <h3 className="font-display text-[15.5px] font-bold">Your performance <span className="font-semibold text-[#a79fbd]">· Attempt {perfAtt}</span></h3>
+                <h3 className="font-display text-[15.5px] font-bold">Your performance <span className="font-semibold text-[#7a7291]">· Attempt {perfAtt}</span></h3>
                 <div className="mt-3">
                   {perf.has ? (
                     <div className="flex flex-col gap-2.5">
                       {perf.rows.map((r, i) => (
-                        <div key={i} className="flex items-center gap-3 rounded-xl border border-[#e9e4f2] p-3">
+                        <div key={i} className="flex items-center gap-3 rounded-xl border border-[#ece8f4] p-3">
                           <span className={iconTint}><r.icon size={18} /></span>
                           <div className="min-w-0 flex-1"><div className="font-display text-[13.5px] font-bold">{r.title}</div><div className="text-xs text-[#6c6485]">{r.desc}</div></div>
                           <div className="font-display text-[15px] font-extrabold">{r.value}</div>
@@ -650,35 +736,42 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                       ))}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-[#e9e4f2] px-3.5 py-6 text-center text-[13px] text-[#a79fbd]">No Attempt {perfAtt} results yet.{perfAtt === 2 ? " If a re-attempt is granted, it will appear here." : ""}</div>
+                    <div className="rounded-xl border border-dashed border-[#ece8f4] px-3.5 py-6 text-center text-[13px] text-[#7a7291]">No Attempt {perfAtt} results yet.{perfAtt === 2 ? " If a re-attempt is granted, it will appear here." : ""}</div>
                   )}
                 </div>
               </div>
             ) : null}
 
-            {err && <p className="mt-4 text-xs text-[#d14343]">{err}</p>}
+            {err && <p className="text-xs text-[#c53a3a]">{err}</p>}
           </main>
 
-          {/* RIGHT · quick links */}
-          <aside className={`${card} order-3`}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.13em] text-[#a79fbd]">Quick links</p>
-            <div className="mt-3 flex flex-col gap-2.5">
-              {quickLinks.map((q) => {
-                const cls = `flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-[13px] font-semibold transition ${q.open ? "border-[#e9e4f2] bg-white text-[#1b1030] hover:border-[#8a18ff]" : "cursor-not-allowed border-[#e9e4f2] bg-[#f4f0fa] text-[#a79fbd]"}`;
-                const inner = (
-                  <>
-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${q.open ? "bg-[#f2ebfd] text-[#8a18ff]" : "bg-[#f7f4fb] text-[#b9b2cb]"}`}><q.icon size={15} /></span>
-                    <span className="min-w-0 flex-1">{q.label}</span>
-                    {q.soon ? <span className="rounded-md bg-[#f2ebfd] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#8a18ff]">Soon</span> : !q.open && <Lock size={14} className="text-[#b9b2cb]" />}
-                  </>
-                );
-                if (q.open && q.onClick) return <button key={q.label} onClick={q.onClick} className={cls}>{inner}</button>;
-                if (q.open && q.href) return <a key={q.label} href={q.href} target="_blank" rel="noopener" className={cls}>{inner}</a>;
-                return <button key={q.label} disabled={!q.open} className={cls}>{inner}</button>;
-              })}
-            </div>
-            {!paid && <p className="mt-2.5 text-[11.5px] text-[#a79fbd]">Sample papers, prep kit &amp; syllabus unlock after you pay the VSAT fee. The brochure is free; the mock test is coming soon.</p>}
-            {paid && !offerActive && <p className="mt-2.5 text-[11.5px] text-[#a79fbd]">Your offer letter will appear here once admission is offered.</p>}
+          {/* RIGHT · resources + help */}
+          <aside className="flex flex-col gap-5 lg:gap-[22px]">
+            <section className={card} aria-labelledby="vsat-resources">
+              <h2 id="vsat-resources" className="font-display text-[15px] font-bold">Resources</h2>
+              {resources.map((g) => (
+                <div key={g.group}>
+                  <p className="mb-1 mt-4 text-xs font-bold text-[#7a7291]">{g.group}</p>
+                  <ul className="divide-y divide-[#f2eff7]">
+                    {g.items.map((r) => {
+                      const tile = <span className={`grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[10px] ${r.locked ? "bg-[#f6f4fa] text-[#b9b2cb]" : "bg-[#f3ecfe] text-[#8a18ff]"}`}><r.icon size={17} /></span>;
+                      const end = r.badge ? <span className="ml-auto rounded-full bg-[#f3ecfe] px-[9px] py-[3px] text-[11px] font-bold text-[#7312e0]">{r.badge}</span>
+                        : r.aside ? <span className="ml-auto text-xs font-semibold text-[#7a7291]">{r.aside}</span>
+                        : r.locked ? <Lock size={15} className="ml-auto text-[#b9b2cb]" />
+                        : <ChevronRight size={16} className="ml-auto text-[#7a7291]" />;
+                      const body = <>{tile}<span className="min-w-0 flex-1 truncate">{r.label}</span>{end}</>;
+                      if (r.locked) return <li key={r.label}><span aria-disabled="true" className={`${resRow} cursor-default text-[#7a7291]`}>{body}</span></li>;
+                      if (r.onClick) return <li key={r.label}><button onClick={r.onClick} className={`${resRow} text-[#1b1030] hover:bg-[#f8f5fd]`}>{body}</button></li>;
+                      if (r.href && !r.ext) return <li key={r.label}><Link href={r.href} className={`${resRow} text-[#1b1030] hover:bg-[#f8f5fd]`}>{body}</Link></li>;
+                      if (r.href) return <li key={r.label}><a href={r.href} target="_blank" rel="noopener" className={`${resRow} text-[#1b1030] hover:bg-[#f8f5fd]`}>{body}</a></li>;
+                      return <li key={r.label}><span className={`${resRow} text-[#1b1030]`}>{body}</span></li>;
+                    })}
+                  </ul>
+                  {g.note && <p className="mt-1 text-[11.5px] text-[#7a7291]">{g.note}</p>}
+                </div>
+              ))}
+            </section>
+            <HelpBox />
           </aside>
         </div>
       </div>
