@@ -9,6 +9,9 @@ import { VsatExamBlock } from "@/components/vsat/vsat-exam-block";
 import { HelpBox } from "@/components/vsat/help-box";
 import { InterviewCard } from "@/components/vsat/interview-card";
 import { offerPayable, type EnrollApp } from "@/lib/payments/enroll-fee";
+import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
+
+type IconC = typeof ArrowRight;
 
 const RESULT_STAGES = ["vsat_cleared", "vsat_not_cleared", "interview_selected", "interview_rejected", "counselling_done", "offer_released", "offer_cancelled", "enrolled"];
 
@@ -81,7 +84,7 @@ const btn = "inline-flex items-center justify-center gap-2 rounded-xl bg-[#8a18f
 const btnGhost = "inline-flex items-center justify-center gap-2 rounded-xl border border-[#e9e4f2] bg-white px-4 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff] disabled:opacity-50";
 const pillGood = "inline-flex items-center gap-1.5 rounded-md bg-[#eafaf1] px-2.5 py-1 text-xs font-bold text-[#1f9d57]";
 const pillOrange = "inline-flex items-center gap-1.5 rounded-md bg-[#fff3e6] px-2.5 py-1 text-xs font-bold text-[#f97d03]";
-const iconTint = "grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-base";
+const iconTint = "grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-[#8a18ff]";
 const linkBox = "flex items-center gap-3 rounded-2xl border border-[#e9e4f2] bg-white p-3.5 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)] transition hover:border-[#8a18ff]";
 
 const firstName = (s: string) => (s || "").trim().split(/\s+/)[0] || "";
@@ -168,7 +171,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
         try {
           const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: session.access_token, orderId }) });
           const j = await res.json();
-          setNote(j.ok && j.status === "paid" ? "Payment successful 🎉" : j.status === "already_paid" ? "" : "Payment not completed. You can try again.");
+          setNote(j.ok && j.status === "paid" ? "Payment successful." : j.status === "already_paid" ? "" : "Payment not completed. You can try again.");
         } catch { setNote("Could not confirm payment. Refresh in a moment."); }
       }
       window.history.replaceState({}, "", "/apply/dashboard");
@@ -292,12 +295,12 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const BackBar = (
     <div className="mb-4 flex items-center justify-between">
       <Image src="/vedam-logo.png" alt="Vedam School of Technology" width={200} height={70} className="h-8 w-auto" priority />
-      <Link href="/apply" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]">← Back</Link>
+      <Link href="/apply" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]"><ArrowLeft size={16} />Back</Link>
     </div>
   );
 
   if (loading) return <div className="min-h-screen bg-[#f6f4fa]"><div className="mx-auto max-w-[1200px] px-4 py-5">{BackBar}<div className="py-10 text-[#6c6485]">Loading your dashboard…</div></div></div>;
-  if (!app) return <div className="min-h-screen bg-[#f6f4fa]"><div className="mx-auto max-w-[1200px] px-4 py-5">{BackBar}<div className="py-10 text-[#1b1030]">No VSAT application found. <a href="/apply" className="font-semibold text-[#8a18ff] underline">Start one →</a></div></div></div>;
+  if (!app) return <div className="min-h-screen bg-[#f6f4fa]"><div className="mx-auto max-w-[1200px] px-4 py-5">{BackBar}<div className="py-10 text-[#1b1030]">No VSAT application found. <a href="/apply" className="inline-flex items-center gap-1 font-semibold text-[#8a18ff] underline">Start one <ArrowRight size={15} /></a></div></div></div>;
 
   const a = app as Record<string, string>;
   const ao = app as Record<string, unknown>;
@@ -346,19 +349,19 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const SB = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const bHref = (f: string) => (SB ? `${SB}/storage/v1/object/public/vsat-docs/${f}` : undefined);
   const formSubmitted = !!((a.form_data as { _meta?: { submitted?: boolean } } | undefined)?._meta?.submitted);
-  const quickLinks: { label: string; icon: string; open: boolean; href?: string; soon?: boolean; onClick?: () => void }[] = [
+  const quickLinks: { label: string; icon: IconC; open: boolean; href?: string; soon?: boolean; onClick?: () => void }[] = [
     // NOTE: the brochure objects in the vsat-docs bucket are stored with a doubled
     // ".pdf.pdf" extension (uploaded manually that way). Point at the real object
     // names so the links resolve. If they're ever re-uploaded with clean names via
     // the admin Documents panel, drop the extra ".pdf" here.
-    { label: "Pune campus brochure", icon: "📘", open: true, href: bHref("adypu-pune-brochure.pdf.pdf") },
-    { label: "Gurugram campus brochure", icon: "📘", open: true, href: bHref("sushant-gurugram-brochure.pdf.pdf") },
-    { label: "Sample papers", icon: "📄", open: paid, href: `${DOCS}/vsat-sample-paper.pdf` },
-    { label: "Prep kit", icon: "📚", open: paid, href: `${DOCS}/vsat-prep-kit.pdf` },
-    { label: "Mock test", icon: "📝", open: false, soon: true },
+    { label: "Pune campus brochure", icon: BookOpen, open: true, href: bHref("adypu-pune-brochure.pdf.pdf") },
+    { label: "Gurugram campus brochure", icon: BookOpen, open: true, href: bHref("sushant-gurugram-brochure.pdf.pdf") },
+    { label: "Sample papers", icon: FileText, open: paid, href: `${DOCS}/vsat-sample-paper.pdf` },
+    { label: "Prep kit", icon: Books, open: paid, href: `${DOCS}/vsat-prep-kit.pdf` },
+    { label: "Mock test", icon: ClipboardPen, open: false, soon: true },
   ];
-  if (formSubmitted) quickLinks.push({ label: "Application PDF", icon: "🧾", open: true, onClick: downloadApplicationPdf });
-  if (offerActive) quickLinks.push({ label: "Offer letter", icon: "📜", open: true });
+  if (formSubmitted) quickLinks.push({ label: "Application PDF", icon: Receipt, open: true, onClick: downloadApplicationPdf });
+  if (offerActive) quickLinks.push({ label: "Offer letter", icon: Award, open: true });
 
   // ── performance rows per attempt (student-facing; raw marks stay admin-only) ──
   const buildRows = (att: number) => {
@@ -367,17 +370,17 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
     const vpsN = vpsRaw != null && vpsRaw !== "" ? Number(vpsRaw) : att === 1 ? vps : null;
     const schRaw = a[`scholarship_pct_${att}`] ?? (att === 1 ? (ao.scholarship_percentage as string | number | null) : null);
     const has = vpsN != null || RESULT_STAGES.includes(applN);
-    const rows: { icon: string; title: string; desc: string; value: ReactNode }[] = [];
+    const rows: { icon: IconC; title: string; desc: string; value: ReactNode }[] = [];
     if (!has) return { has, rows };
     rows.push({
-      icon: "🎯", title: `VSAT · ${applN === "vsat_not_cleared" ? "not cleared" : "cleared"}`, desc: "VSAT Performance Score",
+      icon: Target, title: `VSAT · ${applN === "vsat_not_cleared" ? "not cleared" : "cleared"}`, desc: "VSAT Performance Score",
       value: vpsN != null ? <span className="tabular-nums">{vpsN}<small className="text-xs font-semibold text-[#6c6485]">/10</small></span> : <span className="text-[#a79fbd]">—</span>,
     });
     if (["interview_selected", "interview_rejected", "counselling_done", "offer_released", "offer_cancelled", "enrolled"].includes(applN)) {
       const sel = applN !== "interview_rejected";
-      rows.push({ icon: "🗣️", title: "Interview", desc: "Admissions panel", value: <span className={sel ? pillGood : "inline-flex items-center rounded-md bg-[#fdeaea] px-2.5 py-1 text-xs font-bold text-[#d14343]"}>{sel ? "Selected" : "Not selected"}</span> });
+      rows.push({ icon: Users, title: "Interview", desc: "Admissions panel", value: <span className={sel ? pillGood : "inline-flex items-center rounded-md bg-[#fdeaea] px-2.5 py-1 text-xs font-bold text-[#d14343]"}>{sel ? "Selected" : "Not selected"}</span> });
     }
-    if (schRaw != null && schRaw !== "") rows.push({ icon: "🎓", title: "Counselling", desc: "Scholarship offered", value: <span className="tabular-nums">{String(schRaw)}%</span> });
+    if (schRaw != null && schRaw !== "") rows.push({ icon: GraduationCap, title: "Counselling", desc: "Scholarship offered", value: <span className="tabular-nums">{String(schRaw)}%</span> });
     return { has, rows };
   };
   const perf = buildRows(perfAtt);
@@ -417,7 +420,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
         {/* mobile-only compact progress (variation C) — desktop keeps the gradient hero above */}
         <div className="lg:hidden">
           <div className="rounded-2xl border border-[#e9e4f2] bg-white p-4 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)]">
-            <h1 className="font-display text-[17px] font-extrabold leading-tight">{name ? `${name}, ` : ""}you&apos;re on track 🎯</h1>
+            <h1 className="font-display text-[17px] font-extrabold leading-tight">{name ? `${name}, ` : ""}you&apos;re on track</h1>
             <p className="mt-1 text-[12.5px] font-semibold tabular-nums text-[#6c6485]">{appId} · Step {idx + 1} of {MILESTONES.length} · {pct}%</p>
             <div className="mt-2.5 h-[7px] w-full overflow-hidden rounded-full bg-[#e8e2f3]"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: HERO_GRAD }} /></div>
           </div>
@@ -447,14 +450,14 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                     <div className="font-display text-[13.5px] font-bold">{MILESTONES[idx].label}</div>
                   </div>
                 </div>
-                <button onClick={() => setJourneyOpen(true)} className="mt-3 w-full rounded-lg border border-[#e9e4f2] py-2 text-xs font-bold text-[#8a18ff] transition hover:border-[#8a18ff]">View all {MILESTONES.length} steps ⌄</button>
+                <button onClick={() => setJourneyOpen(true)} className="mt-3 w-full rounded-lg border border-[#e9e4f2] py-2 text-xs font-bold text-[#8a18ff] transition hover:border-[#8a18ff]"><span className="inline-flex items-center justify-center gap-1">View all {MILESTONES.length} steps <ChevronDown size={14} /></span></button>
               </div>
             )}
             <ol className={`${journeyOpen ? "block" : "hidden"} lg:block`}>
               {MILESTONES.map((m, i) => (
                 <li key={m.key} className="flex items-start gap-3">
                   <div className="flex flex-col items-center">
-                    <span className={`grid h-[25px] w-[25px] place-items-center rounded-full border-[1.5px] font-display text-[11px] font-bold ${i < idx ? "border-[#1f9d57] bg-[#1f9d57] text-white" : i === idx ? "border-[#8a18ff] bg-[#8a18ff] text-white shadow-[0_0_0_4px_#f2ebfd]" : "border-[#e9e4f2] bg-white text-[#a79fbd]"}`}>{i < idx ? "✓" : i + 1}</span>
+                    <span className={`grid h-[25px] w-[25px] place-items-center rounded-full border-[1.5px] font-display text-[11px] font-bold ${i < idx ? "border-[#1f9d57] bg-[#1f9d57] text-white" : i === idx ? "border-[#8a18ff] bg-[#8a18ff] text-white shadow-[0_0_0_4px_#f2ebfd]" : "border-[#e9e4f2] bg-white text-[#a79fbd]"}`}>{i < idx ? <Check size={13} strokeWidth={2.6} /> : i + 1}</span>
                     {i < MILESTONES.length - 1 && <span className={`my-[3px] w-0.5 flex-1 ${i < idx ? "bg-[#1f9d57]" : "bg-[#e9e4f2]"}`} style={{ minHeight: 19 }} />}
                   </div>
                   <span className={`pb-3 pt-[3px] text-[13.5px] ${i === idx ? "font-bold text-[#1b1030]" : i < idx ? "text-[#6c6485]" : "text-[#a79fbd]"}`}>
@@ -464,19 +467,19 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               ))}
             </ol>
             {journeyOpen && (
-              <button onClick={() => setJourneyOpen(false)} className="mt-1 w-full rounded-lg py-1.5 text-xs font-bold text-[#a79fbd] lg:hidden">Show less ⌃</button>
+              <button onClick={() => setJourneyOpen(false)} className="mt-1 w-full rounded-lg py-1.5 text-xs font-bold text-[#a79fbd] lg:hidden"><span className="inline-flex items-center justify-center gap-1">Show less <ChevronUp size={14} /></span></button>
             )}
           </aside>
           <nav className="flex flex-col gap-2.5">
             <Link href="/apply/dashboard/payments" className={linkBox}>
-              <span className={iconTint}>🧾</span>
+              <span className={iconTint}><Receipt size={18} /></span>
               <span className="min-w-0 flex-1 font-display text-[13.5px] font-bold">My payments</span>
-              <span className="text-[#a79fbd]">→</span>
+              <ChevronRight size={18} className="text-[#a79fbd]" />
             </Link>
             <Link href="/apply/dashboard/communications" className={linkBox}>
-              <span className={iconTint}>✉️</span>
+              <span className={iconTint}><Mail size={18} /></span>
               <span className="min-w-0 flex-1 font-display text-[13.5px] font-bold">My communications</span>
-              <span className="text-[#a79fbd]">→</span>
+              <ChevronRight size={18} className="text-[#a79fbd]" />
             </Link>
           </nav>
           <HelpBox />
@@ -486,25 +489,25 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
           <main className="order-1 min-w-0 lg:order-2">
             {isAdmin && simPaid && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-                <span>⚡ Admin: a <b>simulated</b> payment is active (not a real payment).</span>
-                <button onClick={resetSimulation} className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100">Reset simulation → pay for real</button>
+                <span className="inline-flex items-center gap-2"><Zap size={16} />Admin: a <b>simulated</b> payment is active (not a real payment).</span>
+                <button onClick={resetSimulation} className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"><span className="inline-flex items-center gap-1">Reset simulation <ArrowRight size={13} /> pay for real</span></button>
               </div>
             )}
             {note && <div className="mb-4 rounded-xl border border-[#8a18ff]/25 bg-[#f6f0ff] p-3 text-sm font-medium text-[#7312e0]">{note}</div>}
             {countdown && !paid && (
               <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#f3d79a] bg-[#fff6e6] px-3.5 py-2.5 text-[13px] font-semibold text-[#b26a00]">
-                ⏳ <span><b className="tabular-nums text-sm">{countdown}</b> left on your early-bird window{showDiscount ? ` — pay now to save ₹${quote?.discount}.` : "."}</span>
+                <Hourglass size={16} /><span><b className="tabular-nums text-sm">{countdown}</b> left on your early-bird window{showDiscount ? ` — pay now to save ₹${quote?.discount}.` : "."}</span>
               </div>
             )}
             {/* #3 exam countdown — appears once a date is booked and still upcoming */}
             {examLeft && !formSubmitted && (
               <div className="mb-4 rounded-xl border border-[#f3c89a] bg-[#fff6e6] px-3.5 py-3">
                 <p className="flex items-start gap-2 text-[13px] font-semibold text-[#b26a00]">
-                  ⏱️ <span>Your VSAT is in <b className="tabular-nums text-sm">{examLeft}</b> — finish your application form now, or you can&apos;t sit the test.</span>
+                  <Timer size={16} className="mt-px" /><span>Your VSAT is in <b className="tabular-nums text-sm">{examLeft}</b> — finish your application form now, or you can&apos;t sit the test.</span>
                 </p>
                 <button onClick={() => setFillOpen(true)}
                   className="mt-2.5 inline-flex items-center gap-1 rounded-lg bg-[#b26a00] px-4 py-2 text-[13px] font-bold text-white transition hover:bg-[#8a5200]">
-                  {a.form_status === "in_progress" ? "Continue the form" : "Fill the form"} →
+                  {a.form_status === "in_progress" ? "Continue the form" : "Fill the form"} <ArrowRight size={15} />
                 </button>
               </div>
             )}
@@ -523,7 +526,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 </div>
                 {quote?.earlyReg && !paid && (
                   <p className="mt-2 flex items-start gap-1.5 rounded-xl border border-[#cdeedd] bg-[#eafaf1] px-3 py-2 text-[13px] font-semibold text-[#1f7a4d]">
-                    🎓 <span>
+                    <GraduationCap size={16} className="mt-px" /><span>
                       {quote.autoDiscount && quote.autoDiscount > 0
                         ? `VSAT early registrant — ₹${quote.autoDiscount} early-bird + ₹${quote.earlyRegDiscount} early-registration = ₹${quote.discount} off`
                         : `VSAT early-registration bonus — ₹${quote.discount} off your form fee`}
@@ -544,7 +547,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 {pay === "payment_failed" && <p className="mt-3 text-xs text-[#d14343]">Last payment failed. You can try again.</p>}
                 {isAdmin && (
                   <div className="mt-4 border-t border-dashed border-[#d9d2ef] pt-3">
-                    <button onClick={simulatePayment} className="w-full rounded-xl border border-[#8a18ff]/35 bg-[#f6f0ff] px-4 py-2.5 text-sm font-semibold text-[#7312e0] transition hover:bg-[#efe6ff]">⚡ Simulate payment &amp; continue (admin)</button>
+                    <button onClick={simulatePayment} className="w-full rounded-xl border border-[#8a18ff]/35 bg-[#f6f0ff] px-4 py-2.5 text-sm font-semibold text-[#7312e0] transition hover:bg-[#efe6ff]"><span className="inline-flex items-center justify-center gap-2"><Zap size={16} />Simulate payment &amp; continue (admin)</span></button>
                     <p className="mt-1.5 text-[11px] text-[#9a93ad]">Admin-only. Skips the real payment to walk the next screens — no real payment is created.</p>
                   </div>
                 )}
@@ -553,19 +556,19 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               <div className="mb-4">
                 <div className="mb-2 flex items-center justify-between gap-2.5">
                   <h2 className="font-display text-[19px] font-extrabold">Your VSAT exam</h2>
-                  <span className={pillGood}>● Fee paid</span>
+                  <span className={pillGood}><span className="h-1.5 w-1.5 rounded-full bg-[#1f9d57]" />Fee paid</span>
                 </div>
                 <VsatExamBlock app={app as Record<string, unknown>} onChange={load} isAdmin={isAdmin} mockEnabled={examFlags.mock} examEnabled={examFlags.exam} />
               </div>
             ) : enrolled ? (
               <div className={`${card} mb-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
-                <h2 className="font-display text-[19px] font-extrabold text-[#1f9d57]">You&apos;re enrolled 🎉</h2>
+                <h2 className="font-display text-[19px] font-extrabold text-[#1f9d57]">You&apos;re enrolled</h2>
                 <p className="mt-2 text-sm text-[#2b135c]/70">Welcome to Vedam! Our team will reach out with your joining details.</p>
                 {offerActive && <a href="/api/vsat/offer-letter" className={letterLink}>Download your Acceptance Letter (PDF)</a>}
               </div>
             ) : canEnroll ? (
               <div className={`${leadCard} mb-4`}>
-                <h2 className="font-display text-[19px] font-extrabold">You&apos;re offered admission 🎉</h2>
+                <h2 className="font-display text-[19px] font-extrabold">You&apos;re offered admission</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">
                   Scholarship <b className="text-[#1b1030]">{String(ao.scholarship_percentage)}%</b>. Block your seat with the enrollment fee.
                   {ao.offer_expires_at ? <> Offer valid till <b className="text-[#1b1030]">{new Date(String(ao.offer_expires_at)).toLocaleString()}</b>.</> : null}
@@ -588,7 +591,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
             ) : appl === "vsat_cleared" && !campus ? (
               // #1: campus is chosen here (post-VSAT-cleared), not in the /vsat form
               <div className={`${leadCard} mb-4`}>
-                <h2 className="font-display text-[19px] font-extrabold">You&apos;ve cleared VSAT 🎉 — choose your campus</h2>
+                <h2 className="font-display text-[19px] font-extrabold">You&apos;ve cleared VSAT — choose your campus</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">Select your preferred campus to move ahead to the interview.</p>
                 <div className="mt-4 space-y-2">
                   {CAMPUSES.map((c) => (
@@ -605,7 +608,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
             ) : hasResults ? (
               <div className={`${card} mb-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
                 <h2 className="font-display text-[19px] font-extrabold text-[#1f9d57]">
-                  {appl === "vsat_cleared" ? "You've cleared VSAT 🎉" : appl === "counselling_done" ? "Counselling done" : "Offer released"}
+                  {appl === "vsat_cleared" ? "You've cleared VSAT" : appl === "counselling_done" ? "Counselling done" : "Offer released"}
                 </h2>
                 <p className="mt-2 text-sm text-[#2b135c]/70">You&apos;re progressing through the admissions funnel. Watch your email/WhatsApp for the next step.</p>
               </div>
@@ -644,7 +647,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
             {/* secondary slot: application form in exam phase → performance summary after results */}
             {inExamPhase ? (
               a.form_status === "completed" ? (
-                <div className={card}><p className="flex items-center gap-2 text-sm font-semibold text-[#1f9d57]"><span className={pillGood}>✓ Submitted</span> Application form</p></div>
+                <div className={card}><p className="flex items-center gap-2 text-sm font-semibold text-[#1f9d57]"><span className={pillGood}><Check size={13} strokeWidth={2.6} />Submitted</span> Application form</p></div>
               ) : fillOpen || a.form_status === "in_progress" ? (
                 <div ref={formRef} style={{ scrollMarginTop: 16 }}><VsatFormFill onDone={() => { setFillOpen(false); void load(); }} /></div>
               ) : (
@@ -653,7 +656,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                     <h3 className="font-display text-[15.5px] font-bold">Application form</h3>
                   </div>
                   <p className="mt-1.5 text-sm text-[#6c6485]">Basic details, academics, parents, documents, consent. Required before you can take VSAT.</p>
-                  <button onClick={() => setFillOpen(true)} disabled={busy} className={`${btnGhost} mt-4`}>Start form →</button>
+                  <button onClick={() => setFillOpen(true)} disabled={busy} className={`${btnGhost} mt-4`}>Start form <ArrowRight size={16} /></button>
                 </div>
               )
             ) : hasResults ? (
@@ -664,7 +667,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                     <div className="flex flex-col gap-2.5">
                       {perf.rows.map((r, i) => (
                         <div key={i} className="flex items-center gap-3 rounded-xl border border-[#e9e4f2] p-3">
-                          <span className={iconTint}>{r.icon}</span>
+                          <span className={iconTint}><r.icon size={18} /></span>
                           <div className="min-w-0 flex-1"><div className="font-display text-[13.5px] font-bold">{r.title}</div><div className="text-xs text-[#6c6485]">{r.desc}</div></div>
                           <div className="font-display text-[15px] font-extrabold">{r.value}</div>
                         </div>
@@ -688,9 +691,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 const cls = `flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-[13px] font-semibold transition ${q.open ? "border-[#e9e4f2] bg-white text-[#1b1030] hover:border-[#8a18ff]" : "cursor-not-allowed border-[#e9e4f2] bg-[#f4f0fa] text-[#a79fbd]"}`;
                 const inner = (
                   <>
-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-sm ${q.open ? "bg-[#f2ebfd]" : "bg-[#f7f4fb]"}`}>{q.icon}</span>
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${q.open ? "bg-[#f2ebfd] text-[#8a18ff]" : "bg-[#f7f4fb] text-[#b9b2cb]"}`}><q.icon size={15} /></span>
                     <span className="min-w-0 flex-1">{q.label}</span>
-                    {q.soon ? <span className="rounded-md bg-[#f2ebfd] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#8a18ff]">Soon</span> : !q.open && <span className="text-xs">🔒</span>}
+                    {q.soon ? <span className="rounded-md bg-[#f2ebfd] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#8a18ff]">Soon</span> : !q.open && <Lock size={14} className="text-[#b9b2cb]" />}
                   </>
                 );
                 if (q.open && q.onClick) return <button key={q.label} onClick={q.onClick} className={cls}>{inner}</button>;

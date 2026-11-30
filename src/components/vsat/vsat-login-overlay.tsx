@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Turnstile } from "@/components/turnstile";
+import { ArrowLeft } from "@/components/vsat/icons";
 
 const e164 = (raw: string) => "+91" + (raw || "").replace(/\D/g, "").slice(-10);
 const captchaRequired = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -90,7 +91,7 @@ export function VsatLoginOverlay({ onLoggedIn, onClose }: { onLoggedIn: () => vo
             {error && <p className="mt-3 text-xs text-[#d6336c]">{error}</p>}
             <button onClick={verify} disabled={loading}
               className="mt-4 w-full rounded-xl bg-gradient-to-r from-[#00cfe5] to-[#c200db] py-3 text-sm font-semibold text-white disabled:opacity-50">{loading ? "Logging in…" : "Log in"}</button>
-            <button onClick={() => { setStep("phone"); setOtp(""); setError(null); }} className="mt-3 w-full text-xs text-[#6b7280] hover:text-[#160a30]">← Use a different number</button>
+            <button onClick={() => { setStep("phone"); setOtp(""); setError(null); }} className="mt-3 inline-flex w-full items-center justify-center gap-1.5 text-xs text-[#6b7280] hover:text-[#160a30]"><ArrowLeft size={14} />Use a different number</button>
           </div>
         )}
       </div>

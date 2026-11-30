@@ -2,11 +2,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { mockResultForStudent } from "@/lib/vsat/mock-result";
+import { AlertCircle, ArrowRight, Calendar, Check, ExternalLink, Info, Lock } from "./icons";
 
 type OpenDate = { id: string; label: string; examDate: string; startAt: string; endAt: string; clickableFrom: string };
 
-const card = "rounded-2xl border border-[#ece8f6] bg-white p-6 shadow-[0_8px_30px_-18px_rgba(90,40,160,0.25)]";
-const grad = "rounded-xl bg-gradient-to-r from-[#00cfe5] to-[#c200db] px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-50";
+// Same tokens as the dashboard around it (vsat-dashboard.tsx): ink #1b1030, muted #6c6485, faint #a79fbd,
+// line #e9e4f2, violet #8a18ff.
+const card = "rounded-2xl border border-[#e9e4f2] bg-white p-5 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)] sm:p-6";
+const btn = "inline-flex items-center justify-center gap-2 rounded-xl bg-[#8a18ff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7312e0] disabled:opacity-50";
+const btnLocked = "inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[#ece7f5] bg-[#f7f5fb] px-5 py-2.5 text-sm font-semibold text-[#a79fbd]";
+const pill = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold";
+const iconTile = "grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f2ebfd] text-[#8a18ff]";
+/** "6.0" → "6", "-2.0" → "−2", "4.5" → "4.5"; anything non-numeric unchanged. */
+const mark = (v: unknown): string => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return String(v ?? "—");
+  const t = Number.isInteger(n) ? String(Math.abs(n)) : String(Math.abs(Math.round(n * 100) / 100));
+  return n < 0 ? `\u2212${t}` : t;
+};
 const istFull = (v?: string | number) => (v ? new Date(v).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "—");
 const istTime = (v: string) => new Date(v).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 
@@ -108,6 +121,10 @@ export function VsatExamBlock({ app, onChange, isAdmin = false, mockEnabled = fa
   // from "launched then bailed" without the Wheebox callback, so we don't claim "completed" here —
   // we show an awaiting-result state and let them resume if they didn't finish.
   const mockInProgress = !mockDone && (app.mock_assigned === true || app.mock_launched_at != null);
+  // result rows: scalars (Score, Percentage, Result…) become stat tiles; an object (Sections) becomes the list
+  const resultRows = mockHasResult ? mockResultForStudent(mockResult) : [];
+  const stats = resultRows.filter(([, v]) => v === null || typeof v !== "object");
+  const sectionRows = resultRows.filter(([, v]) => v !== null && typeof v === "object") as [string, Record<string, unknown>][];
 
   // resolve the chosen date's window (from the open-dates list; falls back to the stored start)
   const sel = dates.find((d) => d.id === examDateId);
@@ -121,93 +138,146 @@ export function VsatExamBlock({ app, onChange, isAdmin = false, mockEnabled = fa
   return (
     <div className={card}>
       {/* MOCK */}
-      <h2 className="font-display text-xl font-bold">Mock test</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-[19px] font-extrabold tracking-tight text-[#1b1030]">Mock test</h2>
+        {mockDone ? (
+          <span className={`${pill} bg-[#eafaf1] text-[#1f9d57]`}><Check size={14} strokeWidth={2.4} />Completed</span>
+        ) : mockInProgress ? (
+          <span className={`${pill} bg-[#f2ebfd] text-[#8a18ff]`}><span className="h-1.5 w-1.5 rounded-full bg-[#8a18ff]" />In progress</span>
+        ) : null}
+      </div>
+
       {mockDone ? (
-        <div className="mt-2">
-          <p className="text-sm text-[#16a34a]">Mock completed ✓</p>
-          {mockHasResult && (
-            <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-              {mockResultForStudent(mockResult).map(([k, v]) => {
-                const isUrl = typeof v === "string" && v.startsWith("http");
-                return (
-                  <div key={k} className="rounded-lg bg-[#f6f3fd] px-3 py-2">
-                    <span className="text-[#6b647e]">{k}</span>:{" "}
-                    {isUrl ? (
-                      <a href={String(v)} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#7b2ff7] underline">View →</a>
-                    ) : v !== null && typeof v === "object" ? (
-                      <b>{Object.entries(v as Record<string, unknown>).map(([sk, sv]) => `${sk}: ${String(sv)}`).join(" · ")}</b>
-                    ) : (
-                      <b>{String(v)}</b>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        mockHasResult && (
+          <div className="mt-4">
+            {stats.length > 0 && (
+              <dl className="grid overflow-hidden rounded-xl border border-[#e9e4f2] bg-[#fbfaff] sm:grid-cols-2">
+                {stats.map(([k, v], i) => {
+                  const isUrl = typeof v === "string" && v.startsWith("http");
+                  const [main, of] = typeof v === "string" && v.includes(" / ") ? v.split(" / ") : [null, null];
+                  return (
+                    <div key={k} className={`px-5 py-4 ${i > 0 ? "border-t border-[#e9e4f2] sm:border-l sm:border-t-0" : ""} ${i > 1 ? "sm:border-t" : ""}`}>
+                      <dt className="text-[12.5px] font-semibold text-[#6c6485]">{k}</dt>
+                      <dd className="mt-1 font-display text-[28px] font-extrabold leading-none tracking-tight tabular-nums text-[#1b1030]">
+                        {isUrl ? (
+                          <a href={String(v)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-base font-bold text-[#8a18ff] hover:underline">View report <ExternalLink size={15} /></a>
+                        ) : main !== null ? (
+                          <>{main}<span className="ml-1 text-base font-bold text-[#a79fbd]">/ {of}</span></>
+                        ) : (
+                          String(v ?? "—")
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            )}
+            {sectionRows.map(([k, sections]) => (
+              <div key={k} className="mt-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="font-display text-sm font-bold text-[#1b1030]">Section-wise marks</h3>
+                  <span className="text-xs font-semibold text-[#a79fbd]">{Object.keys(sections).length} sections</span>
+                </div>
+                <ul className="mt-2.5 grid gap-x-8 sm:grid-cols-2">
+                  {Object.entries(sections).map(([name, val]) => {
+                    const n = Number(val);
+                    const tone = !Number.isFinite(n) ? "text-[#1b1030]" : n < 0 ? "text-[#d14343]" : n === 0 ? "text-[#b9b2cb]" : "text-[#1b1030]";
+                    return (
+                      <li key={name} className="flex items-center justify-between gap-4 border-b border-[#f0edf6] py-2.5 text-[13.5px]">
+                        <span className="min-w-0 truncate text-[#4b4462]" title={name}>{name}</span>
+                        <span className={`font-display font-bold tabular-nums ${tone}`}>{typeof val === "object" ? "—" : mark(val)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )
       ) : mockInProgress ? (
-        <div className="mt-2">
-          <p className="text-sm font-semibold text-[#7b2ff7]">Mock in progress</p>
-          <p className="mt-1 text-sm text-[#6b647e]">Once you finish, your result will appear here (it can take a little while to process).</p>
-          <button onClick={() => launch("mock")} disabled={busy} className="mt-3 text-xs font-semibold text-[#7b2ff7] underline disabled:opacity-50">{busy ? "Opening…" : "Didn’t finish? Re-enter the mock"}</button>
+        <div className="mt-3">
+          <p className="text-sm leading-relaxed text-[#6c6485]">Once you finish, your result will appear here (it can take a little while to process).</p>
+          <button onClick={() => launch("mock")} disabled={busy} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#8a18ff] transition hover:text-[#7312e0] disabled:opacity-50">
+            {busy ? "Opening…" : <>Didn’t finish? Re-enter the mock <ArrowRight size={16} /></>}
+          </button>
         </div>
       ) : (
         <>
-          <p className="mt-2 text-sm text-[#6b647e]">Practice once before the real VSAT. Available once per applicant.</p>
+          <p className="mt-2 text-sm leading-relaxed text-[#6c6485]">Practice once before the real VSAT. Available once per applicant.</p>
           {(mockEnabled || isAdmin) ? (
-            <button onClick={() => launch("mock")} disabled={busy} className={`mt-4 ${grad}`}>{busy ? "Opening…" : "Start mock test →"}{isAdmin && !mockEnabled ? " (admin)" : ""}</button>
+            <button onClick={() => launch("mock")} disabled={busy} className={`mt-4 ${btn}`}>
+              {busy ? "Opening…" : <>Start mock test{isAdmin && !mockEnabled ? " (admin)" : ""} <ArrowRight size={16} /></>}
+            </button>
           ) : (
-            <button disabled className={`mt-4 ${grad} cursor-not-allowed opacity-60`} title="Coming soon">🔒 Coming soon</button>
+            <button disabled className={`mt-4 ${btnLocked}`} title="Coming soon"><Lock size={16} />Coming soon</button>
           )}
         </>
       )}
 
-      {/* EXAM DATE — #2: a button in the same box as the mock test; opens the dates to confirm */}
-      <div className="mt-5 border-t border-[#ece8f6] pt-5">
+      {/* EXAM DATE — a button in the same box as the mock test; opens the dates to confirm */}
+      <div className="mt-6 border-t border-[#e9e4f2] pt-5">
         {!slotSelected ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-base font-bold">Exam date</h3>
-              <button onClick={() => setShowDates((v) => !v)} disabled={busy} className={grad}>📅 {showDates ? "Hide dates" : "Select exam date"}</button>
-            </div>
-            {showDates ? (
-              <div className="mt-3 space-y-2">
-                {dates.length === 0 && <p className="text-sm text-[#9a93ad]">No exam dates are open yet — check back soon.</p>}
-                {dates.map((d) => (
-                  <button key={d.id} onClick={() => selectDate(d.id)} disabled={busy} className="flex w-full items-center justify-between rounded-xl border border-[#e0dbee] bg-white px-4 py-3 text-left text-sm transition hover:bg-[#f6f3fd] disabled:opacity-50">
-                    <span><b>{d.label}</b><br /><span className="text-xs text-[#6b647e]">{istFull(d.startAt)} – {istTime(d.endAt)}</span></span>
-                    <span className="font-semibold text-[#7b2ff7]">Confirm →</span>
-                  </button>
-                ))}
+            <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+              <span className={iconTile}><Calendar size={19} /></span>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-display text-[15px] font-bold text-[#1b1030]">Exam date</h3>
+                <p className="mt-0.5 text-[13px] leading-snug text-[#6c6485]">Pick your VSAT date — the Start-exam button goes live a few minutes before it.</p>
               </div>
-            ) : (
-              <p className="mt-2 text-sm text-[#6b647e]">Pick your VSAT date — the Start-exam button goes live a few minutes before it.</p>
+              <button onClick={() => setShowDates((v) => !v)} disabled={busy} aria-expanded={showDates} className={`${btn} w-full sm:w-auto`}>
+                {showDates ? "Hide dates" : "Select exam date"}
+              </button>
+            </div>
+            {showDates && (
+              <div className="mt-4 space-y-2.5">
+                {dates.length === 0 && <p className="rounded-xl bg-[#f7f5fb] px-4 py-3 text-sm text-[#6c6485]">No exam dates are open yet — check back soon.</p>}
+                {dates.map((d) => <ExamDateOption key={d.id} date={d} disabled={busy} onPick={() => selectDate(d.id)} />)}
+              </div>
             )}
           </>
         ) : (
           <>
-            <h3 className="font-display text-base font-bold">Your exam slot</h3>
-            <p className="mt-2 text-sm text-[#6b647e]">{sel ? sel.label + " · " : ""}{istFull(startMs)}</p>
+            <div className="flex items-center gap-3">
+              <span className={iconTile}><Calendar size={19} /></span>
+              <div className="min-w-0">
+                <h3 className="font-display text-[15px] font-bold text-[#1b1030]">Your exam slot</h3>
+                <p className="mt-0.5 text-[13px] text-[#6c6485]">{sel ? <><span className="font-semibold text-[#1b1030]">{sel.label}</span> · </> : null}{istFull(startMs)}</p>
+              </div>
+            </div>
             {isAdmin ? (
-              <button onClick={() => launch("exam")} disabled={busy} className={`mt-4 ${grad}`}>{busy ? "Opening…" : "Start exam → (admin)"}</button>
+              <button onClick={() => launch("exam")} disabled={busy} className={`mt-4 ${btn}`}>{busy ? "Opening…" : <>Start exam (admin) <ArrowRight size={16} /></>}</button>
             ) : !examEnabled ? (
-              <button disabled className="mt-4 cursor-not-allowed rounded-xl bg-[#f0edf8] px-5 py-2.5 text-sm font-semibold text-[#b4adc4]">🔒 Exam not open yet</button>
+              <button disabled className={`mt-4 ${btnLocked}`}><Lock size={16} />Exam not open yet</button>
             ) : windowClosed ? (
-              <p className="mt-4 text-sm text-[#d14343]">Your exam window has closed.</p>
+              <p className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#fdeaea] px-4 py-2.5 text-sm font-semibold text-[#d14343]"><AlertCircle size={16} />Your exam window has closed.</p>
             ) : inWindow ? (
-              <button onClick={() => launch("exam")} disabled={busy} className={`mt-4 ${grad}`}>{busy ? "Opening…" : "Start exam →"}</button>
+              <button onClick={() => launch("exam")} disabled={busy} className={`mt-4 ${btn}`}>{busy ? "Opening…" : <>Start exam <ArrowRight size={16} /></>}</button>
             ) : (
-              <button disabled className="mt-4 cursor-not-allowed rounded-xl bg-[#f0edf8] px-5 py-2.5 text-sm font-semibold text-[#b4adc4]">🔒 Unlocks at {istFull(clickableFromMs)}</button>
+              <button disabled className={`mt-4 ${btnLocked}`}><Lock size={16} />Unlocks at {istFull(clickableFromMs)}</button>
             )}
           </>
         )}
       </div>
 
       {launchUrl && (
-        <a href={launchUrl} target="_blank" rel="noopener noreferrer" className={`mt-3 inline-block ${grad}`}>Open your test →</a>
+        <a href={launchUrl} target="_blank" rel="noopener noreferrer" className={`mt-4 ${btn}`}>Open your test <ExternalLink size={16} /></a>
       )}
-      {note && <p className="mt-3 text-xs text-[#7b2ff7]">{note}</p>}
-      {err && <p className="mt-3 text-xs text-[#d14343]">{err}</p>}
+      {note && <p className="mt-3 flex items-start gap-2 text-[13px] leading-snug text-[#7312e0]"><Info size={16} className="mt-px" />{note}</p>}
+      {err && <p className="mt-3 flex items-start gap-2 text-[13px] leading-snug text-[#d14343]"><AlertCircle size={16} className="mt-px" />{err}</p>}
     </div>
+  );
+}
+
+/** One open VSAT date in the picker. */
+export function ExamDateOption({ date, disabled, onPick }: { date: OpenDate; disabled?: boolean; onPick: () => void }) {
+  return (
+    <button onClick={onPick} disabled={disabled}
+      className="group flex w-full items-center gap-3 rounded-xl border border-[#e9e4f2] bg-white px-4 py-3 text-left transition hover:border-[#8a18ff] hover:bg-[#fbf8ff] disabled:opacity-50">
+      <span className="min-w-0 flex-1">
+        <span className="block font-display text-sm font-bold text-[#1b1030]">{date.label}</span>
+        <span className="mt-0.5 block text-xs text-[#6c6485]">{istFull(date.startAt)} – {istTime(date.endAt)}</span>
+      </span>
+      <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#8a18ff]">Confirm <ArrowRight size={15} className="transition group-hover:translate-x-0.5" /></span>
+    </button>
   );
 }

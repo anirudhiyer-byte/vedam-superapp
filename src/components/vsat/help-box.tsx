@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ChevronRight, CheckCircle, Mail, Phone } from "@/components/vsat/icons";
 
 /**
  * Applicant dashboard help box — the helpline number (footer number) plus an email
@@ -57,7 +58,7 @@ export function HelpBox() {
         href={`tel:${HELPLINE_TEL}`}
         className="mt-3 flex items-center gap-3 rounded-xl border border-[#e9e4f2] p-3 transition hover:border-[#8a18ff]"
       >
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-base">📞</span>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-[#8a18ff]"><Phone size={17} /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[11px] font-semibold text-[#a79fbd]">Helpline</span>
           <span className="block font-display text-[14px] font-bold tabular-nums text-[#1b1030]">{HELPLINE_DISPLAY}</span>
@@ -69,12 +70,12 @@ export function HelpBox() {
           onClick={() => setOpen(true)}
           className="mt-2.5 flex w-full items-center gap-3 rounded-xl border border-[#e9e4f2] p-3 text-left transition hover:border-[#8a18ff]"
         >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-base">✉️</span>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-[#8a18ff]"><Mail size={18} /></span>
           <span className="min-w-0 flex-1">
             <span className="block font-display text-[14px] font-bold text-[#1b1030]">Email us your query</span>
             <span className="block text-[11.5px] text-[#6c6485]">We&apos;ll reply to your registered email</span>
           </span>
-          <span className="text-[#a79fbd]">→</span>
+          <ChevronRight size={18} className="text-[#a79fbd]" />
         </button>
       )}
 
@@ -118,7 +119,7 @@ export function HelpBox() {
 
       {done && (
         <div className="mt-3 rounded-xl border border-[#bfe8cf] bg-[#eafaf0] p-3.5">
-          <p className="font-display text-[14px] font-bold text-[#1f7a46]">Query sent ✓</p>
+          <p className="flex items-center gap-1.5 font-display text-[14px] font-bold text-[#1f7a46]"><CheckCircle size={17} />Query sent</p>
           <p className="mt-1 text-[12.5px] text-[#2f6a48]">
             Our team will reply to your registered email soon. For anything urgent, call the helpline above.
           </p>
