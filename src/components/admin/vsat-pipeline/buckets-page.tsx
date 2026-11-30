@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
 import { canManage, errorText, fmtIst, type VsatRoles } from "@/lib/vsat/pipeline";
 import { defaultVsat } from "@/lib/vsat/exam-evaluation";
+import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
 import { pct, rupeesShort } from "@/lib/vsat/counselling-evaluation";
 import { awardSteps, bandErrors, bandsToDraft, draftToBands, type BandDraft, type CampusKey } from "@/lib/vsat/settings";
 import {
@@ -48,6 +49,7 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
   const [err, setErr] = useState("");
   const [reason, setReason] = useState("");
   const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(false);
 
   // the VSAT list; open on the last one picked here, else the latest whose exam day has come
   useEffect(() => {
@@ -66,12 +68,14 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
 
   const load = useCallback(async () => {
     if (!vsatId) return;
-    setErr("");
+    setErr(""); setLoading(true);
     const { data: d, error } = await supabase.rpc("vsat_buckets_get", { p: { exam_date_id: vsatId } });
+    setLoading(false);
     if (error) { setErr(errorText(error.message)); return; }
     setData(d as BucketsData);
   }, [supabase, vsatId]);
   useEffect(() => { void load(); }, [load, reload]);
+  const shimmer = useRefreshShimmer(loading);
 
   const cs = data?.campuses.find((c) => c.campus === campus) ?? null;
   const campuses = useMemo(() => data?.campuses ?? [], [data]);
@@ -170,7 +174,7 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
               {vsats.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
             </select>
           </div>
-          <button className={cx(vx.btn, vx.ghost)} onClick={() => setReload((n) => n + 1)} disabled={!vsatId || !!busy}>Refresh</button>
+          <button className={cx(vx.btn, vx.ghost)} onClick={() => { shimmer.start(); setReload((n) => n + 1); }} disabled={!vsatId || !!busy}>Refresh</button>
         </div>
       </div>
 
@@ -180,6 +184,7 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
       {data && data.exam_date_id && (
         <div className="space-y-5">
           {/* ── live ARPU tiles ── */}
+          <RefreshShimmer on={shimmer.on} className="rounded-xl">
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="ARPU">
             {campuses.map((c) => {
               const a = shown(c.campus);
@@ -189,6 +194,7 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
             {campuses.length > 1 && <Tile label="Overall ARPU" value={rupeesShort(overall)} live={!!preview}
               sub={`${campuses.reduce((s, c) => s + (shown(c.campus)?.students ?? 0), 0)} students`} />}
           </dl>
+          </RefreshShimmer>
 
           {/* ── campus ── */}
           <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Campus">
@@ -199,7 +205,7 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
           </div>
 
           {cs && (
-            <section className={cx(vx.card, vx.pad, "space-y-4")} aria-labelledby="bk-set">
+            <RefreshShimmer on={shimmer.on} delayMs={60} className="rounded-[18px]"><section className={cx(vx.card, vx.pad, "space-y-4")} aria-labelledby="bk-set">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 id="bk-set" className={vx.h2}>{LABEL[campus]} buckets</h2>
@@ -286,7 +292,7 @@ export function BucketsPage({ roles }: { roles: VsatRoles }) {
               {!data.can_edit && <p className={vx.note}>Only admins change the buckets.</p>}
               {msg && <p className={msg.ok ? vx.ok : vx.error} role="status">{msg.text}</p>}
               <p className="text-xs text-vx-faint">The scholarship score never changes; the category and % follow the buckets. Counselling forms already saved keep the % they were saved with.</p>
-            </section>
+            </section></RefreshShimmer>
           )}
         </div>
       )}

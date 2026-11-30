@@ -5,6 +5,7 @@ import { cx, vx } from "@/components/admin/ui/vx";
 import { canManage, errorText, type VsatRoles } from "@/lib/vsat/pipeline";
 import { SHEET_CUTS, checkRaise, defaultVsat, femaleMaleRatio, fmtNum, parseCut, sheetTables } from "@/lib/vsat/exam-evaluation";
 import { pullPassFetch, pullVsatResults } from "@/lib/vsat/pull-results";
+import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
 import { Dialog, SelectForPiDialog } from "./exam-tools";
 import type { Batch, BelowCutoff, BelowCutoffStudent, ExamAnalysis, RaiseResult } from "./types";
 
@@ -85,6 +86,7 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
     setLoading(false);
   }, [supabase, vsatId, cuts, admin]);
   useEffect(() => { void load(); }, [load, reload]);
+  const shimmer = useRefreshShimmer(loading);
 
   async function pull() {
     const label = vsats?.find((b) => b.id === vsatId)?.label ?? "VSAT";
@@ -121,7 +123,7 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
           </div>
           {admin && <button className={cx(vx.btn, vx.secondary)} onClick={pull} disabled={!vsatId || pulling}
             title="Fetch every student's real-exam Wheebox result for this VSAT">{pulling ? "Pulling…" : "Pull test results"}</button>}
-          <button className={cx(vx.btn, vx.ghost)} onClick={() => setReload((n) => n + 1)} disabled={!vsatId || loading}>Refresh</button>
+          <button className={cx(vx.btn, vx.ghost)} onClick={() => { shimmer.start(); setReload((n) => n + 1); }} disabled={!vsatId || loading}>Refresh</button>
         </div>
       </div>
 
@@ -137,7 +139,7 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
       {base && base.takers > 0 && (
         <div className="space-y-5">
           {/* ── the sheet's headline numbers + highest / mean / lowest ── */}
-          <section className={cx(vx.card, vx.pad)} aria-labelledby="ee-results">
+          <RefreshShimmer on={shimmer.on} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ee-results">
             <h2 id="ee-results" className={cx(vx.h2, "mb-3")}>Results · {label}</h2>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
               <Tile label="Booked" value={String(base.booked)} />
@@ -160,11 +162,11 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
                 </tbody>
               </table>
             </div>
-          </section>
+          </section></RefreshShimmer>
 
           {/* ── marks slab + male / female (not disqualified), as the sheet ── */}
           <div className="grid gap-5 md:grid-cols-2">
-            <section className={cx(vx.card, vx.pad)} aria-labelledby="ee-slab">
+            <RefreshShimmer on={shimmer.on} delayMs={60} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ee-slab">
               <h2 id="ee-slab" className={cx(vx.h3, "mb-3")}>Marks slab (percentile)</h2>
               <table className={vx.table}>
                 <thead><tr><th className={vx.th} scope="col">Marks slab</th><th className={cx(vx.th, "text-right")} scope="col">No. of students (not disqualified)</th></tr></thead>
@@ -174,8 +176,8 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
                   ))}
                 </tbody>
               </table>
-            </section>
-            <section className={cx(vx.card, vx.pad)} aria-labelledby="ee-gender">
+            </section></RefreshShimmer>
+            <RefreshShimmer on={shimmer.on} delayMs={120} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ee-gender">
               <h2 id="ee-gender" className={cx(vx.h3, "mb-3")}>Male / Female</h2>
               <table className={vx.table}>
                 <thead><tr><th className={vx.th} scope="col">Gender</th><th className={cx(vx.th, "text-right")} scope="col">No. of students (not disqualified)</th></tr></thead>
@@ -186,13 +188,13 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
                 </tbody>
               </table>
               <p className={cx(vx.note, "mt-3")}>Female : male {femaleMaleRatio(base.gender.male, base.gender.female)}</p>
-            </section>
+            </section></RefreshShimmer>
           </div>
 
           {/* ── Overall / ADYPU Pune / Gurugram Campus at 35, 60, 65 % and above (not disqualified) ── */}
           <div className="grid gap-5 lg:grid-cols-3">
-            {tables.map((t) => (
-              <section key={t.key} className={cx(vx.card, vx.pad)} aria-labelledby={`ee-${t.key}`}>
+            {tables.map((t, i) => (
+              <RefreshShimmer on={shimmer.on} key={t.key} delayMs={180 + i * 60} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby={`ee-${t.key}`}>
                 <h2 id={`ee-${t.key}`} className={cx(vx.h3, "mb-3")}>{t.title}</h2>
                 <table className={vx.table}>
                   <caption className="sr-only">{t.title}: students not disqualified at or above each percentile</caption>
@@ -213,13 +215,13 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </section></RefreshShimmer>
             ))}
           </div>
           <p className={vx.note}>All three tables leave out the disqualified, as in the sheet. VPS is this VSAT&apos;s curve at that percentile.</p>
 
           {/* ── cut-off + Select for PI ── */}
-          <section className={cx(vx.card, vx.pad)} aria-labelledby="ee-cut">
+          <RefreshShimmer on={shimmer.on} delayMs={360} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ee-cut">
             <h2 id="ee-cut" className={cx(vx.h2, "mb-1")}>Cut-off</h2>
             <p className={cx(vx.note, "mb-3")}>
               {admin ? (below?.vps_cutoff != null ? <>Saved cut-off for {label}: VPS {fmtNum(below.vps_cutoff)}.</> : <>No cut-off saved for {label} yet. Select for PI saves it.</>)
@@ -244,11 +246,11 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
               </p>
             )}
             {admin && <button className={cx(vx.btn, vx.primary, "mt-3")} onClick={() => setPi(true)} disabled={!chosen}>Select for PI at ≥ {fmtNum(cut)}</button>}
-          </section>
+          </section></RefreshShimmer>
 
           {/* ── raise one student by hand (admins) ── */}
           {admin && (
-            <section className={cx(vx.card, vx.pad)} aria-labelledby="ee-raise">
+            <RefreshShimmer on={shimmer.on} delayMs={420} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ee-raise">
               <h2 id="ee-raise" className={cx(vx.h2, "mb-1")}>Below the cut-off</h2>
               {below?.vps_cutoff == null ? (
                 <p className={vx.note}>Decide the cut-off first (Select for PI). Then the students below it are listed here, to raise one by hand.</p>
@@ -285,7 +287,7 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
                   </div>
                 </>
               )}
-            </section>
+            </section></RefreshShimmer>
           )}
         </div>
       )}

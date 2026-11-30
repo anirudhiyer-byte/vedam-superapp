@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
 import { STAGE_LABEL, canManage, errorText, fmtIst, type Stage, type VsatRoles } from "@/lib/vsat/pipeline";
@@ -9,6 +9,7 @@ import { campusLabel } from "@/lib/vsat/leads-grid";
 import {
   LIST_CAP, adjustment, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share, type CounsellingAnalysis,
 } from "@/lib/vsat/counselling-evaluation";
+import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
 import type { Batch } from "./types";
 
 /**
@@ -89,10 +90,17 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
     return d as CounsellingAnalysis;
   }, [supabase, vsatId, campus]);
 
+  // Refresh keeps the page on screen (blurred, with the sweep of light) until the new numbers are in; a new VSAT or campus starts empty
+  const shimmer = useRefreshShimmer(loading);
+  const keepData = useRef(false);
   useEffect(() => {
     let on = true;
-    setData(null);
-    void fetchAnalysis().then((d) => { if (on && d) setData(d); });
+    if (!keepData.current) setData(null);
+    void fetchAnalysis().then((d) => {
+      if (!on) return;
+      keepData.current = false;
+      setData(d);  // null after a failed Refresh: no old numbers under the error
+    });
     return () => { on = false; };
   }, [fetchAnalysis, reload]);
 
@@ -121,7 +129,7 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
               <option value="">Both</option><option value="pune">Pune</option><option value="gurugram">Gurugram</option>
             </select>
           </div>
-          <button className={cx(vx.btn, vx.ghost)} onClick={() => setReload((n) => n + 1)} disabled={!vsatId || loading}>Refresh</button>
+          <button className={cx(vx.btn, vx.ghost)} onClick={() => { keepData.current = true; shimmer.start(); setReload((n) => n + 1); }} disabled={!vsatId || loading}>Refresh</button>
         </div>
       </div>
 
@@ -132,7 +140,7 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
       {data && (
         <div className="space-y-5">
           {/* ── headline numbers ── */}
-          <section className={cx(vx.card, vx.pad)} aria-labelledby="ce-results">
+          <RefreshShimmer on={shimmer.on} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ce-results">
             <h2 id="ce-results" className={cx(vx.h2, "mb-3")}>Counselling · {label}{where}</h2>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
               <Tile label="Reached counselling" value={String(data.students)} hint="PI cleared and every stage after it, this attempt" />
@@ -143,12 +151,12 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
               <Tile label="ARPU" value={rupeesShort(data.arpu)} hint="Average fee a counselled student pays after the scholarship" />
             </dl>
             {data.students === 0 && <p className={cx(vx.note, "mt-4")}>No student of {label}{where} has reached counselling yet. The numbers appear as admissions move students to PI cleared.</p>}
-          </section>
+          </section></RefreshShimmer>
 
           {data.students > 0 && (
             <>
               <div className="grid gap-5 lg:grid-cols-3">
-                <section className={cx(vx.card, vx.pad)} aria-labelledby="ce-mode">
+                <RefreshShimmer on={shimmer.on} delayMs={60} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ce-mode">
                   <h2 id="ce-mode" className={cx(vx.h2, "mb-1")}>Online or offline</h2>
                   <p className={cx(vx.note, "mb-2")}>The student&apos;s choice on the dashboard, or set by admissions.</p>
                   <ul>
@@ -156,8 +164,8 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                     <Share label="Offline" n={data.mode.offline} of={data.students} tone="bg-vx-teal/70" />
                     <Share label="Not chosen yet" n={data.mode.not_chosen} of={data.students} tone="bg-white/25" />
                   </ul>
-                </section>
-                <section className={cx(vx.card, vx.pad)} aria-labelledby="ce-status">
+                </section></RefreshShimmer>
+                <RefreshShimmer on={shimmer.on} delayMs={120} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ce-status">
                   <h2 id="ce-status" className={cx(vx.h2, "mb-1")}>Booked sessions</h2>
                   <p className={cx(vx.note, "mb-2")}>Status of the {booked} booked session{booked === 1 ? "" : "s"} (set by hand: Zoom is not read).</p>
                   <ul>
@@ -166,8 +174,8 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                     <Share label="Rescheduled" n={data.status.rescheduled} of={booked} tone="bg-vx-orange/70" />
                     <Share label="Not marked yet" n={data.status.not_marked} of={booked} tone="bg-white/25" />
                   </ul>
-                </section>
-                <section className={cx(vx.card, vx.pad)} aria-labelledby="ce-feedback">
+                </section></RefreshShimmer>
+                <RefreshShimmer on={shimmer.on} delayMs={180} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ce-feedback">
                   <h2 id="ce-feedback" className={cx(vx.h2, "mb-1")}>Counsellor feedback</h2>
                   <p className={cx(vx.note, "mb-2")}>Of the {data.counselled} counselled student{data.counselled === 1 ? "" : "s"}.</p>
                   <ul>
@@ -176,11 +184,11 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                     <Share label="Unlikely to pay" n={data.feedback.unlikely} of={data.counselled} tone="bg-vx-red/70" />
                     <Share label="Not given" n={data.feedback.not_given} of={data.counselled} tone="bg-white/25" />
                   </ul>
-                </section>
+                </section></RefreshShimmer>
               </div>
 
               {/* ── scholarship and ARPU ── */}
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="ce-money">
+              <RefreshShimmer on={shimmer.on} delayMs={240} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ce-money">
                 <h2 id="ce-money" className={cx(vx.h2, "mb-1")}>Scholarship and ARPU</h2>
                 <p className={cx(vx.note, "mb-3")}>
                   {data.counselled === 0 ? "No counselling form is saved yet, so there is no scholarship to show." : (
@@ -217,10 +225,10 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </section></RefreshShimmer>
 
               {/* ── the students ── */}
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="ce-students">
+              <RefreshShimmer on={shimmer.on} delayMs={300} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ce-students">
                 <h2 id="ce-students" className={cx(vx.h2, "mb-1")}>Students</h2>
                 <p className={cx(vx.note, "mb-3")}>
                   Everyone of {label}{where} at counselling, counselled first{data.students > data.list.length ? ` (the first ${Math.min(data.list.length, LIST_CAP)})` : ""}.
@@ -264,7 +272,7 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </section></RefreshShimmer>
             </>
           )}
         </div>

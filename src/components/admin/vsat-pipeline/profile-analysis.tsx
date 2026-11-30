@@ -8,6 +8,7 @@ import { campusLabel } from "@/lib/vsat/leads-grid";
 import {
   PROFILE_Q_MAX, fieldRows, hitText, lookupParams, matchText, type ProfileHit, type ProfileLookup, type ProfileStudent, type ProfileVsat,
 } from "@/lib/vsat/profile-analysis";
+import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
 import { StageBadge } from "./pipeline-panel";
 import { ProfileBox } from "./student-drawer";
 
@@ -90,6 +91,7 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
   }, [supabase, openId, vsatId, reload]);
 
   const rows = fieldRows(student?.fields);
+  const shimmer = useRefreshShimmer(searching || loading);
 
   return (
     <div className={vx.page}>
@@ -110,7 +112,7 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
             <input id="pa-q" className={cx(vx.field, "min-w-[16rem]")} value={q} maxLength={PROFILE_Q_MAX} placeholder="e.g. Vedam-54231"
               onChange={(e) => setQ(e.target.value)} disabled={!vsatId} autoComplete="off" />
           </div>
-          <button className={cx(vx.btn, vx.ghost)} onClick={() => setReload((n) => n + 1)} disabled={!vsatId}>Refresh</button>
+          <button className={cx(vx.btn, vx.ghost)} onClick={() => { shimmer.start(); setReload((n) => n + 1); }} disabled={!vsatId}>Refresh</button>
         </div>
       </div>
 
@@ -118,7 +120,7 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
       {vsats && vsats.length === 0 && !err && <p className={vx.note}>No VSAT yet. Add one in Exam Center → Exam dates.</p>}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(240px,300px)_1fr]">
-        <section className={cx(vx.card, "p-3")} aria-labelledby="pa-list">
+        <RefreshShimmer on={shimmer.on} className="rounded-[18px]"><section className={cx("h-full", vx.card, "p-3")} aria-labelledby="pa-list">
           <h2 id="pa-list" className={cx(vx.h3, "px-2 pb-2 pt-1")}>Students</h2>
           {searching && !hits && <p className={cx(vx.note, "px-2")}>Searching…</p>}
           {hits && (
@@ -140,14 +142,14 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
               </ul>
             </>
           )}
-        </section>
+        </section></RefreshShimmer>
 
         <div className="min-w-0 space-y-5">
           {!openId && <section className={cx(vx.card, vx.pad)}><p className={vx.note}>Pick a student from the list to see their profile.</p></section>}
           {openId && loading && !student && <section className={cx(vx.card, vx.pad)}><p className={vx.note}>Loading…</p></section>}
           {student && (
             <>
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="pa-who">
+              <RefreshShimmer on={shimmer.on} delayMs={60} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="pa-who">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 id="pa-who" className={vx.h2}>{student.name ?? student.application_id}</h2>
@@ -157,9 +159,9 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
                   </div>
                   <StageBadge stage={student.stage} status={student.status} />
                 </div>
-              </section>
+              </section></RefreshShimmer>
 
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="pa-summary">
+              <RefreshShimmer on={shimmer.on} delayMs={120} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="pa-summary">
                 <h2 id="pa-summary" className={cx(vx.h2, "mb-3")}>AI summary for the counsellor</h2>
                 {student.has_counselling ? (
                   <ProfileBox key={`${student.application_id}:${student.analysis?.generated_at ?? ""}`} applicationId={student.application_id}
@@ -170,9 +172,9 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
                 ) : (
                   <p className={vx.note}>The summary is made once the student has a counselling session booked (it is saved on the counselling record). The fields below are ready now.</p>
                 )}
-              </section>
+              </section></RefreshShimmer>
 
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="pa-fields">
+              <RefreshShimmer on={shimmer.on} delayMs={180} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="pa-fields">
                 <h2 id="pa-fields" className={cx(vx.h2, "mb-1")}>Student profile</h2>
                 <p className={cx(vx.note, "mb-3")}>The fields of the sheet&apos;s Profile Analyzer. Empty fields are left out. These are exactly the fields the AI reads.</p>
                 {rows.length === 0 ? <p className={vx.note}>No data yet for this student.</p> : (
@@ -185,7 +187,7 @@ export function ProfileAnalysis({ roles }: { roles: VsatRoles }) {
                     ))}
                   </dl>
                 )}
-              </section>
+              </section></RefreshShimmer>
             </>
           )}
         </div>
