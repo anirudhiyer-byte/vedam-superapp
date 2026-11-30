@@ -12,7 +12,10 @@ const HELPLINE_DISPLAY = "+91 92010 10176";
 const HELPLINE_TEL = "+919201010176";
 const MAX = 2000;
 
-const card = "rounded-2xl border border-[#e9e4f2] bg-white p-5 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)]";
+// Same card as the dashboard around it (vsat-exam-block ui.card).
+const card = "rounded-[22px] border border-[#ece8f4] bg-white p-5 shadow-[0_1px_0_rgba(27,16,48,0.02),0_18px_40px_-30px_rgba(43,19,92,0.35)] sm:px-[26px] sm:py-6";
+const row = "flex w-full items-center gap-3 rounded-[14px] border border-[#ece8f4] p-3 text-left transition hover:border-[#8a18ff]";
+const tile = "grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[11px] bg-[#f3ecfe] text-[#8a18ff]";
 
 function errText(code: unknown): string {
   switch (code) {
@@ -52,15 +55,15 @@ export function HelpBox() {
 
   return (
     <aside className={card}>
-      <p className="text-[11px] font-bold uppercase tracking-[0.13em] text-[#a79fbd]">Need help?</p>
+      <h2 className="font-display text-[15px] font-bold text-[#1b1030]">Need help?</h2>
 
       <a
         href={`tel:${HELPLINE_TEL}`}
-        className="mt-3 flex items-center gap-3 rounded-xl border border-[#e9e4f2] p-3 transition hover:border-[#8a18ff]"
+        className={`mt-3 ${row}`}
       >
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-[#8a18ff]"><Phone size={17} /></span>
+        <span className={tile}><Phone size={17} /></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[11px] font-semibold text-[#a79fbd]">Helpline</span>
+          <span className="block text-xs font-semibold text-[#7a7291]">Helpline</span>
           <span className="block font-display text-[14px] font-bold tabular-nums text-[#1b1030]">{HELPLINE_DISPLAY}</span>
         </span>
       </a>
@@ -68,14 +71,14 @@ export function HelpBox() {
       {!open && !done && (
         <button
           onClick={() => setOpen(true)}
-          className="mt-2.5 flex w-full items-center gap-3 rounded-xl border border-[#e9e4f2] p-3 text-left transition hover:border-[#8a18ff]"
+          className={`mt-2.5 ${row}`}
         >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#f2ebfd] text-[#8a18ff]"><Mail size={18} /></span>
+          <span className={tile}><Mail size={17} /></span>
           <span className="min-w-0 flex-1">
             <span className="block font-display text-[14px] font-bold text-[#1b1030]">Email us your query</span>
-            <span className="block text-[11.5px] text-[#6c6485]">We&apos;ll reply to your registered email</span>
+            <span className="block text-xs text-[#6c6485]">We&apos;ll reply to your registered email</span>
           </span>
-          <ChevronRight size={18} className="text-[#a79fbd]" />
+          <ChevronRight size={16} className="text-[#7a7291]" />
         </button>
       )}
 

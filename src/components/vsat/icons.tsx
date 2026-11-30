@@ -64,4 +64,7 @@ export const Plus = make("Plus", <><path d="M12 5v14" /><path d="M5 12h14" /></>
 export const Upload = make("Upload", <><path d="M12 15V4" /><path d="m7 8.5 5-5 5 5" /><path d="M4.5 15v3.5A2 2 0 0 0 6.5 20.5h11a2 2 0 0 0 2-2V15" /></>);
 export const Ticket = make("Ticket", <><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5V10a2 2 0 0 0 0 4v2.5A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5V14a2 2 0 0 0 0-4z" /><path d="M14.5 6v12" strokeDasharray="2 2.2" /></>);
 export const Seat = make("Seat", <><path d="M6.5 11V6.5a2.5 2.5 0 0 1 2.5-2.5h6a2.5 2.5 0 0 1 2.5 2.5V11" /><rect x="4" y="11" width="16" height="5.5" rx="2" /><path d="M6.5 16.5V20" /><path d="M17.5 16.5V20" /></>);
-export const Trophy = make("Trophy", <><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z" /><path d="M7.5 6H4.5a3 3 0 0 0 3 4.2" /><path d="M16.5 6h3a3 3 0 0 1-3 4.2" /><path d="M12 13.5V17" /><path d="M8.5 20.5h7l-.8-3.5H9.3z" /></>);
+export const Laptop = make("Laptop", <><rect x="4" y="5" width="16" height="11" rx="1.8" /><path d="M2.5 19h19" /></>);
+export const Wifi = make("Wifi", <><path d="M2.5 9a14 14 0 0 1 19 0" /><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0" /><path d="M8.8 15.9a4.8 4.8 0 0 1 6.4 0" /><path d="M12 19.2h.01" /></>);
+export const TrendingUp = make("TrendingUp", <><path d="M4 17l6-6 4 4 6-7" /><path d="M15 8h5v5" /></>);
+export const Trophy = make("Trophy",<><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z" /><path d="M7.5 6H4.5a3 3 0 0 0 3 4.2" /><path d="M16.5 6h3a3 3 0 0 1-3 4.2" /><path d="M12 13.5V17" /><path d="M8.5 20.5h7l-.8-3.5H9.3z" /></>);
