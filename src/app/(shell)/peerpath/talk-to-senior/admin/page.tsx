@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TtsNav } from "@/components/peerpath/tts-nav";
+import { AdminDashboard } from "@/components/peerpath/admin/dashboard/dashboard";
 import { CopyLink, SeniorStatusAction, StatusPill } from "@/components/peerpath/admin/senior-status";
 import { EmptyState, yearLabel } from "@/components/peerpath/ui";
-import { IconFlag } from "@/components/peerpath/icons";
+import { parseCampusKey, parseRange, toDashboardData } from "@/lib/peerpath/admin-dashboard";
+import { allowDemo, demoAdminData, demoInsights, demoTrend } from "@/lib/peerpath/admin-demo"; // SAMPLE DATA (remove before production)
+import { inviteFailed, isDone, isUpcoming, needsMarking, parseTab } from "@/lib/peerpath/admin-insights";
 import { ttsPath } from "@/lib/peerpath/constants";
-import { isAdminUser, loadAdmin } from "@/lib/peerpath/server";
+import { isAdminUser, loadAdmin, loadAdminInsights, loadImpactTrend } from "@/lib/peerpath/server";
 import { fmtDay, fmtTime } from "@/lib/peerpath/slots";
 import type { AdminBooking, AdminData, BookingStatus, SeniorPrivate } from "@/lib/peerpath/types";
 
@@ -39,13 +42,11 @@ function Empty({ text }: { text: string }) {
   return <p className="rounded-xl border border-dashed border-pp-line px-4 py-8 text-center text-[14px] text-pp-muted">{text}</p>;
 }
 
-const isDone = (b: AdminBooking, now: number) => b.status === "completed" || (b.status === "confirmed" && new Date(b.end).getTime() < now);
-
 function seniorStats(d: AdminData, s: SeniorPrivate, now: number) {
   const mine = d.bookings.filter((b) => b.seniorId === s.id);
   const ratings = mine.map((b) => d.feedback[b.id]?.rating).filter((r): r is number => typeof r === "number");
   return {
-    upcoming: mine.filter((b) => b.status === "confirmed" && new Date(b.start).getTime() > now).length,
+    upcoming: mine.filter((b) => isUpcoming(b, now)).length,
     done: mine.filter((b) => isDone(b, now)).length,
     noShows: mine.filter((b) => b.status === "no_show_applicant").length,
     rating: ratings.length ? (ratings.reduce((a, r) => a + r, 0) / ratings.length).toFixed(1) : null,
@@ -100,10 +101,10 @@ function BookingTable({ d, rows }: { d: AdminData; rows: AdminBooking[] }) {
                 <td className="px-4 py-3">
                   {BOOKING_LABEL[b.status]}
                   {b.autoResult === "completed" && b.status === "completed" && <p className="text-[12px] text-pp-muted">auto, from Meet</p>}
-                  {b.autoResult === "needs_marking" && b.status === "confirmed" && (
+                  {needsMarking(b) && (
                     <p className="text-[12px] font-semibold text-[#FF7A6E]">Needs marking</p>
                   )}
-                  {b.meetSync === "failed" && b.status === "confirmed" && (
+                  {inviteFailed(b) && (
                     <p className="text-[12px] text-[#FF7A6E]" title={b.meetError ?? undefined}>Invite not sent yet</p>
                   )}
                 </td>
@@ -133,8 +134,8 @@ function SeniorDetail({ d, s, now }: { d: AdminData; s: SeniorPrivate; now: numb
   const rows = d.bookings.filter((b) => b.seniorId === s.id);
   return (
     <section className="flex flex-col gap-4">
-      <Link href={ttsPath.admin} className="text-[14px] font-semibold text-pp-violet-600 hover:text-pp-violet-700">
-        ← All seniors
+      <Link href={`${ttsPath.admin}?tab=seniors`} className="text-[14px] font-semibold text-pp-violet-600 hover:text-pp-violet-700">
+        ← Back to the dashboard
       </Link>
       <div className="pp-card flex flex-col gap-5 p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -214,10 +215,28 @@ function SeniorDetail({ d, s, now }: { d: AdminData; s: SeniorPrivate; now: numb
   );
 }
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
-  const { s: focus } = await searchParams;
-  const admin = await isAdminUser();
-  const d = admin ? await loadAdmin() : null;
+type Search = { s?: string; campus?: string; tab?: string; days?: string; demo?: string };
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const { s: focus, campus, tab, days, demo: demoParam } = await searchParams;
+  const hasFocus = typeof focus === "string" && focus !== "";
+  // SAMPLE DATA (remove before production): ?demo=1 shows made-up data, never on production.
+  const demo = demoParam === "1" && !hasFocus && allowDemo(process.env.VERCEL_ENV);
+  // All calls start together. pp_admin_all, pp_admin_insights and pp_admin_impact_trend check admin inside the
+  // database and return nothing for anyone else; the page still shows data only when isAdminUser() is true.
+  const skipInsights = hasFocus || demo;
+  const [admin, data, insAll, insPune, insGurugram, trAll, trPune, trGurugram] = await Promise.all([
+    isAdminUser(),
+    demo ? Promise.resolve(null) : loadAdmin(),
+    skipInsights ? Promise.resolve(null) : loadAdminInsights(null),
+    skipInsights ? Promise.resolve(null) : loadAdminInsights("Pune"),
+    skipInsights ? Promise.resolve(null) : loadAdminInsights("Gurugram"),
+    skipInsights ? Promise.resolve(null) : loadImpactTrend(null),
+    skipInsights ? Promise.resolve(null) : loadImpactTrend("Pune"),
+    skipInsights ? Promise.resolve(null) : loadImpactTrend("Gurugram"),
+  ]);
+  const now = Date.now();
+  const d = admin ? (demo ? demoAdminData(now) : data) : null;
 
   if (!admin || !d) {
     return (
@@ -236,139 +255,31 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     );
   }
 
-  const now = Date.now();
-  const done = d.bookings.filter((b) => isDone(b, now)).length;
-  const noShows = d.bookings.filter((b) => b.status === "no_show_applicant").length;
-  const fb = Object.values(d.feedback);
-  const avg = fb.length ? (fb.reduce((a, f) => a + f.rating, 0) / fb.length).toFixed(1) : "–";
-  const promise = fb.filter((f) => f.promiseMade).length;
-  const active = d.seniors.filter((s) => s.status === "active").length;
-  const pending = d.seniors.filter((s) => s.status === "pending");
-  const upcoming = d.bookings.filter((b) => b.status === "confirmed" && new Date(b.start).getTime() > now);
-  const flags = d.bookings
-    .filter((b) => d.feedback[b.id] && (d.feedback[b.id].promiseMade || d.feedback[b.id].rating <= 2))
-    .map((b) => ({ b, f: d.feedback[b.id], s: d.seniors.find((x) => x.id === b.seniorId) }));
-  const focused = focus ? d.seniors.find((x) => x.id === focus) : undefined;
-  const total = done + noShows;
-
-  return (
-    <>
-      <TtsNav label="Admin" />
-      <div className="mx-auto flex max-w-[1240px] flex-col gap-8 px-4 py-6 sm:px-6 lg:py-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[28px] font-bold text-pp-heading">Talk to a Senior: admin</h1>
-            <p className="text-[16px] text-pp-muted">Sessions, quality and safety at a glance. Live from the database.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href={ttsPath.home} className="pp-btn-secondary">Applicant view</Link>
-            <Link href={ttsPath.join} className="pp-btn-primary">Add a senior</Link>
-          </div>
+  if (hasFocus) {
+    // one senior's full page (contact email, weekly times, days off, limits, every chat with applicant details)
+    const focused = d.seniors.find((x) => x.id === focus);
+    return (
+      <>
+        <TtsNav label="Admin" />
+        <div className="mx-auto flex max-w-[1240px] flex-col gap-8 px-4 py-6 sm:px-6 lg:py-10">
+          {focused ? (
+            <SeniorDetail d={d} s={focused} now={now} />
+          ) : (
+            <EmptyState title="Senior not found" body="This senior may have been removed.">
+              <Link href={ttsPath.admin} className="pp-btn-primary mt-2">
+                Back to the dashboard
+              </Link>
+            </EmptyState>
+          )}
         </div>
+      </>
+    );
+  }
 
-        <section aria-label="Overview" className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-6">
-          <Stat label="Upcoming chats" value={upcoming.length} />
-          <Stat label="Chats done" value={done} />
-          <Stat label="No-show rate" value={total ? `${Math.round((noShows / total) * 100)}%` : "–"} note={`${noShows} no-shows`} />
-          <Stat label="Average rating" value={avg} note={fb.length ? `${fb.length} review${fb.length === 1 ? "" : "s"}` : undefined} />
-          <Stat label="Promise flags" value={promise} note="From feedback" tone="warn" />
-          <Stat label="Live seniors" value={active} note={pending.length ? `${pending.length} waiting for approval` : undefined} />
-        </section>
-
-        {focused ? (
-          <SeniorDetail d={d} s={focused} now={now} />
-        ) : (
-          <>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-              <section className="flex min-w-0 flex-col gap-3">
-                <h2 className="text-[19px] font-semibold text-pp-heading">Seniors</h2>
-                {d.seniors.length === 0 ? (
-                  <Empty text="No seniors yet. Share the “Become a senior” page with current students." />
-                ) : (
-                  <div className="pp-card overflow-x-auto">
-                    <table className="w-full min-w-[820px] text-left text-[14px]">
-                      <thead className="border-b border-pp-line text-[12px] uppercase tracking-wide text-pp-muted">
-                        <tr>
-                          <th className="px-4 py-3 font-semibold">Senior</th>
-                          <th className="px-4 py-3 font-semibold">Status</th>
-                          <th className="px-4 py-3 font-semibold">Upcoming</th>
-                          <th className="px-4 py-3 font-semibold">Done</th>
-                          <th className="px-4 py-3 font-semibold">Rating</th>
-                          <th className="px-4 py-3 font-semibold">No-shows</th>
-                          <th className="px-4 py-3 font-semibold">Setup</th>
-                          <th className="px-4 py-3" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-pp-line">
-                        {d.seniors.map((s) => {
-                          const st = seniorStats(d, s, now);
-                          return (
-                            <tr key={s.id}>
-                              <td className="px-4 py-3">
-                                <Link href={`${ttsPath.admin}?s=${s.id}`} className="font-semibold text-pp-heading hover:text-pp-violet-700">
-                                  {s.firstName}
-                                </Link>
-                                <p className="text-[12px] text-pp-muted">
-                                  {s.campus} · {yearLabel(s.year)}
-                                </p>
-                              </td>
-                              <td className="px-4 py-3"><StatusPill status={s.status} /></td>
-                              <td className="px-4 py-3">{st.upcoming}</td>
-                              <td className="px-4 py-3">{st.done}</td>
-                              <td className="px-4 py-3">{st.rating ? `${st.rating} (${st.ratingCount})` : "–"}</td>
-                              <td className={`px-4 py-3 ${st.noShows > 1 ? "font-semibold text-[#FF7A6E]" : ""}`}>{st.noShows}</td>
-                              <td className="px-4 py-3 text-[12px]">
-                                <span className={st.hasTimes ? "text-[#4ADE80]" : "text-[#FF7A6E]"}>{st.hasTimes ? "Times ✓" : "No times"}</span>
-                                <br />
-                                <span className={s.meetLink ? "text-[#4ADE80]" : "text-[#FF7A6E]"}>{s.meetLink ? "Meet ✓" : "No Meet link"}</span>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex justify-end gap-2">
-                                  {s.token && <CopyLink path={ttsPath.portal(s.token)} />}
-                                  <SeniorStatusAction id={s.id} status={s.status} />
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              <section className="flex min-w-0 flex-col gap-3">
-                <h2 className="flex items-center gap-2 text-[19px] font-semibold text-pp-heading">
-                  <IconFlag className="h-5 w-5 text-[#FF7A6E]" /> Needs a look
-                </h2>
-                <p className="-mt-1 text-[13px] text-pp-muted">Feedback with a reported promise or a rating of 2 or less.</p>
-                {flags.length === 0 ? (
-                  <Empty text="Nothing flagged." />
-                ) : (
-                  <ul className="flex flex-col gap-3">
-                    {flags.map(({ b, f, s }) => (
-                      <li key={b.id} className="pp-card p-4">
-                        <p className="text-[14px] font-semibold text-pp-heading">
-                          {s?.firstName ?? "Senior"} ↔ {b.name}
-                        </p>
-                        <p className="text-[12px] text-pp-muted">
-                          {fmtDay(b.start)}, {fmtTime(b.start)} · {f.rating}★{f.promiseMade ? " · promise reported" : ""} · {b.email}
-                        </p>
-                        {f.note && <p className="mt-2 text-[14px] text-pp-ink">{f.note}</p>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
-
-            <section className="flex flex-col gap-3">
-              <h2 className="text-[19px] font-semibold text-pp-heading">Recent chats</h2>
-              {d.bookings.length === 0 ? <Empty text="No chats booked yet." /> : <BookingTable d={d} rows={d.bookings.slice(0, 40)} />}
-            </section>
-          </>
-        )}
-      </div>
-    </>
-  );
+  // The browser gets counts, times, statuses and senior first names only: no applicant names, emails,
+  // phones, questions or feedback notes (toDashboardData copies whitelisted fields).
+  const ins = demo ? demoInsights() : { All: insAll, Pune: insPune, Gurugram: insGurugram };
+  const trend = demo ? demoTrend(now) : { All: trAll, Pune: trPune, Gurugram: trGurugram }; // SAMPLE DATA branch: remove "demo ? demoTrend(now) :" before production
+  const dash = toDashboardData(d, now, ins, demo, trend);
+  return <AdminDashboard data={dash} initialView={parseTab(tab)} initialFilters={{ range: parseRange(days), campus: parseCampusKey(campus) }} />;
 }
