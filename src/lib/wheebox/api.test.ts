@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { wheeboxDecrypt } from "./crypto";
-import { buildAssignUrl, buildTestLinkUrl, buildAuthenticateUrl, buildResultUrl, buildRegisterUrl, toWheeboxDate, resultDateCandidates, type Creds } from "./api";
+import { buildAssignUrl, buildTestLinkUrl, buildAuthenticateUrl, buildResultUrl, buildRegisterUrl, toWheeboxDate, type Creds } from "./api";
 
 // doc creds + the known login-id cipher (matches the assignTest/testlink URL examples)
 const C: Creds = { base: "https://uat.wheebox.com", companyCode: "0275000", accessToken: "8nLNssE3VEyW", privateKey: "8nLNssE3VEyW" };
@@ -54,19 +54,5 @@ describe("wheebox api url builders", () => {
   it("toWheeboxDate: UTC -> IST 'YYYY-MM-DD HH:MM:SS'", () => {
     expect(toWheeboxDate("2026-11-25T09:30:00Z")).toBe("2026-11-25 15:00:00");
     expect(toWheeboxDate("2026-11-25T18:30:00Z")).toBe("2026-11-26 00:00:00");
-  });
-});
-
-describe("resultDateCandidates (dateOfExam forms for the result API)", () => {
-  it("date only first (as before), then the slot's full IST start, then day-first forms", () => {
-    expect(resultDateCandidates("2026-11-30", "2026-11-30T10:30:00Z")).toEqual([
-      "2026-11-30", "2026-11-30 16:00:00", "30-11-2026", "30/11/2026",
-    ]);
-  });
-  it("works without a slot start and from a Date", () => {
-    expect(resultDateCandidates(new Date("2026-12-03"), null)).toEqual(["2026-12-03", "03-12-2026", "03/12/2026"]);
-  });
-  it("uses the IST day for a late-evening UTC time", () => {
-    expect(resultDateCandidates("2026-12-02T19:00:00Z")[0]).toBe("2026-12-03");
   });
 });

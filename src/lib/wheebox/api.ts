@@ -25,21 +25,6 @@ export function toWheeboxDate(iso: string | Date): string {
   return `${p.year}-${p.month}-${p.day} ${hh}:${p.minute}:${p.second}`;
 }
 
-/**
- * The `dateOfExam` values to try for the result API, in order. Wheebox's doc isn't in the repo and
- * the live account answers "success" with no marks for the date-only form (30 Nov 2026 test), so the
- * pull also tries the slot's full start time and the two day-first forms. Distinct, never empty.
- */
-export function resultDateCandidates(examDate: string | Date, slotStart?: string | Date | null): string[] {
-  const d = typeof examDate === "string" ? new Date(examDate) : examDate;
-  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" })
-    .formatToParts(d).reduce<Record<string, string>>((a, x) => { a[x.type] = x.value; return a; }, {});
-  const out = [`${p.year}-${p.month}-${p.day}`];
-  if (slotStart) out.push(toWheeboxDate(slotStart));
-  out.push(`${p.day}-${p.month}-${p.year}`, `${p.day}/${p.month}/${p.year}`);
-  return [...new Set(out)];
-}
-
 const enc = (s: string, key: string) => wheeboxEncrypt(s, key);
 
 // ── pure URL / payload builders (unit-tested) ──────────────────────────────

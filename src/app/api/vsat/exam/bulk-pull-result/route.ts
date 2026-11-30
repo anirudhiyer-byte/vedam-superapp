@@ -17,7 +17,7 @@ import { createClient as createCookieClient } from "@/lib/supabase/server";
 import { adminDb } from "@/lib/peerpath/meet-sync";
 import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-request";
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
-import { fetchResult, resultDateCandidates } from "@/lib/wheebox/api";
+import { fetchResult } from "@/lib/wheebox/api";
 import { parseWheeboxResult, isWheeboxOk, hasResultData, wheeboxReplySummary } from "@/lib/wheebox/exam";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +25,8 @@ export const maxDuration = 60;
 export const preferredRegion = "bom1";
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status });
+const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const BATCH = 40; // students per call; re-run to continue
-const PROBE_STUDENTS = 3; // failing students per call that get every dateOfExam form
 
 export async function POST(req: Request) {
   const token = bearerToken(req);
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   if (!creds) return json({ ok: false, code: "WHEEBOX_NOT_CONFIGURED" }, 503);
 
   const admin = adminDb();
-  const { data: date } = await admin.from("vsat_exam_dates").select("wheebox_test_id, test_name, domain_name, exam_date, start_at, label").eq("id", examDateId).maybeSingle();
+  const { data: date } = await admin.from("vsat_exam_dates").select("wheebox_test_id, test_name, domain_name, exam_date, label").eq("id", examDateId).maybeSingle();
   if (!date?.wheebox_test_id) return json({ ok: false, code: "DATE_UNAVAILABLE" }, 409);
   const testId = String(date.wheebox_test_id);
   const examDate = date.exam_date ? new Date(date.exam_date) : new Date();
@@ -80,28 +80,15 @@ export async function POST(req: Request) {
   // `detail` (admins only — this whole route is admin-only) = a short copy of Wheebox's reply, so a
   // failed pull shows WHY (wrong name, no record, report link only…) without reading server logs.
   const results: { application_id: string; ok: boolean; percentile?: number | null; error?: string; detail?: string }[] = [];
-  // dateOfExam forms to try (date only first, as before). Once one returns marks it is used first for
-  // everyone after; until then only the first PROBE_STUDENTS failing students get every form, so a
-  // VSAT where nobody has submitted yet doesn't cost 4 calls per student.
-  const dateForms = resultDateCandidates(examDate, date.start_at ?? null);
-  let winner: string | null = null;
-  let probesLeft = PROBE_STUDENTS;
+  const dateOfExam = ymd(examDate);
   let pulled = 0, failed = 0;
   for (const a of slice) {
     const loginId = a.wheebox_login_id || a.application_id;
     try {
-      const tryList: string[] = winner ? [winner] : probesLeft > 0 ? dateForms : dateForms.slice(0, 1);
-      let result: unknown = null;
-      let parsed = parseWheeboxResult(null);
-      let found = false;
-      for (const dateOfExam of tryList) {
-        result = await fetchResult({ domainName, testName, loginId, osr, dateOfExam }, creds);
-        parsed = parseWheeboxResult(result);
-        if (isWheeboxOk(result) && hasResultData(parsed)) { found = true; winner ??= dateOfExam; break; }
-      }
+      const result = await fetchResult({ domainName, testName, loginId, osr, dateOfExam }, creds);
+      const parsed = parseWheeboxResult(result);
       // only store a REAL result — skip error bodies / not-submitted-yet so we never write junk.
-      if (!found) {
-        if (!winner && probesLeft > 0) probesLeft--;
+      if (!isWheeboxOk(result) || !hasResultData(parsed)) {
         failed++;
         results.push({ application_id: a.application_id, ok: false, error: "no result yet", detail: wheeboxReplySummary(result) });
         continue;
@@ -126,10 +113,6 @@ export async function POST(req: Request) {
     ok: true, vsat: date.label, total: all.length, pulled, failed,
     remaining: Math.max(0, pending.length - slice.length), results,
     // what we asked Wheebox for (no secrets: names + date only), shown with a failed pull
-    lookup: {
-      domainName: domainName === creds.companyCode ? "(not set — company code used)" : domainName, testName,
-      dateOfExam: winner ?? dateForms.join(" | "),
-    },
-    dateFormat: winner, // the dateOfExam form that returned marks (null = none did)
+    lookup: { domainName: domainName === creds.companyCode ? "(not set — company code used)" : domainName, testName, dateOfExam },
   });
 }
