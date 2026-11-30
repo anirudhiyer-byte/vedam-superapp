@@ -21,3 +21,10 @@ describe("studentSafeApp", () => {
     expect(studentSafeApp(undefined)).toBeNull();
   });
 });
+
+describe("studentSafeApp — interview scores and staff notes", () => {
+  it("drops the interview panel averages and staff remarks, keeps the interview verdict", () => {
+    const row = { interview_result_1: "selected", interview_weighted_avg_1: 7.8, interview_weighted_avg_2: 6.1, remarks: "called twice, keen", engagement_remark: "hot lead" };
+    expect(studentSafeApp(row)).toEqual({ interview_result_1: "selected" });
+  });
+});
