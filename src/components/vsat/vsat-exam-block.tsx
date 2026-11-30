@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { mockResultForStudent } from "@/lib/vsat/mock-result";
 
 type OpenDate = { id: string; label: string; examDate: string; startAt: string; endAt: string; clickableFrom: string };
 
@@ -126,7 +127,7 @@ export function VsatExamBlock({ app, onChange, isAdmin = false, mockEnabled = fa
           <p className="text-sm text-[#16a34a]">Mock completed ✓</p>
           {mockHasResult && (
             <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-              {Object.entries(mockResult as Record<string, unknown>).map(([k, v]) => {
+              {mockResultForStudent(mockResult).map(([k, v]) => {
                 const isUrl = typeof v === "string" && v.startsWith("http");
                 return (
                   <div key={k} className="rounded-lg bg-[#f6f3fd] px-3 py-2">
