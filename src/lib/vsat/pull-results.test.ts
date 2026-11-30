@@ -29,6 +29,20 @@ describe("pull the real-exam results of one VSAT", () => {
     expect(pullErrorText("SOMETHING")).toBe("Couldn't pull results.");
     expect(await pullVsatResults("V", passes(new Error("offline")))).toBe("Couldn’t reach the server while pulling results.");
   });
+  it("no ✓ when Wheebox gave nothing back for a student, and shows what Wheebox said", async () => {
+    const pass = passes({
+      ok: true, total: 1, pulled: 0, failed: 1, remaining: 0,
+      results: [{ application_id: "VDM-1", ok: false, detail: '{"status":"error","message":"No record found"}' }],
+      lookup: { domainName: "April 2026", testName: "VSAT", dateOfExam: "2026-11-30" },
+    });
+    const msg = await pullVsatResults("ZZTEST", pass);
+    expect(msg).not.toContain("✓");
+    expect(msg).toBe('ZZTEST: pulled 0 results. 1 still have no result (not submitted yet) — run again later. Wheebox said for VDM-1 (domain "April 2026", test "VSAT", date 2026-11-30): {"status":"error","message":"No record found"}');
+  });
+  it("counts failed + not reached as still without a result", async () => {
+    const pass = passes({ ok: true, total: 5, pulled: 0, failed: 2, remaining: 3 });
+    expect(await pullVsatResults("V", pass)).toBe("V: pulled 0 results. 5 still have no result (not submitted yet) — run again later.");
+  });
   it("never loops forever", async () => {
     const pass = passes({ ok: true, total: 9999, pulled: 1, remaining: 9000 });
     expect(await pullVsatResults("V", pass, undefined, 3)).toContain("stopped after 3 passes");
