@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
+import { ArrowLeft, Receipt } from "@/components/vsat/icons";
 
 type PayItem = { order_id: string; kind: string; attempt: number; base_amount: number; discount: number; coupon: string | null; amount: number; currency: string; payment_id: string | null; method: string | null; paid_at: string };
 
@@ -39,7 +40,7 @@ export function VsatPaymentsList() {
       <div className="mx-auto max-w-[760px] px-4 py-5">
         <div className="mb-4 flex items-center justify-between">
           <Image src="/vedam-logo.png" alt="Vedam School of Technology" width={200} height={70} className="h-8 w-auto" priority />
-          <Link href="/apply/dashboard" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]">← Dashboard</Link>
+          <Link href="/apply/dashboard" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]"><ArrowLeft size={16} />Dashboard</Link>
         </div>
 
         <section className={card}>
@@ -56,7 +57,7 @@ export function VsatPaymentsList() {
               const dt = new Date(p.paid_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
               return (
                 <div key={p.order_id} className="flex items-center gap-3 rounded-xl border border-[#e9e4f2] p-3.5">
-                  <span className={iconTint}>🧾</span>
+                  <span className={iconTint}><Receipt size={18} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="font-display text-[14px] font-bold">{label}</div>
                     <div className="text-xs text-[#6c6485]">{dt}{p.coupon ? ` · ${p.coupon}` : ""}{p.method ? ` · ${p.method}` : ""}</div>

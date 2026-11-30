@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import { saveProfile } from "@/lib/supabase/profile-write";
 import { readUtm } from "@/lib/utm";
 import { Turnstile } from "@/components/turnstile";
+import { ArrowLeft } from "@/components/vsat/icons";
 
 export type VsatFirst = { fullName?: string; email?: string; phone?: string };
 export type VsatVerifiedProfile = {
@@ -187,7 +188,7 @@ export function VsatAuthOverlay({
               onClick={verify} disabled={loading}
               className="mt-4 w-full rounded-xl bg-gradient-to-r from-[#00cfe5] to-[#c200db] py-3 text-sm font-semibold text-white disabled:opacity-50"
             >{loading ? "Verifying…" : "Verify & continue"}</button>
-            <button onClick={() => { setStep("send"); setOtp(""); setError(null); }} className="mt-3 w-full text-xs text-[#6b7280] hover:text-[#160a30]">← Use a different number / resend</button>
+            <button onClick={() => { setStep("send"); setOtp(""); setError(null); }} className="mt-3 inline-flex w-full items-center justify-center gap-1.5 text-xs text-[#6b7280] hover:text-[#160a30]"><ArrowLeft size={14} />Use a different number / resend</button>
           </div>
         )}
       </div>
