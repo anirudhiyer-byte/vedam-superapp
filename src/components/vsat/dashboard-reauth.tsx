@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { ArrowRight } from "@/components/vsat/icons";
 
 const KEY = "vsat_dash_reauth";
 
@@ -44,7 +45,7 @@ export function DashboardReauth() {
       <div>
         <p className="text-sm text-[#6b647e]">{stuck ? "Almost there." : "Loading your dashboard…"}</p>
         {stuck && (
-          <a href="/apply/dashboard" className="mt-3 inline-block rounded-xl bg-gradient-to-r from-[#00cfe5] to-[#c200db] px-6 py-2.5 text-sm font-semibold text-white">Continue to dashboard →</a>
+          <a href="/apply/dashboard" className="mt-3 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#00cfe5] to-[#c200db] px-6 py-2.5 text-sm font-semibold text-white">Continue to dashboard <ArrowRight size={16} /></a>
         )}
       </div>
     </div>

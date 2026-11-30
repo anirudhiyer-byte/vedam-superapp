@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { saveProfile } from "@/lib/supabase/profile-write";
 import { readUtm } from "@/lib/utm";
 import { track } from "@/lib/analytics/track";
+import { ArrowLeft, CheckCircle } from "@/components/vsat/icons";
 
 const GRAD_YEARS = [2024, 2025, 2026, 2027, 2028];
 const STREAMS = ["PCM", "PCMB", "PCB", "Others"] as const;
@@ -190,7 +191,7 @@ export function VsatApplyForm() {
         </div>
         {error && <p className="mt-3 text-xs text-[#ff9db0]">{error}</p>}
         <button onClick={verify} disabled={loading} className="mt-6 w-full rounded-xl bg-gradient-to-r from-[#00cfe5] to-[#c200db] py-3 text-sm font-semibold text-white disabled:opacity-50">{loading ? "…" : "Verify & continue"}</button>
-        <button onClick={() => setStep("part1")} className="mt-3 w-full text-xs text-white/50">← Edit details</button>
+        <button onClick={() => setStep("part1")} className="mt-3 inline-flex w-full items-center justify-center gap-1.5 text-xs text-white/50"><ArrowLeft size={14} />Edit details</button>
       </>)}
 
       {step === "part2" && (<>
@@ -223,7 +224,7 @@ export function VsatApplyForm() {
       </>)}
 
       {step === "done" && (<div className="py-8 text-center">
-        <div className="text-4xl">🎉</div>
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white/10 text-[#8fe9f5]"><CheckCircle size={30} /></div>
         <h1 className="mt-3 font-display text-2xl font-bold" style={headGrad}>You&apos;re an applicant!</h1>
         <p className="mt-2 text-sm text-white/55">Taking you to your dashboard…</p>
       </div>)}

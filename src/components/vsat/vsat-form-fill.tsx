@@ -5,6 +5,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { CitySelect } from "@/components/ui/city-select";
 import { INDIA_STATES } from "@/lib/india-cities";
 import { INDIA_BOARDS } from "@/lib/india-boards";
+import { Calendar, CheckCircle, FileText, Plus, Upload } from "@/components/vsat/icons";
 
 type QType = "text" | "textarea" | "number" | "date" | "dropdown" | "checkbox" | "radio" | "file" | "school" | "state" | "city" | "board" | "dob" | "email" | "phone";
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -91,7 +92,7 @@ function SchoolSelect({ value, disabled, invalid, onChange }:
               <li className="border-t border-[#ece8f6]">
                 <button type="button" onClick={() => { onChange(q.trim()); setOpen(false); setQ(""); setHits([]); }}
                   className="block w-full px-3 py-2 text-left text-sm text-[#6b3ff7] hover:bg-[#f6f2fe]">
-                  ➕ Use “{q.trim()}” — my school isn’t listed
+                  <span className="inline-flex items-center gap-1.5"><Plus size={15} />Use “{q.trim()}” — my school isn’t listed</span>
                 </button>
               </li>
             )}
@@ -146,7 +147,7 @@ function FileField({ catKey, q, token, value, disabled, invalid, onChange }:
         <ul className="mb-2 space-y-1">
           {files.map((f, i) => (
             <li key={f.path} className="flex items-center justify-between rounded-lg border border-[#ece8f6] bg-[#faf8ff] px-3 py-1.5 text-sm">
-              <span className="truncate text-[#1b1430]">📄 {f.name}</span>
+              <span className="flex min-w-0 items-center gap-2 text-[#1b1430]"><FileText size={15} className="text-[#6b3ff7]" /><span className="truncate">{f.name}</span></span>
               {!disabled && <button type="button" onClick={() => onChange(files.filter((_, j) => j !== i))} className="ml-2 shrink-0 text-xs text-[#9a93ad] hover:text-[#d14343]">Remove</button>}
             </li>
           ))}
@@ -157,7 +158,7 @@ function FileField({ catKey, q, token, value, disabled, invalid, onChange }:
           <input ref={ref} type="file" className="hidden" disabled={disabled || uploading}
             accept={(q.accept ?? []).join(",") || undefined} multiple={!!q.multiple}
             onChange={(e) => onPick(e.target.files)} />
-          {uploading ? "Uploading…" : files.length > 0 ? "+ Add another file" : "⬆ Choose file"}
+          {uploading ? "Uploading…" : files.length > 0 ? <><Plus size={15} />Add another file</> : <><Upload size={15} />Choose file</>}
         </label>
       )}
       {q.accept && q.accept.length > 0 && <p className="mt-1 text-xs text-[#9a93ad]">Allowed: {q.accept.join(", ")}{q.maxSizeMb ? ` · up to ${q.maxSizeMb} MB each` : ""}</p>}
@@ -185,7 +186,7 @@ function DobField({ value, disabled, invalid, onChange }:
         value={toISO(asStrSafe(value))}
         onChange={(e) => { const v = e.target.value; if (v) { const [y, m, d] = v.split("-"); onChange(`${d}/${m}/${y}`); } }}
         className="absolute inset-y-0 right-0 w-11 cursor-pointer opacity-0 disabled:cursor-not-allowed" />
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#6b647e]">📅</span>
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#6b647e]"><Calendar size={17} /></span>
     </div>
   );
 }
@@ -251,7 +252,7 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
   if (code === "NOT_PAID") return <div className="rounded-2xl border border-[#ece8f6] bg-white p-6 text-sm text-[#6b647e]">Pay the VSAT fee to unlock the application form.</div>;
   if (done) return (
     <div className="rounded-2xl border border-[#16a34a]/30 bg-[#16a34a]/5 p-6">
-      <h3 className="font-display text-lg font-bold text-[#16a34a]">Application form submitted ✅</h3>
+      <h3 className="flex items-center gap-2 font-display text-lg font-bold text-[#16a34a]"><CheckCircle size={20} />Application form submitted</h3>
       <p className="mt-1 text-sm text-[#4b5563]">You can now select your VSAT exam slot.</p>
     </div>
   );

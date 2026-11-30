@@ -5,6 +5,7 @@ import { createClient as createSvc } from "@supabase/supabase-js";
 import { VsatDashboard } from "@/components/vsat/vsat-dashboard";
 import { DashboardReauth } from "@/components/vsat/dashboard-reauth";
 import { readVsatGate } from "@/lib/vsat/public-gate";
+import { studentSafeApp } from "@/lib/vsat/student-safe-app";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "VSAT — Applicant Dashboard" };
@@ -36,5 +37,6 @@ export default async function Page() {
   ]);
   const isAdmin = emailAdmin || isAdminRpc;
   if (!isAdmin && !gate.applyPublic) redirect("/apply");
-  return <VsatDashboard isAdmin={isAdmin} initialApp={appRow ?? null} initialLead={leadRow ?? null} />;
+  // initialApp is serialised into the page for the client component, so strip raw marks here too (same list as /api/vsat/me).
+  return <VsatDashboard isAdmin={isAdmin} initialApp={studentSafeApp(appRow as Record<string, unknown> | null)} initialLead={leadRow ?? null} />;
 }
