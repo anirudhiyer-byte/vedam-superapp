@@ -62,6 +62,11 @@ export type ParsedResult = {
   percentile: number | null;
   sections: Record<string, unknown>;
   reportLink: string | null;
+  /** Questions attempted / in the test (OVERALL totalQuestionAttempted / totalQuestion). Absent when not sent. */
+  questionsAttempted?: number;
+  questionsTotal?: number;
+  /** Questions attempted per section (correct + incorrect). Absent when Wheebox sent no per-section counts. */
+  sectionAttempts?: Record<string, number>;
 };
 
 const num = (v: unknown): number | null => {
@@ -117,24 +122,40 @@ export function parseWheeboxResult(payload: unknown): ParsedResult {
   const obtainedMarks = num(pick(overallObj, ["obtainMark", "obtainMarks", "obtainedMarks", "obtained_marks", "marks", "score", "obtained", "totalMarksObtained"]));
   const maxMarks = num(pick(overallObj, ["maximumMark", "maximumMarks", "maxMarks", "max_marks", "totalMarks", "total_marks", "outOf"]));
   const percentile = num(pick(overallObj, ["percentile", "percentage", "percent"]));
+  const questionsAttempted = num(pick(overallObj, ["totalQuestionAttempted", "questionsAttempted"]));
+  const questionsTotal = num(pick(overallObj, ["totalQuestion", "totalQuestions"]));
 
   // SECTIONWISE: either an array of section objects, or the odd
   // ["sectionName", <name>, "values", {…}] form. Collect every object element.
   const sections: Record<string, unknown> = {};
+  const sectionAttempts: Record<string, number> = {};
   const secRaw = block(root, ["SECTIONWISE", "sectionwise", "sectionWise", "sections", "section", "sectional"]);
   if (Array.isArray(secRaw)) {
     for (const s of secRaw) {
       if (s && typeof s === "object" && !Array.isArray(s)) {
         const so = s as Record<string, unknown>;
         const name = String(pick(so, ["sectionName", "name", "section", "title", "streamInSection"]) ?? "");
-        if (name) sections[name] = pick(so, ["markObtainInSection", "marks", "score", "obtainedMarks", "percentile"]) ?? so;
+        if (name) {
+          sections[name] = pick(so, ["markObtainInSection", "marks", "score", "obtainedMarks", "percentile"]) ?? so;
+          // attempted in this section = correct + incorrect (or questions − left blank). Not
+          // "totalQuestionAttempt", which may be the whole-test count.
+          const right = num(pick(so, ["correctAttemptInSection"])), wrong = num(pick(so, ["incorrectAttemptInSection"]));
+          const inSec = num(pick(so, ["totalQuestionInSection"])), blank = num(pick(so, ["leftBlankInSection"]));
+          const att = right !== null && wrong !== null ? right + wrong : inSec !== null && blank !== null ? inSec - blank : null;
+          if (att !== null && att >= 0) sectionAttempts[name] = att;
+        }
       }
     }
   } else if (secRaw && typeof secRaw === "object") {
     Object.assign(sections, secRaw as Record<string, unknown>);
   }
 
-  return { overall, obtainedMarks, maxMarks, percentile, sections, reportLink };
+  return {
+    overall, obtainedMarks, maxMarks, percentile, sections, reportLink,
+    ...(questionsAttempted !== null ? { questionsAttempted } : {}),
+    ...(questionsTotal !== null ? { questionsTotal } : {}),
+    ...(Object.keys(sectionAttempts).length ? { sectionAttempts } : {}),
+  };
 }
 
 /** True when a parsed result carries real data (a score, a verdict, or sections) — i.e. the
@@ -158,6 +179,9 @@ export function studentMockResult(p: ParsedResult): Record<string, unknown> {
     for (const [k, v] of Object.entries(p.sections)) if (v !== null && typeof v !== "object") flat[k] = v;
     if (Object.keys(flat).length) out["Sections"] = flat;
   }
+  if (p.questionsAttempted != null && p.questionsTotal != null) out["Questions attempted"] = `${p.questionsAttempted} / ${p.questionsTotal}`;
+  // "_"-keys are read by the dashboard's mock card only; mockResultForStudent never lists them.
+  if (p.sectionAttempts && Object.keys(p.sectionAttempts).length) out["_attempts"] = { ...p.sectionAttempts };
   // Note: p.reportLink is deliberately NOT surfaced — Wheebox's fromMail report URL is an
   // email-only link that errors ("invalid request") when opened directly.
   return out;
