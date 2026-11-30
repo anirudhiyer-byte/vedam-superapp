@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractLaunchUrl, extractAuthToken, isWheeboxOk, parseWheeboxResult, studentMockResult, wheeboxReplySummary } from "./exam";
+import { extractLaunchUrl, extractAuthToken, isWheeboxOk, parseWheeboxResult, studentMockResult } from "./exam";
 
 describe("extractLaunchUrl", () => {
   it("finds a direct url field", () => {
@@ -105,22 +105,5 @@ describe("parseWheeboxResult array-wrapped payload", () => {
     const p = parseWheeboxResult({ result: [{ OVERALL: { name: "A", email: "VDM-1" }, reportLink: "https://wheebox.com/r/1", SECTIONWISE: [] }], status: "success" });
     expect(p.overall).toBeNull();
     expect(p.reportLink).toBe("https://wheebox.com/r/1");
-  });
-});
-
-describe("wheeboxReplySummary (admin-only copy of a failed pull's reply)", () => {
-  it("keeps a plain error reply readable on one line", () => {
-    expect(wheeboxReplySummary({ status: "error", message: "No record\n found" })).toBe('{"status":"error","message":"No record\\n found"}');
-  });
-  it("hides token / secret / key / password values", () => {
-    const s = wheeboxReplySummary({ status: "ok", clientRequestToken: "abc123", accessToken: "x", privateKey: "k", password: "p", nested: { apiKey: "z" } });
-    expect(s).not.toMatch(/abc123|"x"|"k"|"p"|"z"/);
-    expect(s).toContain("[hidden]");
-  });
-  it("cuts long replies and says when it is empty", () => {
-    expect(wheeboxReplySummary("a".repeat(500), 10)).toBe("aaaaaaaaaa…");
-    expect(wheeboxReplySummary({})).toBe("(empty reply)");
-    expect(wheeboxReplySummary(null)).toBe("(empty reply)");
-    expect(wheeboxReplySummary("")).toBe("(empty reply)");
   });
 });

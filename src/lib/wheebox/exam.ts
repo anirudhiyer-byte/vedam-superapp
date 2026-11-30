@@ -162,20 +162,3 @@ export function studentMockResult(p: ParsedResult): Record<string, unknown> {
   // email-only link that errors ("invalid request") when opened directly.
   return out;
 }
-
-/**
- * A short, one-line copy of what Wheebox replied, for ADMINS ONLY (a failed result pull), so the
- * reason ("no record", wrong test name, report link only …) can be read without server logs.
- * Values under token / secret / key / password-like names are hidden; the text is cut to `max`.
- */
-export function wheeboxReplySummary(resp: unknown, max = 300): string {
-  const hide = (_k: string, v: unknown) => (/token|secret|password|passwd|key/i.test(_k) && v !== null && typeof v !== "object" ? "[hidden]" : v);
-  let s: string;
-  if (typeof resp === "string") s = resp;
-  else {
-    try { s = JSON.stringify(resp, hide) ?? String(resp); } catch { s = String(resp); }
-  }
-  s = s.replace(/\s+/g, " ").trim();
-  if (!s || s === "{}" || s === "null" || s === "undefined") return "(empty reply)";
-  return s.length > max ? `${s.slice(0, max)}…` : s;
-}
