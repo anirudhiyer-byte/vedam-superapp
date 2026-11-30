@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
 import { STAGE_LABEL, canManage, errorText, type Stage, type VsatRoles } from "@/lib/vsat/pipeline";
@@ -9,6 +9,7 @@ import {
   type InterviewAnalysis, type SetVerdictsResult, type Verdict,
 } from "@/lib/vsat/interview-evaluation";
 import { campusLabel } from "@/lib/vsat/leads-grid";
+import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
 import { Dialog } from "./exam-tools";
 import type { Batch } from "./types";
 
@@ -87,12 +88,18 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
     return d as InterviewAnalysis;
   }, [supabase, vsatId]);
 
+  // Refresh keeps the page on screen (blurred, with the sweep of light) until the new numbers are in; a new VSAT starts empty
+  const shimmer = useRefreshShimmer(loading);
+  const keepData = useRef(false);
+
   // a new VSAT or Refresh: the saved scores (if any) fill the two boxes
   useEffect(() => {
     let on = true;
-    setData(null);
+    if (!keepData.current) setData(null);
     void fetchAnalysis(null).then((d) => {
-      if (!on || !d) return;
+      if (!on) return;
+      keepData.current = false;
+      if (!d) { setData(null); return; }  // a failed Refresh doesn't leave old numbers under the error
       setData(d); setSelText(scoreText(d.saved.select_min)); setMaybeText(scoreText(d.saved.maybe_min));
     });
     return () => { on = false; };
@@ -132,7 +139,7 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
               {(vsats ?? []).map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
             </select>
           </div>
-          <button className={cx(vx.btn, vx.ghost)} onClick={() => { setMsg(""); setReload((n) => n + 1); }} disabled={!vsatId || loading}>Refresh</button>
+          <button className={cx(vx.btn, vx.ghost)} onClick={() => { setMsg(""); keepData.current = true; shimmer.start(); setReload((n) => n + 1); }} disabled={!vsatId || loading}>Refresh</button>
         </div>
       </div>
 
@@ -144,7 +151,7 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
       {data && (
         <div className="space-y-5">
           {/* ── headline numbers ── */}
-          <section className={cx(vx.card, vx.pad)} aria-labelledby="ie-results">
+          <RefreshShimmer on={shimmer.on} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ie-results">
             <h2 id="ie-results" className={cx(vx.h2, "mb-3")}>Interviews · {label}</h2>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               <Tile label="Booked" value={String(data.booked)} hint="Students with an interview booked (not cancelled) in this attempt" />
@@ -161,12 +168,12 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
                 The final score is the weighted score × 4.
               </p>
             )}
-          </section>
+          </section></RefreshShimmer>
 
           {data.interviewed > 0 && (
             <>
               {/* ── the sheet's table ── */}
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="ie-table">
+              <RefreshShimmer on={shimmer.on} delayMs={60} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ie-table">
                 <h2 id="ie-table" className={cx(vx.h2, "mb-1")}>Final score (out of {FINAL_MAX})</h2>
                 <p className={cx(vx.note, "mb-3")}>
                   {shown?.select_min == null ? "No Selected / Maybe scores yet, so only cheating decides a verdict so far."
@@ -193,10 +200,10 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </section></RefreshShimmer>
 
               {/* ── the Selected / Maybe scores ── */}
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="ie-scores">
+              <RefreshShimmer on={shimmer.on} delayMs={120} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ie-scores">
                 <h2 id="ie-scores" className={cx(vx.h2, "mb-1")}>Verdict scores</h2>
                 <p className={cx(vx.note, "mb-3")}>
                   {hasSaved
@@ -230,10 +237,10 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
                 {inSync && shown?.preview && <p className={cx(vx.note, "mt-1")}>{changed} student{changed === 1 ? "" : "s"} would get a different verdict from the one saved now. Nothing is saved until you press Save verdicts.</p>}
                 {!inSync && parsed.ok && <p className={cx(vx.note, "mt-2")}>Press Show counts to see these scores on the page.</p>}
                 {!admin && <p className={cx(vx.note, "mt-2")}>Admins save the verdict scores.</p>}
-              </section>
+              </section></RefreshShimmer>
 
               {/* ── the students ── */}
-              <section className={cx(vx.card, vx.pad)} aria-labelledby="ie-students">
+              <RefreshShimmer on={shimmer.on} delayMs={180} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ie-students">
                 <h2 id="ie-students" className={cx(vx.h2, "mb-1")}>Students</h2>
                 <p className={cx(vx.note, "mb-3")}>
                   Everyone interviewed in {label}, highest final score first{data.interviewed > data.students.length ? ` (the top ${data.students.length})` : ""}.
@@ -273,7 +280,7 @@ export function InterviewEvaluation({ roles }: { roles: VsatRoles }) {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </section></RefreshShimmer>
             </>
           )}
         </div>
