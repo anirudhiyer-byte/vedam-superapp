@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { isTerminalFail } from "@/lib/vsat/pipeline";
+import { studentSafeApp } from "@/lib/vsat/student-safe-app";
 export const dynamic = "force-dynamic"; export const runtime = "nodejs";
 export async function POST(req: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, svc = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -41,12 +42,7 @@ export async function POST(req: Request) {
   // Cleared/Not-Cleared verdict) and their mock result. select("*") above pulls the raw
   // marks too, so strip them before they reach the browser (they're never rendered, but
   // would otherwise be readable in the network response). Admin views read them separately.
-  const SCORE_PRIVATE = [
-    "exam_overall", "exam_sections", "exam_obtained_marks", "exam_max_marks", "exam_percentile",
-    "vsat_score_lr_1", "vsat_score_maths_1", "vsat_score_cs_1", "vsat_total_1", "vsat_percentile_1",
-    "vsat_score_lr_2", "vsat_score_maths_2", "vsat_score_cs_2", "vsat_total_2", "vsat_percentile_2",
-  ];
-  let appSafe = app as Record<string, unknown> | null;
-  if (appSafe) { appSafe = { ...appSafe }; for (const k of SCORE_PRIVATE) delete appSafe[k]; }
+  // (one list for both places that send the row: here and the dashboard page — lib/vsat/student-safe-app)
+  const appSafe = studentSafeApp(app as Record<string, unknown> | null);
   return Response.json({ ok: true, app: appSafe, lead, dates: dates ?? [], pipeline, secondAttemptEligible, examFlags });
 }
