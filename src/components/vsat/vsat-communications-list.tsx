@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
+import { ArrowLeft, Close, Mail, MessageCircle } from "@/components/vsat/icons";
 
 type CommItem = { id: string; channel: "email" | "whatsapp"; title: string; kind: string | null; status: string | null; at: string; has_body: boolean };
 
@@ -39,7 +40,7 @@ export function VsatCommunicationsList() {
       <div className="mx-auto max-w-[760px] px-4 py-5">
         <div className="mb-4 flex items-center justify-between">
           <Image src="/vedam-logo.png" alt="Vedam School of Technology" width={200} height={70} className="h-8 w-auto" priority />
-          <Link href="/apply/dashboard" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]">← Dashboard</Link>
+          <Link href="/apply/dashboard" className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]"><ArrowLeft size={16} />Dashboard</Link>
         </div>
 
         <section className={card}>
@@ -54,7 +55,7 @@ export function VsatCommunicationsList() {
               const dt = new Date(c.at).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
               return (
                 <div key={`${c.channel}-${c.id}`} className="flex items-center gap-3 rounded-xl border border-[#e9e4f2] p-3.5">
-                  <span className={iconTint}>{c.channel === "email" ? "✉️" : "💬"}</span>
+                  <span className={iconTint}>{c.channel === "email" ? <Mail size={18} /> : <MessageCircle size={18} />}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-display text-[14px] font-bold">{c.title}</div>
                     <div className="text-xs text-[#6c6485]">{c.channel === "email" ? "Email" : "WhatsApp"} · {dt}{c.status ? ` · ${c.status}` : ""}</div>
@@ -74,7 +75,7 @@ export function VsatCommunicationsList() {
           <div className="flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 border-b border-[#e9e4f2] px-4 py-3">
               <h3 className="truncate font-display text-sm font-bold">{emailBody.subject}</h3>
-              <button onClick={() => setEmailBody(null)} aria-label="Close" className="shrink-0 text-lg leading-none text-[#6c6485] hover:text-[#1b1030]">✕</button>
+              <button onClick={() => setEmailBody(null)} aria-label="Close" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#6c6485] transition hover:bg-[#f2ebfd] hover:text-[#1b1030]"><Close size={18} /></button>
             </div>
             <iframe title="Email" sandbox="" srcDoc={emailBody.html} className="h-[70vh] w-full border-0 bg-white" />
           </div>
