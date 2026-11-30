@@ -5,23 +5,7 @@
  */
 
 /** One pass of the route (the fields this loop reads). */
-export type PullPass = {
-  ok?: boolean; code?: string; total?: number; pulled?: number; remaining?: number;
-  /** students in this pass that Wheebox gave no result for */
-  failed?: number;
-  results?: { application_id: string; ok: boolean; detail?: string }[];
-  /** what the route asked Wheebox for (names + date) */
-  lookup?: { domainName?: string; testName?: string; dateOfExam?: string };
-};
-
-/** "Wheebox said for VDM-1 (domain "X", test "Y", date Z): {...}" from the first failed student of a pass, or "". */
-export function wheeboxSaid(d: PullPass): string {
-  const f = d.results?.find((r) => !r.ok && r.detail);
-  if (!f) return "";
-  const l = d.lookup;
-  const asked = l ? ` (domain "${l.domainName ?? ""}", test "${l.testName ?? ""}", date ${l.dateOfExam ?? ""})` : "";
-  return ` Wheebox said for ${f.application_id}${asked}: ${f.detail}`;
-}
+export type PullPass = { ok?: boolean; code?: string; total?: number; pulled?: number; remaining?: number };
 
 export function pullErrorText(code: string | undefined): string {
   if (code === "WHEEBOX_NOT_CONFIGURED") return "Wheebox isn't connected (set the env keys in the Exam Center).";
@@ -45,10 +29,8 @@ export async function pullVsatResults(label: string, pass: () => Promise<PullPas
       pulled += d.pulled || 0;
       if (d.total === 0) return `${label}: no applicants are assigned to this VSAT yet.`;
       if (d.remaining && (d.pulled ?? 0) > 0) { onProgress?.(`Pulling results for ${label}: ${pulled} done, ${d.remaining} to go…`); continue; }
-      // students still without a result = the ones this pass tried and Wheebox gave nothing for
-      // + the ones it didn't reach. Only a run with nobody left gets the ✓.
-      const left = (d.failed || 0) + (d.remaining || 0);
-      return `${label}: pulled ${pulled} result${pulled === 1 ? "" : "s"}${left ? `. ${left} still have no result (not submitted yet) — run again later.${wheeboxSaid(d)}` : ". ✓"}`;
+      const left = d.remaining || 0;
+      return `${label}: pulled ${pulled} result${pulled === 1 ? "" : "s"}${left ? `. ${left} still have no result (not submitted yet) — run again later.` : ". ✓"}`;
     }
     return `${label}: pulled ${pulled} result${pulled === 1 ? "" : "s"} — stopped after ${maxPasses} passes, run again to continue.`;
   } catch {

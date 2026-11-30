@@ -18,7 +18,7 @@ import { adminDb } from "@/lib/peerpath/meet-sync";
 import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-request";
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
 import { fetchResult } from "@/lib/wheebox/api";
-import { parseWheeboxResult, isWheeboxOk, hasResultData, wheeboxReplySummary } from "@/lib/wheebox/exam";
+import { parseWheeboxResult, isWheeboxOk, hasResultData } from "@/lib/wheebox/exam";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -77,22 +77,15 @@ export async function POST(req: Request) {
   const pending = all.filter((a) => !haveResult.has(a.application_id));
   const slice = pending.slice(0, BATCH);
 
-  // `detail` (admins only — this whole route is admin-only) = a short copy of Wheebox's reply, so a
-  // failed pull shows WHY (wrong name, no record, report link only…) without reading server logs.
-  const results: { application_id: string; ok: boolean; percentile?: number | null; error?: string; detail?: string }[] = [];
-  const dateOfExam = ymd(examDate);
+  const results: { application_id: string; ok: boolean; percentile?: number | null; error?: string }[] = [];
   let pulled = 0, failed = 0;
   for (const a of slice) {
     const loginId = a.wheebox_login_id || a.application_id;
     try {
-      const result = await fetchResult({ domainName, testName, loginId, osr, dateOfExam }, creds);
+      const result = await fetchResult({ domainName, testName, loginId, osr, dateOfExam: ymd(examDate) }, creds);
       const parsed = parseWheeboxResult(result);
       // only store a REAL result — skip error bodies / not-submitted-yet so we never write junk.
-      if (!isWheeboxOk(result) || !hasResultData(parsed)) {
-        failed++;
-        results.push({ application_id: a.application_id, ok: false, error: "no result yet", detail: wheeboxReplySummary(result) });
-        continue;
-      }
+      if (!isWheeboxOk(result) || !hasResultData(parsed)) { failed++; results.push({ application_id: a.application_id, ok: false, error: "no result yet" }); continue; }
       await admin.from("vsat_exam_results").insert({
         application_id: a.application_id, lead_id: a.lead_id, wheebox_test_id: testId, is_mock: false,
         overall_result: parsed.overall, obtained_marks: parsed.obtainedMarks, max_marks: parsed.maxMarks,
@@ -112,7 +105,5 @@ export async function POST(req: Request) {
   return json({
     ok: true, vsat: date.label, total: all.length, pulled, failed,
     remaining: Math.max(0, pending.length - slice.length), results,
-    // what we asked Wheebox for (no secrets: names + date only), shown with a failed pull
-    lookup: { domainName: domainName === creds.companyCode ? "(not set — company code used)" : domainName, testName, dateOfExam },
   });
 }
