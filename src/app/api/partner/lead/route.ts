@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { verifyPartnerRequest } from "@/lib/partner/verify";
+import { partnerStream } from "@/lib/partner/stream";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -124,7 +125,10 @@ export async function POST(req: Request) {
         if (row.name) meta.full_name = row.name;
         if (emailLc) meta.email = emailLc;
         if (row.utm_campaign) meta.utm_campaign = row.utm_campaign;
-        if (typeof sif.stream === "string") meta.stream = sif.stream;
+        // 0194: map Elevate's stream to a value the profile accepts ("Other" / "Commerce" used to make the
+        // profile insert fail, leaving an account with no profile). partner_leads.extra keeps the original.
+        const ps = partnerStream(sif.stream);
+        if (ps) { meta.stream = ps.stream; if (ps.streamOther) meta.stream_other = ps.streamOther; }
         if (typeof sif.graduation_year === "string") meta.grad_year = sif.graduation_year;
         const base = { phone: phoneE164, phone_confirm: true, user_metadata: meta } as const;
         let cu = await admin.auth.admin.createUser(emailLc ? { ...base, email: emailLc, email_confirm: false } : base);
