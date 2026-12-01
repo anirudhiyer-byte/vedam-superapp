@@ -24,6 +24,7 @@ import { registerCandidate, assignTest, getTestLink, authenticate, verifyTokenUr
 import { extractLaunchUrl, extractAuthToken, isWheeboxOk } from "@/lib/wheebox/exam";
 import { wheeboxName } from "@/lib/wheebox/name";
 import { isAdminUser } from "@/lib/auth/is-admin";
+import { formSubmitted } from "@/lib/vsat/form-missing";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
   // ── application + eligibility ──────────────────────────────────────────────
   const { data: app } = await admin
     .from("application_manager")
-    .select("application_id, registered_name, registered_email, gender, state, city, country, wheebox_login_id, wheebox_registered, exam_date_id, application_stage_1, mock_given, mock_assigned")
+    .select("application_id, registered_name, registered_email, gender, state, city, country, wheebox_login_id, wheebox_registered, exam_date_id, application_stage_1, mock_given, mock_assigned, form_status, form_submitted:form_data->_meta->>submitted")
     .eq("lead_id", user.id)
     .maybeSingle();
   if (!app?.application_id) return json({ ok: false, code: "NOT_AN_APPLICANT" }, 403);
@@ -114,6 +115,8 @@ export async function POST(req: Request) {
     // admins can open the real exam anytime; students only inside the window
     if (!isAdmin && now < openFrom) return json({ ok: false, code: "NOT_IN_WINDOW" }, 409);
     if (!isAdmin && now > closeAt) return json({ ok: false, code: "WINDOW_CLOSED" }, 409);
+    // the application form must be submitted before the main VSAT (admins skip it; the mock doesn't need it)
+    if (!isAdmin && !formSubmitted(app)) return json({ ok: false, code: "FORM_INCOMPLETE" }, 409);
     testId = String(date.wheebox_test_id);
     startAt = new Date(date.start_at).toISOString();
     endAt = new Date(date.end_at).toISOString();
