@@ -99,7 +99,7 @@ export function SelectForPiDialog({ examDateId, percentile, onClose, onApplied }
   const sel = preview?.selected;
   return (
     <Dialog wide title={`Select for PI${preview ? ` · ${preview.vsat}` : ""}`} onClose={onClose}
-      sub={preview ? <>Percentile ≥ {fmt(preview.percentile)}{preview.vps_cutoff !== null ? <> · VPS ≥ {fmt(preview.vps_cutoff)} on this VSAT&apos;s curve</> : null}</> : null}>
+      sub={preview ? <>Percentile ≥ {fmt(preview.percentile)}{preview.vps_cutoff !== null ? <> · VPS ≥ {fmt(preview.vps_cutoff)}</> : null}</> : null}>
       {err && <div role="alert" className={cx(vx.error, "mb-3")}>{err}
         {err === errorText("COUNT_CHANGED") && <button className={cx(vx.btn, vx.secondary, vx.sm, "ml-3")} onClick={() => void load()}>Preview again</button>}</div>}
       {!preview && busy && <p className={vx.note}>Working out who qualifies…</p>}
@@ -107,7 +107,7 @@ export function SelectForPiDialog({ examDateId, percentile, onClose, onApplied }
       {result ? (
         <div className="space-y-3">
           <p className={vx.ok}>Moved {result.moved} to VSAT cleared{result.unchanged ? ` · ${result.unchanged} were already there` : ""}.
-            {" "}The VSAT&apos;s cut-off is saved as VPS {fmt(result.vps_cutoff)}.</p>
+            {" "}The VSAT&apos;s cut-off is saved as VPS {fmt(result.vps_cutoff)}{result.vps_anchors ? <>, and its VPS curve now gives percentile {fmt(result.percentile)} that VPS</> : null}.</p>
           {(result.skipped?.length ?? 0) > 0 && (
             <div className={vx.info}>
               <p className="mb-1 font-medium">{result.skipped!.length} could not be moved:</p>

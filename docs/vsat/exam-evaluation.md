@@ -78,3 +78,36 @@ function's md5 was compared with the file (all six equal).
 ## Production release (only with the owner's OK)
 
 After 0165 (grid) and 0135 (exam results): apply **0172** by name (`0172_vsat_exam_evaluation`). No settings, no env.
+
+## VPS exactly as the sheet (migration 0195, 1 Dec 2026)
+
+Checked against the owner's VSAT-14 sheet ("Test Result", "Selected For PI", counselling tabs) and the 2026
+student-details sheet:
+
+- **Percentile = Wheebox's percentage rounded to a whole number**, a tie (x.5) going to the even number (54.5 → 54,
+  75.5 → 76). That is the sheet's "Percentile" column: 32 / 32 rows of VSAT-14 and 639 / 649 of the 2026 sheet (9 of
+  the rest are a 50-mark test scored against 45, one is 29.5 → 29). Wheebox's push gives us the unrounded percentage
+  (`exam_percentile`), so VPS, the slabs, "> 70", the 35 / 60 / 65 tables, Select for PI and the below-cut-off list use
+  the rounded one (`vsat__sheet_pctl`). The average stays on the unrounded % (the sheet's AVERAGE of "Percentage").
+  Nothing stored changes.
+- **The cut-off percentile gets the pass VPS** — the sheet's "VPS (65)" column: Q ≤ 65 → Q/65 × 7.4, above →
+  7.4 + (Q − 65)/35 × 2.4. Everyone on "Selected For PI" and the counselling tabs has VPS ≥ 7.4 (two raised by hand).
+  So **Select for PI at percentile X** gives the VSAT the curve 0 → 0, X → 7.4, 100 → 9.8 (the VPS values come from
+  the VSAT's own curve, else the Exam Center default) and saves 7.40 as its cut-off; both are audited
+  (`vsat_settings_audit`, source `select_for_pi`). Before 0195 the curve stayed and the cut-off was the curve's VPS at X
+  (3.98 at 35). A curve that is not 0 / middle / 100 keeps the old behaviour (`vsat__cut_curve`).
+- The Exam Center default curve was set to the sheet's 0 → 0, 65 → 7.4, 100 → 9.8 on 1 Dec 2026 (staging and
+  production; a setting, not a migration).
+- Lowering or raising one student's VPS by hand (the sheet has both) is the existing VPS override in the student
+  drawer (any value 0–10, with a reason; the calculated VPS stays on record).
+- Screen: the 35 / 60 / 65 tables no longer print a VPS under each column (it is the pass VPS for every cut); the
+  cut-off card says how the curve moves.
+
+DB tests: `supabase/tests/vsat_sheet_vps.test.sql` (21), and `vsat_exam_results_pi` (57; sections F and G now expect
+the 0195 rule: cut-off 7.40 and the curve 35 → 7.4) and `vsat_exam_evaluation` (45, unchanged).
+Rollback `supabase/rollback/0195_vsat_sheet_vps_down.sql`, tested on staging: down → the four bodies' md5 and grants
+equal the pre-0195 snapshot, helpers gone → undone, staging back on 0195.
+
+Production release (only with the owner's OK): after 0172, apply **0195** by name. Each patched body must have its
+pre-0195 md5 (production's `vsat__vps_calculated` and `vsat_select_for_pi` already match; `vsat_exam_analysis` and
+`vsat_exam_below_cutoff` need 0172 first), otherwise nothing is applied.
