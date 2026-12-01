@@ -22,6 +22,7 @@ import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-req
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
 import { registerCandidate, assignTest, getTestLink, authenticate, verifyTokenUrl, toWheeboxDate, type RegisterInput } from "@/lib/wheebox/api";
 import { extractLaunchUrl, extractAuthToken, isWheeboxOk } from "@/lib/wheebox/exam";
+import { wheeboxName } from "@/lib/wheebox/name";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -125,12 +126,12 @@ export async function POST(req: Request) {
   try {
     // ── register once ────────────────────────────────────────────────────────
     if (!app.wheebox_registered) {
-      const name = (app.registered_name || "").trim();
-      const sp = name.indexOf(" ");
+      // Letters and spaces only — Wheebox rejects digits in names (lib/wheebox/name). Our record keeps the typed name.
+      const { firstName, lastName } = wheeboxName(app.registered_name);
       const input: RegisterInput = {
         loginId,
-        firstName: sp > 0 ? name.slice(0, sp) : name || app.application_id,
-        lastName: sp > 0 ? name.slice(sp + 1) : undefined,
+        firstName,
+        lastName,
         emailId: app.registered_email || undefined,
         state: app.state || undefined,
         city: app.city || undefined,
