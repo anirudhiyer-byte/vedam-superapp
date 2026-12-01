@@ -132,6 +132,8 @@ export type PiBucket = "selected" | "below_cutoff" | "disqualified" | "no_result
 export type PiCandidate = { application_id: string; application_no: string | null; name: string | null; percentile: number; gender: string; campus: string | null; stage: string };
 export type PiResult = {
   vsat: string; exam_date_id: string; percentile: number; vps_cutoff: number | null;
+  /** 0195: the VSAT's new VPS curve (the cut-off percentile at the pass VPS); null when its curve is kept. */
+  vps_anchors?: { percentile: number; vps: number }[] | null;
   counts: Record<PiBucket, number>;
   selected: { total: number; male: number; female: number; other: number; pune: number; gurugram: number };
   candidates: PiCandidate[];

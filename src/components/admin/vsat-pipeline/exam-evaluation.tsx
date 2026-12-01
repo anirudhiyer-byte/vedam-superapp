@@ -202,7 +202,7 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
                     <tr><th className={vx.th} scope="col"><span className="sr-only">Gender</span></th>
                       {SHEET_CUTS.map((c) => (
                         <th key={c} className={cx(vx.th, "text-right")} scope="col">
-                          {c}% and above<span className="block text-[11.5px] font-normal">VPS {fmtNum(byCut[c]?.cutoff?.vps)}</span>
+                          {c}% and above
                         </th>
                       ))}</tr>
                   </thead>
@@ -218,14 +218,16 @@ export function ExamEvaluation({ roles }: { roles: VsatRoles }) {
               </section></RefreshShimmer>
             ))}
           </div>
-          <p className={vx.note}>All three tables leave out the disqualified, as in the sheet. VPS is this VSAT&apos;s curve at that percentile.</p>
+          <p className={vx.note}>All three tables leave out the disqualified, as in the sheet. Percentile is Wheebox&apos;s percentage rounded to a whole number, as in the sheet&apos;s Percentile column.</p>
 
           {/* ── cut-off + Select for PI ── */}
           <RefreshShimmer on={shimmer.on} delayMs={360} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ee-cut">
             <h2 id="ee-cut" className={cx(vx.h2, "mb-1")}>Cut-off</h2>
             <p className={cx(vx.note, "mb-3")}>
-              {admin ? (below?.vps_cutoff != null ? <>Saved cut-off for {label}: VPS {fmtNum(below.vps_cutoff)}.</> : <>No cut-off saved for {label} yet. Select for PI saves it.</>)
-                : <>Admins select students for PI.</>}
+              {admin ? (
+                <>{below?.vps_cutoff != null ? <>Saved cut-off for {label}: VPS {fmtNum(below.vps_cutoff)}.</> : <>No cut-off saved for {label} yet. Select for PI saves it.</>}
+                  {" "}As in the sheet&apos;s &ldquo;VPS (65)&rdquo; column, the percentile you select gets the pass VPS, and this VSAT&apos;s VPS curve moves with it.</>
+              ) : <>Admins select students for PI.</>}
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-[13px] text-vx-mut">Percentile at least</span>
