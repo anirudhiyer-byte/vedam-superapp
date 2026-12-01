@@ -73,7 +73,7 @@ export async function POST(req: Request) {
   // ── application + eligibility ──────────────────────────────────────────────
   const { data: app } = await admin
     .from("application_manager")
-    .select("application_id, registered_name, registered_email, gender, state, city, country, wheebox_login_id, wheebox_registered, exam_date_id, application_stage_1, mock_given, mock_assigned, form_status, form_submitted:form_data->_meta->>submitted")
+    .select("application_id, registered_name, registered_email, gender, state, city, country, wheebox_login_id, wheebox_registered, exam_date_id, application_stage_1, mock_given, mock_assigned, form_status, form_data")
     .eq("lead_id", user.id)
     .maybeSingle();
   if (!app?.application_id) return json({ ok: false, code: "NOT_AN_APPLICANT" }, 403);

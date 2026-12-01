@@ -4,14 +4,16 @@ import { firstMissingKey, formSubmitted } from "./form-missing";
 describe("formSubmitted", () => {
   it("completed form_status or the _meta.submitted flag counts", () => {
     expect(formSubmitted({ form_status: "completed" })).toBe(true);
-    expect(formSubmitted({ form_status: "in_progress", form_submitted: "true" })).toBe(true);
-    expect(formSubmitted({ form_status: null, form_submitted: true })).toBe(true);
+    expect(formSubmitted({ form_status: "completed", form_data: null })).toBe(true);
+    expect(formSubmitted({ form_status: "in_progress", form_data: { _meta: { submitted: true } } })).toBe(true);
+    expect(formSubmitted({ form_status: null, form_data: { basic: { name: "x" }, _meta: { completed: ["basic"], submitted: true } } })).toBe(true);
   });
   it("anything else is not submitted", () => {
     expect(formSubmitted({})).toBe(false);
-    expect(formSubmitted({ form_status: null, form_submitted: null })).toBe(false);
-    expect(formSubmitted({ form_status: "in_progress", form_submitted: "false" })).toBe(false);
-    expect(formSubmitted({ form_status: "not_started" })).toBe(false);
+    expect(formSubmitted({ form_status: null, form_data: null })).toBe(false);
+    expect(formSubmitted({ form_status: "in_progress", form_data: { _meta: { completed: ["basic"], submitted: false } } })).toBe(false);
+    expect(formSubmitted({ form_status: "in_progress", form_data: { _meta: { submitted: "true" } } })).toBe(false);
+    expect(formSubmitted({ form_status: "not_started", form_data: "oops" })).toBe(false);
   });
 });
 
