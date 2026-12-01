@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import { mockSummary, formatMark, type MockSection } from "@/lib/vsat/mock-result";
 import { istParts, type ExamWindow, type OpenDate } from "@/lib/vsat/exam-window";
-import { AlertCircle, ArrowRight, Calendar, Check, ExternalLink, Info, Laptop, Lock, Target, TrendingUp, Wifi } from "./icons";
+import { AlertCircle, ArrowRight, Calendar, Check, ClipboardPen, ExternalLink, Info, Laptop, Lock, Target, TrendingUp, Wifi } from "./icons";
 
 /**
  * Post-payment exam sub-flow on the applicant dashboard (redesign, Dec 2026):
@@ -59,7 +60,8 @@ export function useNow(): number | null {
 export type LaunchOrigin = "mock" | "slot" | "hero";
 export type Launcher = {
   busy: boolean; err: string; note: string; launchUrl: string; origin: LaunchOrigin | null;
-  launch: (kind: "mock" | "exam", origin: LaunchOrigin) => Promise<void>;
+  /** Resolves to the refusal code (e.g. FORM_INCOMPLETE), or null when the test opened / is ready. */
+  launch: (kind: "mock" | "exam", origin: LaunchOrigin, opts?: { newTab?: boolean }) => Promise<string | null>;
   clear: () => void;
 };
 
@@ -73,6 +75,7 @@ const launchMsg: Record<string, string> = {
   MOCK_DISABLED: "The mock test isn't open yet — check back soon.",
   EXAM_DISABLED: "The exam isn't open yet — check back soon.",
   WHEEBOX_NOT_CONFIGURED: "The exam platform isn't connected yet — check back soon.",
+  FORM_INCOMPLETE: "Fill your application form first — then start the exam.",
 };
 
 /** Opens a Wheebox test (mock or main) in a new tab. One instance per dashboard; messages show where it was started. */
@@ -84,12 +87,13 @@ export function useExamLaunch(onChange: () => void): Launcher {
   const [origin, setOrigin] = useState<LaunchOrigin | null>(null);
   const clear = useCallback(() => { setErr(""); setNote(""); setLaunchUrl(""); }, []);
 
-  const launch = useCallback(async (kind: "mock" | "exam", from: LaunchOrigin) => {
+  const launch = useCallback(async (kind: "mock" | "exam", from: LaunchOrigin, opts?: { newTab?: boolean }): Promise<string | null> => {
     setBusy(true); setErr(""); setNote(""); setLaunchUrl(""); setOrigin(from);
     // Open the tab SYNCHRONOUSLY, inside the click, so the browser keeps the user-gesture and doesn't
     // block it as a popup; its URL is set after the fetch. If even that is blocked, a direct link is shown.
+    // newTab:false skips it (a launch we expect to be refused) — if it opens after all, the direct link is shown.
     let win: Window | null = null;
-    try { win = window.open("about:blank", "_blank"); } catch { win = null; }
+    if (opts?.newTab !== false) { try { win = window.open("about:blank", "_blank"); } catch { win = null; } }
     try {
       const res = await fetch("/api/vsat/exam/launch", {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
@@ -105,13 +109,16 @@ export function useExamLaunch(onChange: () => void): Launcher {
         const after = kind === "mock" ? " Keep this page open — your result shows here once you finish." : "";
         setNote(opened ? `Your test is opening in a new tab.${after}` : `Your test is ready — tap “Open your test” below.${after}`);
         onChange();
+        return null;
       } else {
         if (win && !win.closed) win.close();
         setErr(launchMsg[data?.code] || "Couldn't open the test right now. Please try again in a moment.");
+        return typeof data?.code === "string" ? data.code : "ERROR";
       }
     } catch {
       if (win && !win.closed) win.close();
       setErr("Couldn't reach the exam platform. Check your connection and try again.");
+      return "NETWORK";
     } finally {
       setBusy(false);
     }
@@ -136,10 +143,17 @@ export function LaunchMessages({ launcher, at, className = "" }: { launcher: Lau
 
 // ── Start exam ───────────────────────────────────────────────────────────────
 
-/** The Start-exam control for a booked slot. Renders nothing once the exam is submitted or the window closed. */
-export function StartExamButton({ win, launcher, examEnabled, isAdmin, examGiven, from, showOpensAt = false, className = "" }: {
+/**
+ * The Start-exam control for a booked slot. Renders nothing once the exam is submitted or the window closed.
+ * A student whose application form isn't submitted (the launch route answers FORM_INCOMPLETE) gets a popup
+ * instead of the test: "kindly fill up the form to proceed", with a button that takes them to the form
+ * (`onFillForm`). Admins skip it, as they skip the window and the flags.
+ */
+export function StartExamButton({ win, launcher, examEnabled, isAdmin, examGiven, from, showOpensAt = false, className = "", formDone = true, onFillForm }: {
   win: ExamWindow; launcher: Launcher; examEnabled: boolean; isAdmin: boolean; examGiven: boolean; from: LaunchOrigin; showOpensAt?: boolean; className?: string;
+  formDone?: boolean; onFillForm?: () => void;
 }) {
+  const [askForm, setAskForm] = useState(false);
   if (!win.slotSelected) return null;
   const busy = launcher.busy && launcher.origin === from;
   if (isAdmin) {
@@ -147,10 +161,56 @@ export function StartExamButton({ win, launcher, examEnabled, isAdmin, examGiven
   }
   if (examGiven || win.windowClosed) return null;
   if (examEnabled && win.inWindow) {
-    return <button onClick={() => launcher.launch("exam", from)} disabled={launcher.busy} className={`${ui.btn} ${className}`}>{busy ? "Opening…" : <>Start exam <ArrowRight size={16} /></>}</button>;
+    // The server decides (FORM_INCOMPLETE): a form submitted on another device since this page loaded still lets
+    // them in. When this page already thinks the form isn't done, no blank tab is opened for the check.
+    const start = async () => {
+      const code = await launcher.launch("exam", from, formDone ? undefined : { newTab: false });
+      if (code === "FORM_INCOMPLETE") setAskForm(true);
+    };
+    return (
+      <>
+        <button onClick={start} disabled={launcher.busy} className={`${ui.btn} ${className}`}>{busy ? "Opening…" : <>Start exam <ArrowRight size={16} /></>}</button>
+        {askForm && <FormFirstDialog onClose={() => setAskForm(false)} onFill={() => { setAskForm(false); onFillForm?.(); }} />}
+      </>
+    );
   }
   const opens = showOpensAt && examEnabled && win.clickableFromMs ? ` · opens ${istParts(win.clickableFromMs).time}` : "";
   return <span aria-disabled="true" className={`${ui.btnLocked} ${className}`}><Lock size={16} />Start exam{opens}</span>;
+}
+
+/** "Fill your application form first" popup. Esc, "Not now" or a tap outside closes it. */
+function FormFirstDialog({ onClose, onFill }: { onClose: () => void; onFill: () => void }) {
+  const titleId = useId();
+  const textId = useId();
+  const fillRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    fillRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    document.addEventListener("keydown", onKey);
+    // focus goes back to Start exam without scrolling, so "Fill the form" can still move the page to the form
+    return () => { document.removeEventListener("keydown", onKey); back?.focus?.({ preventScroll: true }); };
+  }, []);
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1b1030]/45 p-4 sm:items-center"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={textId}
+        className="w-full max-w-[420px] rounded-[22px] border border-[#ece8f4] bg-white p-5 text-[#1b1030] shadow-[0_24px_60px_-24px_rgba(30,0,60,0.55)] sm:p-6">
+        <span className="grid h-[46px] w-[46px] place-items-center rounded-[14px] bg-[#fff6e6] text-[#b26a00]"><ClipboardPen size={20} /></span>
+        <h2 id={titleId} className={`${ui.h2} mt-3.5`}>Fill your application form first</h2>
+        <p id={textId} className="mt-1.5 text-sm leading-relaxed text-[#6c6485]">
+          Kindly fill up your application form to proceed to the exam. Once it&apos;s submitted, come back here and tap Start exam.
+        </p>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button onClick={onClose} className="rounded-[12px] border border-[#ece8f4] px-4 py-2.5 text-sm font-semibold text-[#6c6485] transition hover:bg-[#f6f4fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40">Not now</button>
+          <button ref={fillRef} onClick={onFill} className={ui.btn}>Fill the form <ArrowRight size={16} /></button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 // ── Mock card ────────────────────────────────────────────────────────────────
@@ -501,7 +561,7 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
       {(note || !examGiven) && (
         <div className="mt-[18px] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {note ? <p className="flex items-start gap-2 text-[12.5px] text-[#6c6485]"><Info size={16} className="mt-px shrink-0" /><span>{note}</span></p> : <span />}
-          <StartExamButton win={win} launcher={launcher} examEnabled={examEnabled} isAdmin={isAdmin} examGiven={examGiven} from="slot" />
+          <StartExamButton win={win} launcher={launcher} examEnabled={examEnabled} isAdmin={isAdmin} examGiven={examGiven} from="slot" formDone={formDone} onFillForm={onFillForm} />
         </div>
       )}
       <LaunchMessages launcher={launcher} at="slot" className="mt-3" />
