@@ -6,11 +6,13 @@
  */
 /**
  * Has this applicant submitted the application form? Same rule as the dashboard's `formDone`:
- * `form_status` 'completed', or the form's own `_meta.submitted` flag (`form_submitted` = form_data->_meta->>submitted).
+ * `form_status` 'completed', or the form's own `form_data._meta.submitted` flag.
  * The launch route refuses the main VSAT (FORM_INCOMPLETE) to a student without it.
  */
-export function formSubmitted(app: { form_status?: string | null; form_submitted?: string | boolean | null }): boolean {
-  return app.form_status === "completed" || app.form_submitted === true || app.form_submitted === "true";
+export function formSubmitted(app: { form_status?: string | null; form_data?: unknown }): boolean {
+  if (app.form_status === "completed") return true;
+  const meta = (app.form_data as { _meta?: { submitted?: unknown } } | null | undefined)?._meta;
+  return meta?.submitted === true;
 }
 
 export function firstMissingKey(orderedKeys: readonly string[], missing: readonly string[]): string | null {
