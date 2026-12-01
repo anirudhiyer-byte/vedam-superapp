@@ -110,7 +110,11 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   // When the applicant taps "Continue/Fill the form", the form mounts further down the page —
   // scroll to it so it's clear the form opened (previously it just appeared below the fold).
   const formRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (fillOpen) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [fillOpen]);
+  // openForm (Start exam's "fill the form first" popup, the slot card's "Fill the form") also scrolls when the
+  // form is already on the page (in progress), where setting fillOpen again would change nothing.
+  const [formJump, setFormJump] = useState(0);
+  const openForm = () => { setFillOpen(true); setFormJump((n) => n + 1); };
+  useEffect(() => { if (fillOpen || formJump) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [fillOpen, formJump]);
   const [perfAtt, setPerfAtt] = useState(1);
   // Server says this applicant closed attempt 1 in a terminal-fail state and may re-sit (₹500).
   const [secondEligible, setSecondEligible] = useState(false);
@@ -489,7 +493,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                       <p className="mt-2 text-[13px] font-semibold text-[#c53a3a]">Your exam window has closed.</p>
                     ) : null}
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
-                      <StartExamButton win={win} launcher={launcher} examEnabled={examFlags.exam} isAdmin={isAdmin} examGiven={examGiven} from="hero" showOpensAt />
+                      <StartExamButton win={win} launcher={launcher} examEnabled={examFlags.exam} isAdmin={isAdmin} examGiven={examGiven} from="hero" showOpensAt formDone={formDone} onFillForm={openForm} />
                       {Progress}
                     </div>
                     <LaunchMessages launcher={launcher} at="hero" className="mt-2" />
@@ -647,7 +651,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               <div id="vsat-exam" className="flex scroll-mt-4 flex-col gap-5 lg:gap-[22px]">
                 <MockCard app={ao} launcher={launcher} mockEnabled={examFlags.mock} isAdmin={isAdmin} />
                 <SlotCard app={ao} dates={dates} win={win} now={now} launcher={launcher} examEnabled={examFlags.exam} mockEnabled={examFlags.mock}
-                  isAdmin={isAdmin} formDone={formDone} onFillForm={() => setFillOpen(true)} onChange={load} />
+                  isAdmin={isAdmin} formDone={formDone} onFillForm={openForm} onChange={load} />
               </div>
             ) : enrolled ? (
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
