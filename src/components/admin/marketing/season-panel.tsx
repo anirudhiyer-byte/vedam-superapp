@@ -7,7 +7,12 @@ import {
   academicYearStart, buildCountsPayload, buildDrillPayload, clampPage, columnsFor, DRILL_PAGE_SIZE, DRILL_PAGE_SIZE_LEADS, pageCount, seasonError, toCsv, validateRange,
   type Counts, type DrillKind, type DrillResult, type SortState,
 } from "@/lib/growth/season";
+import { SOURCE_FILTER_COL } from "@/lib/growth/season-sources";
 import { CSS, rpc } from "./shared";
+import { SeasonSources } from "./season-sources";
+
+/** A source picked in the "Leads by campaign source" chart: the Total Leads list opens filtered to it. */
+type Preset = { value: string; label: string };
 
 /**
  * Growth → Overview → Season Dashboard.
@@ -66,6 +71,7 @@ export function SeasonPanel() {
   const [err, setErr] = useState("");
   const [tick, setTick] = useState(0);
   const [open, setOpen] = useState<DrillKind | null>(null);
+  const [preset, setPreset] = useState<Preset | null>(null);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -156,7 +162,7 @@ export function SeasonPanel() {
         <div className="sd-cards" aria-busy={loading}>
           {CARDS.map((c) => (
             <button key={c.kind} type="button" className="sd-card" style={{ ["--sd-a" as string]: c.accent }} disabled={!ready}
-              onClick={() => setOpen(c.kind)} aria-label={ready ? `${c.label}: ${fmt(num(c.kind))}. Open the list.` : `${c.label}: not available`}>
+              onClick={() => { setPreset(null); setOpen(c.kind); }} aria-label={ready ? `${c.label}: ${fmt(num(c.kind))}. Open the list.` : `${c.label}: not available`}>
               <span className="sd-line" aria-hidden="true" />
               <span className="sd-chead"><span className="sd-cl">{c.label}</span><span className="sd-ci">{c.icon}</span></span>
               <span className="sd-cv">{loading ? "…" : counts ? fmt(num(c.kind)) : "—"}</span>
@@ -164,25 +170,35 @@ export function SeasonPanel() {
             </button>
           ))}
         </div>
+
+        <SeasonSources sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick}
+          onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("leads"); }} />
       </div>
 
       {open && counts && (
-        <DrillDialog sb={sb} kind={open} from={counts.from ?? from} to={counts.to ?? to} campaignId={campaignId} total={num(open)} onClose={() => setOpen(null)} />
+        <DrillDialog key={`${open}:${preset?.value ?? ""}`} sb={sb} kind={open} from={counts.from ?? from} to={counts.to ?? to} campaignId={campaignId} total={num(open)}
+          preset={open === "leads" ? preset : null} onClose={() => { setOpen(null); setPreset(null); }} />
       )}
     </div>
   );
 }
 
-function DrillDialog({ sb, kind, from, to, campaignId, total, onClose }: {
-  sb: ReturnType<typeof createClient>; kind: DrillKind; from: string; to: string; campaignId: string; total: number; onClose: () => void;
+function DrillDialog({ sb, kind, from, to, campaignId, total, preset, onClose }: {
+  sb: ReturnType<typeof createClient>; kind: DrillKind; from: string; to: string; campaignId: string; total: number; preset: Preset | null; onClose: () => void;
 }) {
   const meta = META[kind];
   const cols = useMemo(() => columnsFor(kind), [kind]);
   const isLeads = kind === "leads";
   const size = isLeads ? DRILL_PAGE_SIZE_LEADS : DRILL_PAGE_SIZE;
+  // a source picked in the chart opens the list already filtered on the campaign_source column (not "all columns")
+  const start = useMemo<Record<string, string>>(() => {
+    const f: Record<string, string> = {};
+    if (preset) f[SOURCE_FILTER_COL] = preset.value;
+    return f;
+  }, [preset]);
   const [qSearch, setQSearch] = useState("");
-  const [qFilters, setQFilters] = useState<Record<string, string>>({});
-  const [applied, setApplied] = useState<{ search: string; filters: Record<string, string> }>({ search: "", filters: {} });
+  const [qFilters, setQFilters] = useState<Record<string, string>>(start);
+  const [applied, setApplied] = useState<{ search: string; filters: Record<string, string> }>({ search: "", filters: start });
   const [sort, setSort] = useState<SortState>(null);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DrillResult | null>(null);
@@ -254,6 +270,8 @@ function DrillDialog({ sb, kind, from, to, campaignId, total, onClose }: {
   }
 
   const emptyText = isLeads || n > 0 ? "No rows match this search." : "No rows for this window.";
+  // only while the list still shows exactly the source picked in the chart (typing in that column turns the label off)
+  const srcOn = isLeads && !!preset && (applied.filters[SOURCE_FILTER_COL] ?? "") === preset.value;
 
   return (
     <div className="sd-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -264,7 +282,7 @@ function DrillDialog({ sb, kind, from, to, campaignId, total, onClose }: {
             {meta.label}
             <span className="sd-dsub">
               {isLeads
-                ? ` · ${fmt(applied.search && data ? data.total : total)} rows${applied.search ? ` matching "${applied.search}"` : ""}`
+                ? ` · ${fmt((applied.search || srcOn) && data ? data.total : total)} rows${srcOn && preset ? ` from source "${preset.label}"` : ""}${applied.search ? ` matching "${applied.search}"` : ""}`
                 : ` · ${fmt(total)} rows${n > 0 && data ? ` · ${fmt(data.total)} after filters` : ""}`}
             </span>
           </h3>
@@ -283,6 +301,11 @@ function DrillDialog({ sb, kind, from, to, campaignId, total, onClose }: {
             <span className="sd-expi"><IDown /></span>{busy ? "Exporting…" : `Export CSV (${fmt(shown)})`}
           </button>
           {!isLeads && n > 0 && <button className="sd-ghost" onClick={clear}>Clear filters ({n})</button>}
+          {srcOn && preset && (
+            <button className="sd-ghost" onClick={clear} title="Show all Total Leads again" aria-label={`Remove the source filter ${preset.label}`}>
+              Source: {preset.label} ✕
+            </button>
+          )}
         </div>
         {!isLeads && <p className="sd-tip">Tip: comma-separate to match several (PCM, PCMB); prefix ! to exclude (!Enrolled). Works in every column box too.</p>}
         {note && <p className="sd-tip" role="status">{note}</p>}
