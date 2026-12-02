@@ -3,7 +3,9 @@
  *
  * The cards are the totals of the School Connect Listing rows (growth_sc_list, live numbers), narrowed by From / To
  * (Live Date), Campaign and Channel. The drill (growth_sc_perf_drill) lists the people behind a funnel step.
- *   Touchpoints = distinct UTM links · the funnel = Σ each step's column (In Window and All Time)
+ *   Touchpoints = distinct UTM links · In Window = Σ each row's window column
+ *   All Time = each UTM counted ONCE (rows with the same UTM in different VSATs carry the same all-time people, so
+ *   adding them up would count those people twice; same rule as the Ads cards, adCards in marketing.ts)
  *   Sign-up → Lead / Lead → Paid = conversion rates on the all-time totals
  */
 import { csvCell } from "./consultants";
@@ -47,14 +49,16 @@ export type PerfKpis = {
 };
 export function perfKpis(rows: ScRow[]): PerfKpis {
   const utms = new Set<string>();
+  const seen = new Set<string>(); // all-time: once per UTM key (a row without a key counts on its own)
   const k = { signupsWin: 0, signupsAll: 0, leadsWin: 0, leadsAll: 0, appsWin: 0, appsAll: 0, payWin: 0, payAll: 0, enrollments: 0 };
   for (const r of rows) {
     if (r.utm_link?.trim()) utms.add(r.utm_link.trim());
-    k.signupsWin += n(r.signups); k.signupsAll += n(r.signups_all);
-    k.leadsWin += n(r.leads); k.leadsAll += n(r.leads_all);
-    k.appsWin += n(r.applications); k.appsAll += n(r.applications_all);
-    k.payWin += n(r.payments); k.payAll += n(r.payments_all);
-    k.enrollments += n(r.enrollments_all);
+    k.signupsWin += n(r.signups); k.leadsWin += n(r.leads); k.appsWin += n(r.applications); k.payWin += n(r.payments);
+    const key = r.utm_key ? `k:${r.utm_key}` : `row:${r.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    k.signupsAll += n(r.signups_all); k.leadsAll += n(r.leads_all); k.appsAll += n(r.applications_all);
+    k.payAll += n(r.payments_all); k.enrollments += n(r.enrollments_all);
   }
   return {
     ...k, touchpoints: utms.size,
