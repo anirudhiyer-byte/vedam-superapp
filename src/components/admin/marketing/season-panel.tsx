@@ -462,6 +462,7 @@ const SD_CSS = `
 @media (min-width:1024px){.sd-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* "Leads by campaign source" donut + "Leads → Paid by source" bars: side by side on wide screens, stacked below that */
 .sd-src2{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch}
-@media (min-width:1280px){.sd-src2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* side by side, the donut card is half as wide: its list goes under the donut so the numbers are not cut off */
+@media (min-width:1280px){.sd-src2{grid-template-columns:repeat(2,minmax(0,1fr))}.sd-src2 .ss-body{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:760px){.sd-camp{min-width:0;width:100%}.sd-range{padding:12px;margin-bottom:0}.sd-date{width:140px}.sd-vdiv{display:none}.sd-bar{gap:10px}}
 `;
