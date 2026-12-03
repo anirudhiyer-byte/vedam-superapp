@@ -311,3 +311,17 @@ describe("Counselling table: Confirmation, Additional comments, Proposed fee (01
     expect(formatValue("text", "cs_additional_comments", "Father will call back")).toBe("Father will call back");
   });
 });
+
+describe("0200 · Exam date column (VSAT Applications)", () => {
+  it("is labelled \"Exam date\"", () => {
+    expect(columnLabel("exam_date")).toBe("Exam date");
+  });
+  it("shows by default on VSAT Applications, right after the VSAT column", () => {
+    const apps = DEFAULT_COLUMNS.apps;
+    expect(apps.indexOf("exam_date")).toBe(apps.indexOf("vsat") + 1);
+  });
+  it("shows the booked date and start time in IST, and a dash when the student has no date", () => {
+    expect(formatValue("ts", "exam_date", "2026-12-23T09:30:00+00:00")).toMatch(/23 Dec.*3:00\s?pm/i);
+    expect(formatValue("ts", "exam_date", null)).toBe("—");
+  });
+});
