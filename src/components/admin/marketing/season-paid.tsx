@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { buildCountsPayload, seasonError } from "@/lib/growth/season";
-import { barKeyFor, buildPaidBars, fmtL2p, outsideNote, type PaidBar, type PaidResult } from "@/lib/growth/season-paid";
+import { barKeyFor, buildPaidBars, fmtShare, sourceNote, type PaidBar, type PaidResult } from "@/lib/growth/season-paid";
 import { rpc } from "./shared";
 
 /**
- * Season Dashboard → "Leads → Paid by source": one horizontal bar per donut slice (same sources, labels, colours and
- * order as "Leads by campaign source"), showing paid applications and L2P (paid ÷ leads in this window).
+ * Season Dashboard → "Paid by application source": one horizontal bar per donut slice (same sources, labels, colours
+ * and order as "Leads by campaign source"), showing paid applications and each source's share of the Paid card.
+ * No paid ÷ leads rate: the donut uses the lead's source, the Paid list the application's (see season-paid.ts).
  * Data: growth_season_source_paid (migration 0199) — admin only, checked in the database. All bars together = the
  * Paid Applications card; clicking a source opens the Paid Applications list filtered to it.
  * Hover is shared with the donut (the panel holds it). Drawn inline (no chart package), like the donut.
@@ -52,14 +53,14 @@ export function SeasonPaid({ sb, from, to, campaignId, off, tick, hover, onHover
   const bars = data ? buildPaidBars(data) : [];
   const max = bars.reduce((a, b) => Math.max(a, b.paid), 0);
   const on = barKeyFor(hover, bars);
-  const note = data ? outsideNote(data) : null;
+  const note = data ? sourceNote(data) : null;
 
   return (
     <section className="sp-card" aria-labelledby="sp-title" aria-busy={loading}>
       <div className="sp-head">
         <div>
-          <h2 id="sp-title" className="sp-title">Leads → Paid by source</h2>
-          <p className="sp-sub">Paid Applications split by the same sources as the donut. L2P = paid ÷ leads in this window. Click a source to see its paid list.</p>
+          <h2 id="sp-title" className="sp-title">Paid by application source</h2>
+          <p className="sp-sub">Paid Applications split by the list&apos;s campaign_source, in the donut&apos;s colours. Share = part of the Paid Applications card. Click a source to see its paid list.</p>
         </div>
         {data && !loading && <span className="sp-pill">{fmt(data.total_paid)} paid</span>}
       </div>
@@ -75,7 +76,7 @@ export function SeasonPaid({ sb, from, to, campaignId, off, tick, hover, onHover
         <div className="sp-mid">No leads or paid applications in this window.</div>
       ) : (
         <div className={`sp-body${loading ? " sp-dim" : ""}`}>
-          <div className="sp-cols" aria-hidden="true"><span /><span>Source</span><span className="sp-ct" /><span>Paid</span><span title="Paid ÷ leads in this window">L2P</span></div>
+          <div className="sp-cols" aria-hidden="true"><span /><span>Source</span><span className="sp-ct" /><span>Paid</span><span title="Share of the Paid Applications card">Share</span></div>
           <ol className="sp-list" aria-label="Paid applications per campaign source, in the donut's order">
             {bars.map((b) => (
               <li key={b.key}>
@@ -94,7 +95,7 @@ export function SeasonPaid({ sb, from, to, campaignId, off, tick, hover, onHover
 function Bar({ b, max, on, onHover, onPick }: {
   b: PaidBar; max: number; on: string | null; onHover: Props["onHover"]; onPick: Props["onPick"];
 }) {
-  const tip = `${b.label}: ${fmt(b.paid)} paid of ${fmt(b.leads)} leads · L2P ${fmtL2p(b.l2p)} (paid ÷ leads in this window)`;
+  const tip = `${b.label}: ${fmt(b.paid)} paid · ${fmtShare(b.share)} of the Paid Applications card`;
   const body = (
     <>
       <span className="sp-dot" style={{ background: b.color }} aria-hidden="true" />
@@ -103,7 +104,7 @@ function Bar({ b, max, on, onHover, onPick }: {
         <span className="sp-fill" style={{ width: `${max > 0 && b.paid > 0 ? Math.max(2, (b.paid / max) * 100) : 0}%`, background: b.color }} />
       </span>
       <span className="sp-n">{fmt(b.paid)}</span>
-      <span className="sp-p">{fmtL2p(b.l2p)}</span>
+      <span className="sp-p">{fmtShare(b.share)}</span>
     </>
   );
   const common = {
@@ -113,11 +114,11 @@ function Bar({ b, max, on, onHover, onPick }: {
   };
   return b.clickable && b.source !== null ? (
     <button type="button" {...common} title={`${tip}. Open the Paid Applications list.`} onFocus={() => onHover(b.key)} onBlur={() => onHover(null)}
-      onClick={() => onPick(b.source as string, b.label)} aria-label={`${b.label}: ${fmt(b.paid)} paid of ${fmt(b.leads)} leads, L2P ${fmtL2p(b.l2p)}. Open the Paid Applications list.`}>
+      onClick={() => onPick(b.source as string, b.label)} aria-label={`${b.label}: ${fmt(b.paid)} paid, ${fmtShare(b.share)} of the Paid Applications card. Open the Paid Applications list.`}>
       {body}
     </button>
   ) : (
-    <div {...common} title={`${tip}. ${b.why}`} aria-label={`${b.label}: ${fmt(b.paid)} paid of ${fmt(b.leads)} leads, L2P ${fmtL2p(b.l2p)}`}>{body}</div>
+    <div {...common} title={`${tip}. ${b.why}`} aria-label={`${b.label}: ${fmt(b.paid)} paid, ${fmtShare(b.share)} of the Paid Applications card`}>{body}</div>
   );
 }
 

@@ -1,10 +1,13 @@
-// Growth → Season Dashboard → "Leads → Paid by source" bars (next to the "Leads by campaign source" donut).
+// Growth → Season Dashboard → "Paid by application source" bars (next to the "Leads by campaign source" donut).
 // Numbers come from growth_season_source_paid (migration 0199): admin only, checked in the database.
 //   leads per source = the donut's numbers (same grouping as growth_season_sources, 0196)
 //   paid per source  = the Paid Applications card split by the Paid list's campaign_source column, so all bars
 //                      together = the Paid card, and a bar's paid = the Paid list filtered to that source.
 // The bars use the donut's slices: the same top sources, keys, labels, colours and order, then "Other" and
-// "No source". L2P = paid ÷ leads in this window (the repo's L2P, fmtPct "—" when there are no leads).
+// "No source". Each bar shows its paid count and its share of the Paid card.
+// No paid ÷ leads rate per source: the donut counts a lead under lead_manager.utm_source, the Paid list under the
+// application's primary_utm_source, and on production these differ for about half of the paid leads (3 Dec 2026:
+// 37 of 77), so a per-source rate would mix two different sources. A note says how many differ.
 // Pure functions only, unit-tested in season-paid.test.ts.
 
 import { DONUT_TOP, NONE_COLOR, NONE_LABEL, OTHER_COLOR, SLICE_COLORS, sourceLabel } from "./season-sources";
@@ -30,7 +33,7 @@ export type PaidBar = {
   source: string | null; // the Paid list filter value (only for kind "source")
   leads: number;
   paid: number;
-  l2p: number | null; // paid ÷ leads × 100, null when there are no leads (shown as "—")
+  share: number; // this bar's part of the Paid card, in % (one decimal); 0 when nothing is paid
   kind: PaidBarKind;
   members: number;
   color: string;
@@ -40,14 +43,14 @@ export type PaidBar = {
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
-/** paid ÷ leads × 100 (one decimal); null when there are no leads, so the UI can show "—". */
-export function l2p(paid: number, leads: number): number | null {
-  if (!(leads > 0)) return null;
-  return Math.round((n(paid) / leads) * 1000) / 10;
+/** paid ÷ all paid × 100 (one decimal); 0 when nothing is paid. */
+export function share(paid: number, totalPaid: number): number {
+  if (!(totalPaid > 0)) return 0;
+  return Math.round((n(paid) / totalPaid) * 1000) / 10;
 }
 
-/** "12.5%" / "—" (same look as fmtPct in the other dashboards). */
-export const fmtL2p = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}%`);
+/** "12.5%" (same look as fmtPct in the other dashboards). */
+export const fmtShare = (v: number) => `${v.toFixed(1)}%`;
 
 /**
  * The bars, in the donut's slices: the `top` named sources that have leads (same order and colours as the donut),
@@ -63,6 +66,7 @@ export function buildPaidBars(r: PaidResult, top = DONUT_TOP): PaidBar[] {
   const tail = named.filter((s) => !headSet.has(s.source));
   const none = rows.filter((s) => s.source === null);
   const paidSources = named.filter((s) => n(s.paid) > 0).map((s) => s.source as string);
+  const total = n(r.total_paid);
 
   const out: PaidBar[] = head.map((s, i) => {
     const src = s.source as string;
@@ -74,7 +78,7 @@ export function buildPaidBars(r: PaidResult, top = DONUT_TOP): PaidBar[] {
       source: src,
       leads: n(s.leads),
       paid: n(s.paid),
-      l2p: l2p(n(s.paid), n(s.leads)),
+      share: share(n(s.paid), total),
       kind: "source",
       members: 1,
       color: SLICE_COLORS[i % SLICE_COLORS.length],
@@ -87,13 +91,13 @@ export function buildPaidBars(r: PaidResult, top = DONUT_TOP): PaidBar[] {
   const oPaid = tail.reduce((a, s) => a + n(s.paid), 0);
   const oMembers = tail.length + n(r.rest?.sources);
   if (oLeads > 0 || oPaid > 0) {
-    out.push({ key: "other", label: `Other (${oMembers})`, source: null, leads: oLeads, paid: oPaid, l2p: l2p(oPaid, oLeads), kind: "other",
+    out.push({ key: "other", label: `Other (${oMembers})`, source: null, leads: oLeads, paid: oPaid, share: share(oPaid, total), kind: "other",
       members: oMembers, color: OTHER_COLOR, clickable: false, why: "Many small sources together; open the Paid Applications card to see them." });
   }
   const nLeads = none.reduce((a, s) => a + n(s.leads), 0);
   const nPaid = none.reduce((a, s) => a + n(s.paid), 0);
   if (nLeads > 0 || nPaid > 0) {
-    out.push({ key: "none", label: NONE_LABEL, source: null, leads: nLeads, paid: nPaid, l2p: l2p(nPaid, nLeads), kind: "none",
+    out.push({ key: "none", label: NONE_LABEL, source: null, leads: nLeads, paid: nPaid, share: share(nPaid, total), kind: "none",
       members: 1, color: NONE_COLOR, clickable: false, why: "Paid applications without a campaign source; search the Paid list for them instead." });
   }
   return out;
@@ -107,9 +111,12 @@ export function barKeyFor(hover: string | null, bars: PaidBar[]): string | null 
   return null;
 }
 
-/** The plain-words note under the bars when paid leads signed up outside the leads window (null when none). */
-export function outsideNote(r: PaidResult): string | null {
-  const o = n(r.paid_outside_window);
-  if (o === 0) return null;
-  return `${o.toLocaleString("en-IN")} of ${n(r.total_paid).toLocaleString("en-IN")} paid signed up outside this window, so a source can pass 100%.`;
+/**
+ * The plain-words note under the bars when paid leads have a different source on their lead (the donut) than on
+ * their application (these bars); null when none differ.
+ */
+export function sourceNote(r: PaidResult): string | null {
+  const d = n(r.paid_source_differs);
+  if (d === 0) return null;
+  return `${d.toLocaleString("en-IN")} of ${n(r.total_paid).toLocaleString("en-IN")} paid have a different source on their lead (the donut) than on their application (these bars), so the two charts are not a conversion rate.`;
 }

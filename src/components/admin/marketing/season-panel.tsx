@@ -460,7 +460,7 @@ const SD_CSS = `
 }
 /* 3 cards from 1024 (the CRM goes to 3 at 768 and clips the numbers there) */
 @media (min-width:1024px){.sd-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
-/* "Leads by campaign source" donut + "Leads → Paid by source" bars: side by side on wide screens, stacked below that */
+/* "Leads by campaign source" donut + "Paid by application source" bars: side by side on wide screens, stacked below that */
 .sd-src2{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch}
 /* side by side, the donut card is half as wide: its list goes under the donut so the numbers are not cut off */
 @media (min-width:1280px){.sd-src2{grid-template-columns:repeat(2,minmax(0,1fr))}.sd-src2 .ss-body{grid-template-columns:minmax(0,1fr)}}
