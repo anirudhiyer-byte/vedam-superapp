@@ -9,7 +9,7 @@ import { rpc } from "./shared";
 /**
  * Season Dashboard → "Leads → Paid by source": one horizontal bar per donut slice (same sources, labels, colours and
  * order as "Leads by campaign source"), showing paid applications and L2P (paid ÷ leads in this window).
- * Data: growth_season_source_paid (migration 0198) — admin only, checked in the database. All bars together = the
+ * Data: growth_season_source_paid (migration 0199) — admin only, checked in the database. All bars together = the
  * Paid Applications card; clicking a source opens the Paid Applications list filtered to it.
  * Hover is shared with the donut (the panel holds it). Drawn inline (no chart package), like the donut.
  */
