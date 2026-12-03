@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import { barKeyFor, buildPaidBars, fmtL2p, l2p, outsideNote, type PaidResult } from "./season-paid";
+import { buildSlices, DONUT_TOP, NONE_COLOR, OTHER_COLOR, SLICE_COLORS, type SourcesResult } from "./season-sources";
+
+const res = (sources: { source: string | null; leads: number; paid: number }[], extra: Partial<PaidResult> = {}): PaidResult => ({
+  total_leads: sources.reduce((a, s) => a + s.leads, 0) + (extra.rest?.leads ?? 0),
+  total_paid: sources.reduce((a, s) => a + s.paid, 0),
+  sources,
+  rest: { sources: 0, leads: 0 },
+  paid_outside_window: 0,
+  paid_source_differs: 0,
+  from: "2026-11-01",
+  to: "2026-12-03",
+  locked: false,
+  campaign: null,
+  ...extra,
+});
+const sumPaid = (xs: { paid: number }[]) => xs.reduce((a, s) => a + s.paid, 0);
+
+// the staging shape on 3 Dec 2026 (1 Nov → 3 Dec): 504 leads, 19 paid
+const staging = res([
+  { source: "youtube", leads: 46, paid: 5 }, { source: "meta", leads: 18, paid: 3 }, { source: "google", leads: 9, paid: 2 },
+  { source: "instagram", leads: 6, paid: 0 }, { source: "zzalpha_a", leads: 2, paid: 2 }, { source: "zzalpha_b", leads: 2, paid: 1 },
+  { source: "zzqa_cons", leads: 2, paid: 1 }, { source: "direct", leads: 1, paid: 1 }, { source: "school connect", leads: 1, paid: 0 },
+  { source: "zzqa_other", leads: 1, paid: 1 }, { source: "zzqa_tg", leads: 1, paid: 1 }, { source: "zzqa_vd", leads: 1, paid: 1 },
+  { source: null, leads: 414, paid: 1 },
+], { paid_outside_window: 3 });
+
+describe("l2p / fmtL2p", () => {
+  it("is paid ÷ leads with one decimal", () => {
+    expect(l2p(5, 46)).toBe(10.9);
+    expect(l2p(1, 3)).toBe(33.3);
+    expect(l2p(0, 10)).toBe(0);
+  });
+  it("is null (shown as —) when there are no leads, never Infinity", () => {
+    expect(l2p(1, 0)).toBeNull();
+    expect(l2p(0, 0)).toBeNull();
+    expect(fmtL2p(null)).toBe("—");
+    expect(fmtL2p(10.9)).toBe("10.9%");
+  });
+  it("can pass 100% when paid signed up before the window (said in the note)", () => {
+    expect(l2p(3, 2)).toBe(150);
+  });
+});
+
+describe("buildPaidBars", () => {
+  it("uses the donut's slices: same keys, labels, colours and order", () => {
+    const bars = buildPaidBars(staging);
+    const donut: SourcesResult = {
+      total: staging.total_leads, sources: staging.sources.map((s) => ({ source: s.source, leads: s.leads })),
+      rest: { sources: 0, leads: 0 }, from: null, to: null, locked: false, campaign: null,
+    };
+    const slices = buildSlices(donut);
+    expect(bars.map((b) => b.key)).toEqual(slices.map((s) => s.key));
+    expect(bars.map((b) => b.label)).toEqual(slices.map((s) => s.label));
+    expect(bars.map((b) => b.color)).toEqual(slices.map((s) => s.color));
+    expect(bars.map((b) => b.leads)).toEqual(slices.map((s) => s.leads));
+  });
+
+  it("adds up to the Paid card (all paid lands in some bar)", () => {
+    const bars = buildPaidBars(staging);
+    expect(sumPaid(bars)).toBe(staging.total_paid);
+    expect(staging.total_paid).toBe(19);
+  });
+
+  it("puts the small sources in Other with their paid, and No source last", () => {
+    const bars = buildPaidBars(staging);
+    expect(bars.slice(0, DONUT_TOP).map((b) => b.source)).toEqual(["youtube", "meta", "google", "instagram", "zzalpha_a", "zzalpha_b"]);
+    // Other = zzqa_cons 2 + direct 1 + school connect 1 + zzqa_other 1 + zzqa_tg 1 + zzqa_vd 1 = 7 leads, 5 paid
+    expect(bars[DONUT_TOP]).toMatchObject({ key: "other", leads: 7, paid: 5, members: 6, color: OTHER_COLOR, clickable: false });
+    expect(bars[DONUT_TOP + 1]).toMatchObject({ key: "none", leads: 414, paid: 1, color: NONE_COLOR, clickable: false });
+    expect(bars.slice(0, DONUT_TOP).map((b) => b.color)).toEqual([...SLICE_COLORS]);
+  });
+
+  it("works out L2P per bar", () => {
+    const bars = buildPaidBars(staging);
+    expect(bars[0].l2p).toBe(10.9);   // youtube 5 / 46
+    expect(bars[3].l2p).toBe(0);      // instagram 0 / 6
+    expect(bars[DONUT_TOP + 1].l2p).toBe(0.2); // No source 1 / 414
+  });
+
+  it("a source with paid but no leads goes into Other (it is not a donut slice)", () => {
+    const bars = buildPaidBars(res([{ source: "a", leads: 3, paid: 1 }, { source: "zzyoutube", leads: 0, paid: 2 }]));
+    expect(bars.map((b) => b.key)).toEqual(["s:a", "other"]);
+    expect(bars[1]).toMatchObject({ leads: 0, paid: 2, l2p: null });
+    expect(sumPaid(bars)).toBe(3);
+  });
+
+  it("adds the sources beyond the 100 rows to Other's leads", () => {
+    const bars = buildPaidBars(res([{ source: "a", leads: 5, paid: 1 }], { rest: { sources: 4, leads: 7 } }), 1);
+    expect(bars.map((b) => b.key)).toEqual(["s:a", "other"]);
+    expect(bars[1]).toMatchObject({ leads: 7, paid: 0, members: 4 });
+  });
+
+  it("only a named source with paid can be clicked", () => {
+    const bars = buildPaidBars(staging);
+    expect(bars[0]).toMatchObject({ source: "youtube", clickable: true, why: "" });
+    expect(bars[3]).toMatchObject({ source: "instagram", clickable: false });
+    expect(bars[3].why).toMatch(/No paid/);
+  });
+
+  it("does not open a list that would also catch another source (the filter is 'contains')", () => {
+    const bars = buildPaidBars(res([{ source: "meta", leads: 5, paid: 1 }, { source: "metaads", leads: 4, paid: 2 }]));
+    expect(bars[0]).toMatchObject({ source: "meta", clickable: false });
+    expect(bars[0].why).toContain("metaads");
+    expect(bars[1]).toMatchObject({ source: "metaads", clickable: true });
+  });
+
+  it("a source that only contains another as a lead-only source is still fine", () => {
+    const bars = buildPaidBars(res([{ source: "meta", leads: 5, paid: 1 }, { source: "metaads", leads: 4, paid: 0 }]));
+    expect(bars[0].clickable).toBe(true);
+  });
+
+  it("is empty for a window without leads or paid", () => {
+    expect(buildPaidBars(res([]))).toEqual([]);
+  });
+
+  it("ignores broken rows and keeps odd text as text", () => {
+    const r = res([{ source: "<script>alert(1)</script>", leads: 2, paid: 1 }]);
+    r.sources.push({ source: "b", leads: Number.NaN, paid: -1 } as never, null as never);
+    const bars = buildPaidBars(r);
+    expect(bars.map((b) => b.label)).toEqual(["<script>alert(1)</script>"]);
+    expect(sumPaid(bars)).toBe(1);
+  });
+
+  it("does not change its input", () => {
+    const copy = JSON.parse(JSON.stringify(staging));
+    buildPaidBars(staging);
+    expect(staging).toEqual(copy);
+  });
+});
+
+describe("barKeyFor (hover shared with the donut)", () => {
+  const bars = buildPaidBars(staging);
+  it("keeps a key that is a bar", () => {
+    expect(barKeyFor("s:youtube", bars)).toBe("s:youtube");
+    expect(barKeyFor("none", bars)).toBe("none");
+  });
+  it("sends a small source or the rest line from the donut list to Other", () => {
+    expect(barKeyFor("s:zzqa_tg", bars)).toBe("other");
+    expect(barKeyFor("rest", bars)).toBe("other");
+  });
+  it("is null for nothing", () => {
+    expect(barKeyFor(null, bars)).toBeNull();
+    expect(barKeyFor("s:x", buildPaidBars(res([{ source: "x", leads: 1, paid: 0 }])))).toBe("s:x");
+  });
+});
+
+describe("outsideNote", () => {
+  it("says how many paid signed up outside the window", () => {
+    expect(outsideNote(staging)).toBe("3 of 19 paid signed up outside this window, so a source can pass 100%.");
+  });
+  it("is null when every paid lead is inside the window", () => {
+    expect(outsideNote(res([{ source: "a", leads: 2, paid: 1 }]))).toBeNull();
+  });
+});
