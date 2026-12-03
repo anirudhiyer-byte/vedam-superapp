@@ -10,8 +10,9 @@ import {
 import { SOURCE_FILTER_COL } from "@/lib/growth/season-sources";
 import { CSS, rpc } from "./shared";
 import { SeasonSources } from "./season-sources";
+import { SeasonPaid } from "./season-paid";
 
-/** A source picked in the "Leads by campaign source" chart: the Total Leads list opens filtered to it. */
+/** A source picked in a chart: the donut opens the Total Leads list, the paid bars the Paid Applications list, filtered to it. */
 type Preset = { value: string; label: string };
 
 /**
@@ -72,6 +73,7 @@ export function SeasonPanel() {
   const [tick, setTick] = useState(0);
   const [open, setOpen] = useState<DrillKind | null>(null);
   const [preset, setPreset] = useState<Preset | null>(null);
+  const [hover, setHover] = useState<string | null>(null); // a source hovered in the donut or the paid bars (shared)
   const seq = useRef(0);
 
   useEffect(() => {
@@ -171,13 +173,17 @@ export function SeasonPanel() {
           ))}
         </div>
 
-        <SeasonSources sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick}
-          onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("leads"); }} />
+        <div className="sd-src2">
+          <SeasonSources sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} hover={hover} onHover={setHover}
+            onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("leads"); }} />
+          <SeasonPaid sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} hover={hover} onHover={setHover}
+            onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("paid"); }} />
+        </div>
       </div>
 
       {open && counts && (
         <DrillDialog key={`${open}:${preset?.value ?? ""}`} sb={sb} kind={open} from={counts.from ?? from} to={counts.to ?? to} campaignId={campaignId} total={num(open)}
-          preset={open === "leads" ? preset : null} onClose={() => { setOpen(null); setPreset(null); }} />
+          preset={open === "enrolled" ? null : preset} onClose={() => { setOpen(null); setPreset(null); }} />
       )}
     </div>
   );
@@ -271,7 +277,8 @@ function DrillDialog({ sb, kind, from, to, campaignId, total, preset, onClose }:
 
   const emptyText = isLeads || n > 0 ? "No rows match this search." : "No rows for this window.";
   // only while the list still shows exactly the source picked in the chart (typing in that column turns the label off)
-  const srcOn = isLeads && !!preset && (applied.filters[SOURCE_FILTER_COL] ?? "") === preset.value;
+  const srcOn = !!preset && (applied.filters[SOURCE_FILTER_COL] ?? "") === preset.value;
+  const srcOnly = srcOn && n === 1 && !qSearch.trim(); // the chart's source is the only filter → the chip clears it
 
   return (
     <div className="sd-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -283,7 +290,9 @@ function DrillDialog({ sb, kind, from, to, campaignId, total, preset, onClose }:
             <span className="sd-dsub">
               {isLeads
                 ? ` · ${fmt((applied.search || srcOn) && data ? data.total : total)} rows${srcOn && preset ? ` from source "${preset.label}"` : ""}${applied.search ? ` matching "${applied.search}"` : ""}`
-                : ` · ${fmt(total)} rows${n > 0 && data ? ` · ${fmt(data.total)} after filters` : ""}`}
+                : srcOnly && preset
+                  ? ` · ${fmt(data ? data.total : total)} of ${fmt(total)} rows from source "${preset.label}"`
+                  : ` · ${fmt(total)} rows${n > 0 && data ? ` · ${fmt(data.total)} after filters` : ""}`}
             </span>
           </h3>
           <button className="sd-x" onClick={onClose} aria-label="Close"><Svg size={18}><path d="M18 6 6 18M6 6l12 12" /></Svg></button>
@@ -300,9 +309,9 @@ function DrillDialog({ sb, kind, from, to, campaignId, total, preset, onClose }:
           <button className="sd-exp" onClick={() => void exportCsv()} disabled={busy || loading || !!err || shown === 0}>
             <span className="sd-expi"><IDown /></span>{busy ? "Exporting…" : `Export CSV (${fmt(shown)})`}
           </button>
-          {!isLeads && n > 0 && <button className="sd-ghost" onClick={clear}>Clear filters ({n})</button>}
-          {srcOn && preset && (
-            <button className="sd-ghost" onClick={clear} title="Show all Total Leads again" aria-label={`Remove the source filter ${preset.label}`}>
+          {!isLeads && n > 0 && !srcOnly && <button className="sd-ghost" onClick={clear}>Clear filters ({n})</button>}
+          {srcOn && preset && (isLeads || srcOnly) && (
+            <button className="sd-ghost" onClick={clear} title={`Show all ${meta.label} again`} aria-label={`Remove the source filter ${preset.label}`}>
               Source: {preset.label} ✕
             </button>
           )}
@@ -451,5 +460,9 @@ const SD_CSS = `
 }
 /* 3 cards from 1024 (the CRM goes to 3 at 768 and clips the numbers there) */
 @media (min-width:1024px){.sd-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* "Leads by campaign source" donut + "Leads → Paid by source" bars: side by side on wide screens, stacked below that */
+.sd-src2{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch}
+/* side by side, the donut card is half as wide: its list goes under the donut so the numbers are not cut off */
+@media (min-width:1280px){.sd-src2{grid-template-columns:repeat(2,minmax(0,1fr))}.sd-src2 .ss-body{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:760px){.sd-camp{min-width:0;width:100%}.sd-range{padding:12px;margin-bottom:0}.sd-date{width:140px}.sd-vdiv{display:none}.sd-bar{gap:10px}}
 `;
