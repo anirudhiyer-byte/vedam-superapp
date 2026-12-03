@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { mockSummary, formatMark, type MockSection } from "@/lib/vsat/mock-result";
-import { istParts, type ExamWindow, type OpenDate } from "@/lib/vsat/exam-window";
+import { bookByLabel, istParts, type ExamWindow, type OpenDate } from "@/lib/vsat/exam-window";
 import { AlertCircle, ArrowRight, Calendar, Check, ExternalLink, Info, Laptop, Lock, Target, TrendingUp, Wifi } from "./icons";
 
 /**
@@ -399,14 +399,19 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
     setBusy(true); setErr("");
     const { data } = await supabase.rpc("vsat_exam_select_date", { p: { dateId: pick } });
     setBusy(false);
-    if (!data?.ok) return setErr(data?.code === "DATE_FULL" ? "That date is full — pick another." : data?.code === "DATE_UNAVAILABLE" ? "That date isn't available any more — pick another." : "Couldn't select the date. Please try again.");
+    if (!data?.ok) return setErr(data?.code === "DATE_FULL" ? "That date is full — pick another."
+      : data?.code === "DATE_UNAVAILABLE" ? "That date isn't available any more — pick another."
+      : data?.code === "BOOKING_CLOSED" ? "Booking for that date has closed — pick another."
+      : "Couldn't select the date. Please try again.");
     onChange();
   }
 
   // ── not booked: choose a date ──
   if (!win.slotSelected) {
-    const chosen = dates.find((d) => d.id === pick);
-    const leads = new Set(dates.map((d) => Math.round((new Date(d.startAt).getTime() - new Date(d.clickableFrom).getTime()) / 60_000)));
+    // 0198: only dates still taking bookings (the server already hides closed ones, except your own booked date)
+    const bookable = dates.filter((d) => d.bookingOpen !== false);
+    const chosen = bookable.find((d) => d.id === pick);
+    const leads = new Set(bookable.map((d) => Math.round((new Date(d.startAt).getTime() - new Date(d.clickableFrom).getTime()) / 60_000)));
     const lead = leads.size === 1 ? [...leads][0] : null;
     return (
       <section id="vsat-slot" className={`${ui.card} scroll-mt-4`}>
@@ -417,13 +422,14 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
             <p className="mt-0.5 text-[13px] text-[#6c6485]">{lead ? `The Start-exam button goes live ${lead} minutes before your slot.` : "The Start-exam button goes live a few minutes before your slot."}</p>
           </div>
         </div>
-        {dates.length === 0 ? (
+        {bookable.length === 0 ? (
           <p className="mt-4 rounded-[12px] bg-[#f6f4fa] px-4 py-3 text-sm text-[#6c6485]">No exam dates are open yet — check back soon.</p>
         ) : (
           <div className="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="VSAT dates">
-            {dates.map((d) => {
+            {bookable.map((d) => {
               const s = new Date(d.startAt).getTime(), e = new Date(d.endAt).getTime();
               const on = pick === d.id;
+              const bookBy = bookByLabel(d.bookingClosesAt);
               return (
                 <button key={d.id} role="radio" aria-checked={on} onClick={() => setPick(d.id)} disabled={busy}
                   className={`flex items-center gap-3.5 rounded-[16px] border bg-white px-4 py-3.5 text-left transition disabled:opacity-50 ${on ? "border-[#8a18ff] shadow-[0_0_0_3px_#f3ecfe]" : "border-[#ece8f4] hover:border-[#c9a8f7]"}`}>
@@ -431,6 +437,7 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14.5px] font-bold text-[#1b1030]">{d.label}</span>
                     <span className="mt-0.5 block text-[12.5px] text-[#6c6485]">{istParts(s).weekday} · {timeRange(s, e)}</span>
+                    {bookBy && <span className="mt-0.5 block text-[12px] font-semibold text-[#8a18ff]">{bookBy}</span>}
                   </span>
                   <span className="rounded-full bg-[#e9f8f0] px-2.5 py-1 text-xs font-bold text-[#177a46]">Open</span>
                 </button>
@@ -440,7 +447,7 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
         )}
         <div className="mt-[18px] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-start gap-2 text-[12.5px] text-[#6c6485]"><Info size={16} className="mt-px" />Use a laptop with a working webcam — the VSAT is proctored.</p>
-          {dates.length > 0 && (
+          {bookable.length > 0 && (
             <button onClick={confirm} disabled={!chosen || busy} className={ui.btn}>
               {busy ? "Saving…" : chosen ? <>Confirm {chosen.label} <ArrowRight size={16} /></> : "Pick a date"}
             </button>
