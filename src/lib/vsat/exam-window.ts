@@ -7,7 +7,11 @@
  * the window is 2 hours. The launch route checks the real window again on the server.
  */
 
-export type OpenDate = { id: string; label: string; examDate: string; startAt: string; endAt: string; clickableFrom: string };
+export type OpenDate = {
+  id: string; label: string; examDate: string; startAt: string; endAt: string; clickableFrom: string;
+  /** 0198: last moment to book this date (null = no cut-off). bookingOpen is false only for the caller's own booked date. */
+  bookingClosesAt?: string | null; bookingOpen?: boolean;
+};
 
 export type ExamWindow = {
   slotSelected: boolean;
@@ -40,6 +44,17 @@ export function examWindow(app: Record<string, unknown>, dates: OpenDate[], now:
     windowClosed: slotSelected && endMs > 0 && now > endMs,
     upcoming: slotSelected && startMs > 0 && now < clickableFromMs,
   };
+}
+
+/**
+ * "Book by 22 Dec" for a date's booking cut-off (0198), in IST. A cut-off at the end of a day (11:59 pm) shows the day
+ * only; any other time shows it too ("Book by 3 Dec, 2:00 pm"). Null when there is no cut-off.
+ */
+export function bookByLabel(closesAt: string | null | undefined): string | null {
+  const t = ms(closesAt);
+  if (!t) return null;
+  const p = istParts(t);
+  return p.time === "11:59 pm" ? `Book by ${p.dayMon}` : `Book by ${p.dayMon}, ${p.time}`;
 }
 
 /** Whole days / hours / minutes left until `target` (floored; all 0 once passed). */
