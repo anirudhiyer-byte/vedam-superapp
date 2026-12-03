@@ -1,5 +1,5 @@
 // Growth → Season Dashboard → "Leads → Paid by source" bars (next to the "Leads by campaign source" donut).
-// Numbers come from growth_season_source_paid (migration 0198): admin only, checked in the database.
+// Numbers come from growth_season_source_paid (migration 0199): admin only, checked in the database.
 //   leads per source = the donut's numbers (same grouping as growth_season_sources, 0196)
 //   paid per source  = the Paid Applications card split by the Paid list's campaign_source column, so all bars
 //                      together = the Paid card, and a bar's paid = the Paid list filtered to that source.

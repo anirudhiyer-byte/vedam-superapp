@@ -1,4 +1,4 @@
--- 0198 · Growth · Season Dashboard: Leads → Paid by campaign source (admin only, read-only)
+-- 0199 · Growth · Season Dashboard: Leads → Paid by campaign source (admin only, read-only)
 --
 -- Numbers for the "Leads → Paid by source" bars next to the "Leads by campaign source" donut (0196).
 -- One new function, nothing else changes: growth_season_counts, growth_season_drill, growth_season_sources and the
@@ -21,7 +21,10 @@
 -- Security: admin only (growth__admin → is_admin()), checked inside. SECURITY DEFINER, search_path '',
 -- revoked from public/anon, granted to authenticated.
 --
--- Rollback: supabase/rollback/0198_growth_season_source_paid_down.sql
+-- Number: first merged to staging as 0198_growth_season_source_paid (applied on staging under that name, 3 Dec 2026).
+-- Renumbered to 0199 because 0198_vsat_exam_booking_cutoff (PR #347) already ran on production. The function is
+-- unchanged, so staging needs nothing; production gets it as 0199.
+-- Rollback: supabase/rollback/0199_growth_season_source_paid_down.sql
 -- Tests:    supabase/tests/growth_season_source_paid.test.sql
 
 create or replace function public.growth_season_source_paid(p jsonb)

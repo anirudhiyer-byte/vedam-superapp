@@ -1,6 +1,6 @@
--- Growth → Season Dashboard · tests for migration 0198 (growth_season_source_paid) — STAGING ONLY
+-- Growth → Season Dashboard · tests for migration 0199 (growth_season_source_paid) — STAGING ONLY
 --
--- How to run: apply 0198 on staging, then paste this whole file into the staging SQL editor or run it through
+-- How to run: apply 0199 on staging, then paste this whole file into the staging SQL editor or run it through
 -- the Supabase MCP. The last statement returns one row per test: test | pass | detail.
 -- Everything is created inside a block that is rolled back at the end (ZDONE): nothing stays.
 -- Fake data only (@example.invalid, ZZTEST names), dated in the year 2090 so real rows never mix in.
