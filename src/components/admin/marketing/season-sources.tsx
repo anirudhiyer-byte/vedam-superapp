@@ -21,16 +21,21 @@ type Props = {
   off: boolean; // the filters are not valid yet (the panel shows why)
   tick: number; // the panel's "Try again"
   onPick: (source: string, label: string) => void;
+  // optional: the panel shares hover with the "Leads → Paid by source" bars; without these the donut keeps its own
+  hover?: string | null;
+  onHover?: (key: string | null) => void;
 };
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
-export function SeasonSources({ sb, from, to, campaignId, off, tick, onPick }: Props) {
+export function SeasonSources({ sb, from, to, campaignId, off, tick, onPick, hover: sharedHover, onHover }: Props) {
   const [data, setData] = useState<SourcesResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [retry, setRetry] = useState(0);
-  const [hover, setHover] = useState<string | null>(null);
+  const [ownHover, setOwnHover] = useState<string | null>(null);
+  const hover = sharedHover !== undefined ? sharedHover : ownHover;
+  const setHover = onHover ?? setOwnHover;
   const seq = useRef(0);
 
   useEffect(() => {
