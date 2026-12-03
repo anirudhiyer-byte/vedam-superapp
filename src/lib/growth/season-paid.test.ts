@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barKeyFor, buildPaidBars, fmtL2p, l2p, outsideNote, type PaidResult } from "./season-paid";
+import { barKeyFor, buildPaidBars, fmtShare, share, sourceNote, type PaidResult } from "./season-paid";
 import { buildSlices, DONUT_TOP, NONE_COLOR, OTHER_COLOR, SLICE_COLORS, type SourcesResult } from "./season-sources";
 
 const res = (sources: { source: string | null; leads: number; paid: number }[], extra: Partial<PaidResult> = {}): PaidResult => ({
@@ -26,20 +26,18 @@ const staging = res([
   { source: null, leads: 414, paid: 1 },
 ], { paid_outside_window: 3 });
 
-describe("l2p / fmtL2p", () => {
-  it("is paid ÷ leads with one decimal", () => {
-    expect(l2p(5, 46)).toBe(10.9);
-    expect(l2p(1, 3)).toBe(33.3);
-    expect(l2p(0, 10)).toBe(0);
+describe("share / fmtShare", () => {
+  it("is paid ÷ all paid with one decimal", () => {
+    expect(share(5, 19)).toBe(26.3);
+    expect(share(19, 19)).toBe(100);
+    expect(share(0, 19)).toBe(0);
+    expect(fmtShare(26.3)).toBe("26.3%");
+    expect(fmtShare(0)).toBe("0.0%");
   });
-  it("is null (shown as —) when there are no leads, never Infinity", () => {
-    expect(l2p(1, 0)).toBeNull();
-    expect(l2p(0, 0)).toBeNull();
-    expect(fmtL2p(null)).toBe("—");
-    expect(fmtL2p(10.9)).toBe("10.9%");
-  });
-  it("can pass 100% when paid signed up before the window (said in the note)", () => {
-    expect(l2p(3, 2)).toBe(150);
+  it("is 0 when nothing is paid (never NaN or Infinity)", () => {
+    expect(share(0, 0)).toBe(0);
+    expect(share(3, 0)).toBe(0);
+    expect(share(Number.NaN, 10)).toBe(0);
   });
 });
 
@@ -72,17 +70,19 @@ describe("buildPaidBars", () => {
     expect(bars.slice(0, DONUT_TOP).map((b) => b.color)).toEqual([...SLICE_COLORS]);
   });
 
-  it("works out L2P per bar", () => {
+  it("works out each bar's share of the Paid card (not paid ÷ leads)", () => {
     const bars = buildPaidBars(staging);
-    expect(bars[0].l2p).toBe(10.9);   // youtube 5 / 46
-    expect(bars[3].l2p).toBe(0);      // instagram 0 / 6
-    expect(bars[DONUT_TOP + 1].l2p).toBe(0.2); // No source 1 / 414
+    expect(bars[0].share).toBe(26.3);  // youtube 5 / 19
+    expect(bars[3].share).toBe(0);     // instagram 0 / 19
+    expect(bars[DONUT_TOP].share).toBe(26.3);    // Other 5 / 19
+    expect(bars[DONUT_TOP + 1].share).toBe(5.3); // No source 1 / 19
+    expect(bars.every((b) => !("l2p" in b))).toBe(true);
   });
 
   it("a source with paid but no leads goes into Other (it is not a donut slice)", () => {
     const bars = buildPaidBars(res([{ source: "a", leads: 3, paid: 1 }, { source: "zzyoutube", leads: 0, paid: 2 }]));
     expect(bars.map((b) => b.key)).toEqual(["s:a", "other"]);
-    expect(bars[1]).toMatchObject({ leads: 0, paid: 2, l2p: null });
+    expect(bars[1]).toMatchObject({ leads: 0, paid: 2, share: 66.7 });
     expect(sumPaid(bars)).toBe(3);
   });
 
@@ -146,11 +146,12 @@ describe("barKeyFor (hover shared with the donut)", () => {
   });
 });
 
-describe("outsideNote", () => {
-  it("says how many paid signed up outside the window", () => {
-    expect(outsideNote(staging)).toBe("3 of 19 paid signed up outside this window, so a source can pass 100%.");
+describe("sourceNote", () => {
+  it("says how many paid have a different source on the lead and on the application (production, 3 Dec 2026)", () => {
+    const prod = res([{ source: "school connect", leads: 435, paid: 40 }, { source: "whatsapp", leads: 93, paid: 37 }], { paid_source_differs: 37 });
+    expect(sourceNote(prod)).toBe("37 of 77 paid have a different source on their lead (the donut) than on their application (these bars), so the two charts are not a conversion rate.");
   });
-  it("is null when every paid lead is inside the window", () => {
-    expect(outsideNote(res([{ source: "a", leads: 2, paid: 1 }]))).toBeNull();
+  it("is null when no paid lead differs (staging)", () => {
+    expect(sourceNote(staging)).toBeNull();
   });
 });
