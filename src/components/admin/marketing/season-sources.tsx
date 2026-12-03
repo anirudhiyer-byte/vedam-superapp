@@ -21,7 +21,7 @@ type Props = {
   off: boolean; // the filters are not valid yet (the panel shows why)
   tick: number; // the panel's "Try again"
   onPick: (source: string, label: string) => void;
-  // optional: the panel shares hover with the "Leads → Paid by source" bars; without these the donut keeps its own
+  // optional: the panel shares hover with the "Paid by application source" bars; without these the donut keeps its own
   hover?: string | null;
   onHover?: (key: string | null) => void;
 };
