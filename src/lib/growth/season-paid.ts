@@ -1,4 +1,4 @@
-// Growth → Season Dashboard → "Paid by application source" bars (next to the "Leads by campaign source" donut).
+// Growth → Season Dashboard → "Paid by application source" donut + list (next to the "Leads by campaign source" donut).
 // Numbers come from growth_season_source_paid (migration 0199): admin only, checked in the database.
 //   leads per source = the donut's numbers (same grouping as growth_season_sources, 0196)
 //   paid per source  = the Paid Applications card split by the Paid list's campaign_source column, so all bars
@@ -103,6 +103,18 @@ export function buildPaidBars(r: PaidResult, top = DONUT_TOP): PaidBar[] {
   return out;
 }
 
+export type PaidArc = { key: string; color: string; part: number; clickable: boolean };
+
+/**
+ * The paid donut's slices: one per bar that has paid, in the bars' order and colours, each with its part of all paid
+ * (0..1). Bars with no paid get no slice (they stay in the list with 0). Empty when nothing is paid.
+ */
+export function paidArcs(bars: PaidBar[]): PaidArc[] {
+  const total = bars.reduce((a, b) => a + n(b.paid), 0);
+  if (total === 0) return [];
+  return bars.filter((b) => n(b.paid) > 0).map((b) => ({ key: b.key, color: b.color, part: n(b.paid) / total, clickable: b.clickable }));
+}
+
 /** The bar a hover key belongs to: a donut list row of a small source ("s:x" not shown as a bar) highlights "Other". */
 export function barKeyFor(hover: string | null, bars: PaidBar[]): string | null {
   if (!hover) return null;
@@ -118,5 +130,5 @@ export function barKeyFor(hover: string | null, bars: PaidBar[]): string | null 
 export function sourceNote(r: PaidResult): string | null {
   const d = n(r.paid_source_differs);
   if (d === 0) return null;
-  return `${d.toLocaleString("en-IN")} of ${n(r.total_paid).toLocaleString("en-IN")} paid have a different source on their lead (the donut) than on their application (these bars), so the two charts are not a conversion rate.`;
+  return `${d.toLocaleString("en-IN")} of ${n(r.total_paid).toLocaleString("en-IN")} paid have a different source on their lead (the donut) than on their application (this donut), so the two charts are not a conversion rate.`;
 }
