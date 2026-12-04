@@ -149,7 +149,7 @@ describe("barKeyFor (hover shared with the donut)", () => {
 describe("sourceNote", () => {
   it("says how many paid have a different source on the lead and on the application (production, 3 Dec 2026)", () => {
     const prod = res([{ source: "school connect", leads: 435, paid: 40 }, { source: "whatsapp", leads: 93, paid: 37 }], { paid_source_differs: 37 });
-    expect(sourceNote(prod)).toBe("37 of 77 paid have a different source on their lead (the donut) than on their application (this donut), so the two charts are not a conversion rate.");
+    expect(sourceNote(prod)).toBe("37 of 77 paid have a different source on their lead (the leads donut) than on their application (this donut), so the two charts are not a conversion rate.");
   });
   it("is null when no paid lead differs (staging)", () => {
     expect(sourceNote(staging)).toBeNull();
