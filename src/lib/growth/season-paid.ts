@@ -130,5 +130,5 @@ export function barKeyFor(hover: string | null, bars: PaidBar[]): string | null 
 export function sourceNote(r: PaidResult): string | null {
   const d = n(r.paid_source_differs);
   if (d === 0) return null;
-  return `${d.toLocaleString("en-IN")} of ${n(r.total_paid).toLocaleString("en-IN")} paid have a different source on their lead (the donut) than on their application (this donut), so the two charts are not a conversion rate.`;
+  return `${d.toLocaleString("en-IN")} of ${n(r.total_paid).toLocaleString("en-IN")} paid have a different source on their lead (the leads donut) than on their application (this donut), so the two charts are not a conversion rate.`;
 }
