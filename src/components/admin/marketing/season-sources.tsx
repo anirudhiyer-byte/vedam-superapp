@@ -181,7 +181,7 @@ const SS_CSS = `
 .ss-cnum{fill:var(--ink);font-family:var(--mk-head);font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
 .ss-clbl{fill:var(--mut);font-size:11px;font-weight:600}
 .ss-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto;min-width:0}
-.ss-row{display:grid;grid-template-columns:12px minmax(90px,1.2fr) minmax(60px,2fr) auto 52px;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;text-align:left}
+.ss-row{display:grid;grid-template-columns:12px minmax(110px,1.2fr) minmax(60px,2fr) auto 52px;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;text-align:left}
 button.ss-row{cursor:pointer}
 .ss-row.ss-on,button.ss-row:hover{background:rgba(130,150,255,.08)}
 .ss-dot{width:10px;height:10px;border-radius:3px}

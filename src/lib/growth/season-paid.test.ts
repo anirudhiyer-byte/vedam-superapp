@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barKeyFor, buildPaidBars, fmtShare, share, sourceNote, type PaidResult } from "./season-paid";
+import { barKeyFor, buildPaidBars, fmtShare, paidArcs, share, sourceNote, type PaidResult } from "./season-paid";
 import { buildSlices, DONUT_TOP, NONE_COLOR, OTHER_COLOR, SLICE_COLORS, type SourcesResult } from "./season-sources";
 
 const res = (sources: { source: string | null; leads: number; paid: number }[], extra: Partial<PaidResult> = {}): PaidResult => ({
@@ -149,9 +149,41 @@ describe("barKeyFor (hover shared with the donut)", () => {
 describe("sourceNote", () => {
   it("says how many paid have a different source on the lead and on the application (production, 3 Dec 2026)", () => {
     const prod = res([{ source: "school connect", leads: 435, paid: 40 }, { source: "whatsapp", leads: 93, paid: 37 }], { paid_source_differs: 37 });
-    expect(sourceNote(prod)).toBe("37 of 77 paid have a different source on their lead (the donut) than on their application (these bars), so the two charts are not a conversion rate.");
+    expect(sourceNote(prod)).toBe("37 of 77 paid have a different source on their lead (the donut) than on their application (this donut), so the two charts are not a conversion rate.");
   });
   it("is null when no paid lead differs (staging)", () => {
     expect(sourceNote(staging)).toBeNull();
+  });
+});
+
+describe("paidArcs (the paid donut)", () => {
+  it("one slice per bar with paid, in the bars' order and colours, adding up to the whole donut", () => {
+    const bars = buildPaidBars(staging);
+    const arcs = paidArcs(bars);
+    const withPaid = bars.filter((b) => b.paid > 0);
+    expect(arcs.map((a) => a.key)).toEqual(withPaid.map((b) => b.key));
+    expect(arcs.map((a) => a.color)).toEqual(withPaid.map((b) => b.color));
+    expect(arcs.reduce((a, x) => a + x.part, 0)).toBeCloseTo(1, 10);
+    expect(arcs[0]).toMatchObject({ key: "s:youtube", clickable: true });
+    expect(arcs[0].part).toBeCloseTo(5 / 19, 10);
+  });
+  it("a source with 0 paid gets no slice (it stays in the list)", () => {
+    const bars = buildPaidBars(staging);
+    expect(bars.some((b) => b.key === "s:instagram")).toBe(true);
+    expect(paidArcs(bars).some((a) => a.key === "s:instagram")).toBe(false);
+  });
+  it("keeps each bar's clickable flag (Other, No source and a clashing source cannot be clicked)", () => {
+    const arcs = paidArcs(buildPaidBars(staging));
+    expect(arcs.find((a) => a.key === "other")?.clickable).toBe(false);
+    expect(arcs.find((a) => a.key === "none")?.clickable).toBe(false);
+    const clash = paidArcs(buildPaidBars(res([{ source: "meta", leads: 5, paid: 1 }, { source: "metaads", leads: 4, paid: 2 }])));
+    expect(clash.map((a) => [a.key, a.clickable])).toEqual([["s:meta", false], ["s:metaads", true]]);
+  });
+  it("is empty when nothing is paid (no NaN slices)", () => {
+    expect(paidArcs(buildPaidBars(res([{ source: "a", leads: 3, paid: 0 }])))).toEqual([]);
+    expect(paidArcs([])).toEqual([]);
+  });
+  it("a single source with paid is the whole donut", () => {
+    expect(paidArcs(buildPaidBars(res([{ source: "a", leads: 3, paid: 2 }])))).toEqual([{ key: "s:a", color: SLICE_COLORS[0], part: 1, clickable: true }]);
   });
 });
