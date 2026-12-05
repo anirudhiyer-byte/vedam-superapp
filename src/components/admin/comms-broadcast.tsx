@@ -4,9 +4,14 @@ import { createClient } from "@/lib/supabase/client";
 import { rpcAll } from "@/lib/supabase/rpc-all";
 import { renderEmailTemplateHtml } from "@/lib/email/render";
 import { DarkSelect } from "@/components/admin/dark-select";
+import { SAMPLE_VALUES, applyFields, checkTemplate, fieldLabel, type MergeFieldKey, type MergeValues } from "@/lib/email/merge-fields";
 
 type Row = { id: string; name: string; phone: string | null; email: string | null; state: string | null; city: string | null; signup: string;
-  events_reg: number; events_attended: number; cs_enrolled: boolean; cs_modules: number; cs_total: number; cp_used: boolean; points: number };
+  events_reg: number; events_attended: number; cs_enrolled: boolean; cs_modules: number; cs_total: number; cp_used: boolean; points: number;
+  application_id?: string | null };
+// personal fields (0202): the server's check of each recipient — which used {{fields}} it has no value for
+type MergeResult = { email: string; match: string; missing: MergeFieldKey[]; values: MergeValues };
+type MergeCheck = { key: string; status: "checking" | "done" | "error"; results: MergeResult[]; error?: string };
 type WaTpl = { id?: string; name?: string; status?: string; waba_id?: string; sender?: string | null; sender_label?: string | null; placeholder?: { bodyvar?: number }; jsonstruct?: string };
 type EmTpl = { id: string; name: string; subject: string | null; product: string; message: string | null; template_style: string | null; image: string | null; buttons: { label: string; url: string }[] | null };
 type Product = "all" | "events" | "codesprint" | "college_predictor" | "general";
@@ -15,7 +20,7 @@ type DateCond = "any" | "after" | "before" | "between";
 // module-level cache so reopening the modal shows templates instantly (refreshed in background)
 let _waTplCache: WaTpl[] | null = null;
 
-export function CommsBroadcast({ channel, product, overrideRecipients }: { channel: "whatsapp" | "email"; product: Product; overrideRecipients?: { user_id: string; email: string | null; phone: string | null; full_name: string | null; state?: string | null; city?: string | null; points?: number | null }[] | null }) {
+export function CommsBroadcast({ channel, product, overrideRecipients }: { channel: "whatsapp" | "email"; product: Product; overrideRecipients?: { user_id: string; email: string | null; phone: string | null; full_name: string | null; state?: string | null; city?: string | null; points?: number | null; application_id?: string | null }[] | null }) {
   const [supabase] = useState(() => createClient());
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,13 +113,52 @@ export function CommsBroadcast({ channel, product, overrideRecipients }: { chann
     return true;
   }), [rows, channel, dateCond, d1, d2, state, attend, csState, cpUsed]);
 
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const selAll = () => setSelected((s) => { const n = new Set(s); filtered.forEach((r) => n.add(r.id)); return n; });
   const selRows = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const sendRows = useMemo(() => (overrideRecipients && overrideRecipients.length)
-    ? overrideRecipients.map((r) => ({ id: r.user_id, name: r.full_name || "", email: r.email, phone: r.phone, state: r.state ?? null, city: r.city ?? null, points: r.points ?? 0, events_reg: 0, events_attended: 0, cs_enrolled: false, cs_modules: 0, cs_total: 0, cp_used: false } as Row))
+    ? overrideRecipients.map((r) => ({ id: r.user_id, name: r.full_name || "", email: r.email, phone: r.phone, state: r.state ?? null, city: r.city ?? null, points: r.points ?? 0, events_reg: 0, events_attended: 0, cs_enrolled: false, cs_modules: 0, cs_total: 0, cp_used: false, application_id: r.application_id ?? null } as Row))
     : selRows, [overrideRecipients, selRows]);
   const ov = Boolean(overrideRecipients && overrideRecipients.length);
+
+  // ── personal fields (0202): {{name}}, {{vps}}, … in the chosen email template ──
+  const emTpl = useMemo(() => (channel === "email" ? emTpls.find((t) => t.id === templateRef) ?? null : null), [channel, emTpls, templateRef]);
+  const tplCheck = useMemo(() => (emTpl ? checkTemplate(emTpl) : { fields: [] as MergeFieldKey[], unknown: [] as string[] }), [emTpl]);
+  const emailRecips = useMemo(() => sendRows.filter((r) => r.email).map((r) => (r.application_id ? { email: r.email as string, application_id: r.application_id } : { email: r.email as string })), [sendRows]);
+  const mergeKey = `${templateRef}|${emailRecips.map((r) => `${r.email}/${"application_id" in r ? r.application_id : ""}`).join(",")}`;
+  const [merge, setMerge] = useState<MergeCheck | null>(null);
+  useEffect(() => {
+    if (channel !== "email" || !emTpl || tplCheck.fields.length === 0 || tplCheck.unknown.length || emailRecips.length === 0) { setMerge(null); return; }
+    let live = true;
+    setMerge({ key: mergeKey, status: "checking", results: [] });
+    (async () => {
+      const { data: s } = await supabase.auth.getSession();
+      const results: MergeResult[] = [];
+      for (let i = 0; i < emailRecips.length; i += 40) {
+        const res = await fetch("/api/events/send-campaign", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dryRun: true, templateId: emTpl.id, subject: emTpl.subject || "", body: emTpl.message || "", recipients: emailRecips.slice(i, i + 40), accessToken: s.session?.access_token }) });
+        const j = await res.json().catch(() => ({ ok: false, error: "Check failed." }));
+        if (!live) return;
+        if (!j.ok) { setMerge({ key: mergeKey, status: "error", results: [], error: j.error || "Check failed." }); return; }
+        results.push(...((j.results as MergeResult[]) ?? []));
+      }
+      if (live) setMerge({ key: mergeKey, status: "done", results });
+    })().catch(() => { if (live) setMerge({ key: mergeKey, status: "error", results: [], error: "Check failed." }); });
+    return () => { live = false; };
+    // mergeKey covers the template and the recipient list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mergeKey, channel, tplCheck.fields.length, tplCheck.unknown.length]);
+  const usesFields = channel === "email" && tplCheck.fields.length > 0;
+  const mergeReady = !usesFields || (merge?.key === mergeKey && merge.status === "done");
+  const mergeOk = useMemo(() => (merge?.status === "done" ? merge.results.filter((r) => r.missing.length === 0) : []), [merge]);
+  const mergeMissing = useMemo(() => (merge?.status === "done" ? merge.results.filter((r) => r.missing.length > 0) : []), [merge]);
+  const okEmails = useMemo(() => new Set(mergeOk.map((r) => r.email.toLowerCase())), [mergeOk]);
+  const sendCount = usesFields ? mergeOk.length : sendRows.length;
+  const previewHtml = useMemo(() => {
+    if (!emTpl) return "";
+    if (!usesFields) return renderEmailTemplateHtml(emTpl);
+    return renderEmailTemplateHtml(applyFields(emTpl, mergeOk[0]?.values ?? SAMPLE_VALUES));
+  }, [emTpl, usesFields, mergeOk]);
 
   // re-arm the Send button when the template, channel, or recipient set changes
   useEffect(() => { setDone(false); setResult(null); }, [templateRef, channel, sendRows.length]);
@@ -139,18 +183,20 @@ export function CommsBroadcast({ channel, product, overrideRecipients }: { chann
       setResult(`Done — ${sent} sent${failed ? `, ${failed} failed` : ""}.`); if (sent > 0 && failed === 0) setDone(true);
     } else {
       const tpl = emTpls.find((t) => t.id === templateRef);
-      const emails = sendRows.filter((r) => r.email).map((r) => r.email as string);
+      // with personal fields: only the recipients the check found complete (the server checks again and skips the rest)
+      const emails = usesFields ? emailRecips.filter((r) => okEmails.has(r.email.toLowerCase())) : emailRecips;
       const { data: s } = await supabase.auth.getSession();
-      let sent = 0, failed = 0;
+      let sent = 0, failed = 0, skipped = 0;
       for (let i = 0; i < emails.length; i += 40) {
         const batch = emails.slice(i, i + 40);
         // Pass templateId so the server renders the saved template once (single header).
         // Rendering on the client and passing the full card as `body` double-wrapped it in campaignShell.
         try { const res = await fetch("/api/events/send-campaign", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subject: tpl?.subject || "Vedam", body: tpl?.message || "<p>&nbsp;</p>", templateId: templateRef, recipients: batch, template: (tpl?.template_style || "brand"), accessToken: s.session?.access_token , campaignId, kind: "campaign", refName: campaignName}) });
-          const j = await res.json(); if (j.ok) { sent += j.sent || 0; failed += j.failed || 0; } else failed += batch.length; } catch { failed += batch.length; }
+          const j = await res.json(); if (j.ok) { sent += j.sent || 0; failed += j.failed || 0; skipped += j.skipped || 0; } else failed += batch.length; } catch { failed += batch.length; }
       }
-      setResult(`Done — ${sent} sent${failed ? `, ${failed} failed` : ""}.`); if (sent > 0 && failed === 0) setDone(true);
+      const notSent = skipped + (usesFields ? mergeMissing.length : 0);
+      setResult(`Done — ${sent} sent${failed ? `, ${failed} failed` : ""}${notSent ? `, ${notSent} skipped (missing personal fields)` : ""}.`); if (sent > 0 && failed === 0) setDone(true);
     }
     setSending(false);
   }
@@ -168,6 +214,26 @@ export function CommsBroadcast({ channel, product, overrideRecipients }: { chann
           <DarkSelect className="w-full max-w-md" value={templateRef} placeholder={tplLoading ? "Loading templates…" : "Select a template"} onChange={setTemplateRef} options={templates.map((t) => ({ value: t.ref, label: `${t.label}${t.vars ? ` · ${t.vars} var` : ""}${t.from ? ` · from ${t.from}` : ""}` }))} />
           {channel === "whatsapp" && <DarkSelect className="w-40" value={messageType} onChange={setMessageType} options={["media", "text", "text_var", "media_var"].map((v) => ({ value: v, label: v }))} />}
         </div>
+        {channel === "email" && tplCheck.unknown.length > 0 && (
+          <p className="mt-2 rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 text-[13px] text-red-200">
+            This template has {tplCheck.unknown.length === 1 ? "a field" : "fields"} the app doesn&apos;t know: <b>{tplCheck.unknown.map((k) => `{{${k}}}`).join(", ")}</b>. Fix it in Templates — sending is blocked so nobody gets the raw text.
+          </p>
+        )}
+        {usesFields && tplCheck.unknown.length === 0 && (
+          <div className="mt-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-[13px] text-white/80">
+            <p>Personal fields — filled in for each student from their record: <b className="text-white">{tplCheck.fields.map((k) => fieldLabel(k)).join(", ")}</b>.</p>
+            {(!merge || merge.status === "checking") && <p className="mt-1 text-white/55">Checking every recipient has these values…</p>}
+            {merge?.status === "error" && <p className="mt-1 text-red-200">{merge.error}</p>}
+            {merge?.status === "done" && (mergeMissing.length === 0
+              ? <p className="mt-1 text-emerald-300">All {mergeOk.length} recipients have every value.</p>
+              : <details className="mt-1">
+                  <summary className="cursor-pointer text-amber-200">{mergeMissing.length} recipient{mergeMissing.length === 1 ? "" : "s"} will be skipped — a value is missing. Show</summary>
+                  <ul className="mt-1.5 max-h-40 space-y-0.5 overflow-auto font-mono text-[11.5px] text-white/70">
+                    {mergeMissing.slice(0, 200).map((r, i) => <li key={`${r.email}-${i}`}>{r.email} — no {r.missing.map((k) => fieldLabel(k)).join(", ")}{r.match === "ambiguous" ? " (email on more than one application)" : r.match === "mismatch" ? " (email doesn't match the application)" : ""}</li>)}
+                  </ul>
+                </details>)}
+          </div>
+        )}
         {selVarCount > 0 && (
           <div className="mt-2 rounded-xl border border-dashed border-white/15 p-3">
             <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-white/55">Map {"{{n}}"} variables</span>
@@ -222,7 +288,7 @@ export function CommsBroadcast({ channel, product, overrideRecipients }: { chann
           {result && <p className="mt-3 text-sm text-white/85">{result}</p>}
           <label className="mt-3 block"><span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-white/55">Campaign name (for the report)</span>
             <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="e.g. Bootcamp reminder — Spotify build" className="w-full max-w-md rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2 text-sm text-white outline-none transition-colors [color-scheme:dark] placeholder:text-white/35 focus:border-[color:rgb(var(--accent))]" /></label>
-          <button onClick={send} disabled={sending || done || !templateRef || sendRows.length === 0} className={["mt-3 rounded-xl px-6 py-3 text-sm font-semibold text-white transition-[filter] disabled:opacity-60", done ? "bg-emerald-600" : "bg-[color:rgb(var(--accent))] hover:brightness-110 disabled:opacity-50"].join(" ")}>{sending ? "Sending…" : done ? "Sent ✓" : `Send to ${sendRows.length} →`}</button>
+          <button onClick={send} disabled={sending || done || !templateRef || sendCount === 0 || (channel === "email" && (tplCheck.unknown.length > 0 || !mergeReady))} className={["mt-3 rounded-xl px-6 py-3 text-sm font-semibold text-white transition-[filter] disabled:opacity-60", done ? "bg-emerald-600" : "bg-[color:rgb(var(--accent))] hover:brightness-110 disabled:opacity-50"].join(" ")}>{sending ? "Sending…" : done ? "Sent ✓" : usesFields && !mergeReady ? "Checking fields…" : usesFields && mergeMissing.length ? `Send to ${sendCount} (skip ${mergeMissing.length}) →` : `Send to ${sendCount} →`}</button>
         </div>
 
         {/* live preview */}
@@ -251,7 +317,10 @@ export function CommsBroadcast({ channel, product, overrideRecipients }: { chann
             </div></div>
           ) : (
             channel === "email" && templateRef && emTpls.find((t) => t.id === templateRef) ? (
-              <iframe title="Email preview" className="h-[420px] w-full rounded-2xl border border-border bg-white" srcDoc={renderEmailTemplateHtml(emTpls.find((t) => t.id === templateRef)!)} />
+              <>
+                {usesFields && <p className="mb-1.5 text-[11px] text-white/55">{mergeOk[0] ? `Preview for ${mergeOk[0].values.name || mergeOk[0].email}` : "Preview with sample values"}</p>}
+                <iframe title="Email preview" className="h-[420px] w-full rounded-2xl border border-border bg-white" srcDoc={previewHtml} />
+              </>
             ) : (
             <div className="rounded-2xl bg-[#eef] p-3"><div className="overflow-hidden rounded-xl border border-[#e5e5f0] bg-white">
               <div className="grid h-16 place-items-center bg-[linear-gradient(125deg,#2B135C,#8A18FF)] text-[12px] font-extrabold text-white">Vedam</div>
