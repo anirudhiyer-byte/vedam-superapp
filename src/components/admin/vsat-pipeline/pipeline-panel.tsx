@@ -102,7 +102,7 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
   const [showCols, setShowCols] = useState(false);
   const [busy, setBusy] = useState<"" | "csv" | "comms">("");
   const [comm, setComm] = useState<null | "email" | "whatsapp">(null);
-  const [recipients, setRecipients] = useState<{ user_id: string; email: string | null; phone: string | null; full_name: string | null; state: string | null; city: string | null }[]>([]);
+  const [recipients, setRecipients] = useState<{ user_id: string; email: string | null; phone: string | null; full_name: string | null; state: string | null; city: string | null; application_id: string }[]>([]);
   const [notice, setNotice] = useState("");
   const [vpsEdit, setVpsEdit] = useState<VpsTarget | null>(null);
   const [showImport, setShowImport] = useState(false);
@@ -228,6 +228,8 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
     setRecipients(d.rows.map((r) => ({
       user_id: r.application_id, email: (r.registered_email as string | null) ?? null, phone: (r.registered_mobile as string | null) ?? null,
       full_name: (r.registered_name as string | null) ?? null, state: (r.state as string | null) ?? null, city: (r.city as string | null) ?? null,
+      // personal fields (0202): lets the server fill {{fields}} from this exact application
+      application_id: r.application_id,
     })));
     setComm("email");
   }

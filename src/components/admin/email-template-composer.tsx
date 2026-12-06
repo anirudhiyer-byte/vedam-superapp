@@ -1,8 +1,9 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { renderEmailTemplateHtml } from "@/lib/email/render";
 import { EMAIL_TEMPLATES } from "@/lib/email/shell";
+import { MERGE_FIELDS, SAMPLE_VALUES, applyFields, checkTemplate } from "@/lib/email/merge-fields";
 
 type Btn = { label: string; url: string };
 type Product = "events" | "codesprint" | "college_predictor" | "general";
@@ -21,7 +22,17 @@ export function EmailTemplateComposer({ product, onSaved }: { product: Product; 
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const html = useMemo(() => renderEmailTemplateHtml({ subject, message, template_style: style, image, buttons, ...(bgColor ? { bg_color: bgColor } : {}) } as Parameters<typeof renderEmailTemplateHtml>[0]), [subject, message, style, image, buttons, bgColor]);
+  const msgRef = useRef<HTMLTextAreaElement>(null);
+  // personal fields (0202): the preview and the test email use sample values; real sends fill each student's own
+  const fieldCheck = useMemo(() => checkTemplate({ subject, message, buttons }), [subject, message, buttons]);
+  const filled = useMemo(() => (fieldCheck.fields.length ? applyFields({ subject, message, buttons }, SAMPLE_VALUES) : { subject, message, buttons }), [fieldCheck.fields.length, subject, message, buttons]);
+  const html = useMemo(() => renderEmailTemplateHtml({ subject: filled.subject, message: filled.message, template_style: style, image, buttons: filled.buttons, ...(bgColor ? { bg_color: bgColor } : {}) } as Parameters<typeof renderEmailTemplateHtml>[0]), [filled, style, image, bgColor]);
+  function insertField(key: string) {
+    const tag = `{{${key}}}`; const el = msgRef.current;
+    const at = el ? el.selectionStart : message.length; const end = el ? el.selectionEnd : message.length;
+    setMessage(message.slice(0, at) + tag + message.slice(end));
+    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(at + tag.length, at + tag.length); } });
+  }
 
   async function upload(file: File) {
     setUploading(true);
@@ -36,6 +47,7 @@ export function EmailTemplateComposer({ product, onSaved }: { product: Product; 
   async function save() {
     setMsg(null);
     if (!name.trim() || !subject.trim() || !message.trim()) return setMsg("Name, subject and message are required.");
+    if (fieldCheck.unknown.length) return setMsg(`Unknown field${fieldCheck.unknown.length === 1 ? "" : "s"}: ${fieldCheck.unknown.map((k) => `{{${k}}}`).join(", ")}. Use only the fields listed under the message.`);
     setSaving(true);
     const { error } = await supabase.from("email_templates").insert({ name: name.trim(), subject: subject.trim(), message, template_style: style, image: image || null, buttons, bg_color: bgColor || null, product: product === "general" ? "general" : product });
     setSaving(false);
@@ -46,7 +58,7 @@ export function EmailTemplateComposer({ product, onSaved }: { product: Product; 
   async function sendTest() {
     setTesting(true); setMsg(null);
     const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch("/api/email/send-test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html, subject, accessToken: session?.access_token }) });
+    const res = await fetch("/api/email/send-test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html, subject: filled.subject, accessToken: session?.access_token }) });
     const j = await res.json();
     setTesting(false);
     setMsg(j.ok ? `Test sent to ${j.to} — check your inbox.` : (j.error || "Test send failed."));
@@ -69,7 +81,18 @@ export function EmailTemplateComposer({ product, onSaved }: { product: Product; 
             <input value={image} onChange={(e) => setImage(e.target.value)} placeholder="or paste URL" className={field + " flex-1"} />
           </div>
         </div>
-        <label className="block"><span className="mb-1 block font-body text-xs font-semibold">Message</span><textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={6} placeholder={"Hi {{name}},\n\n…"} className={field + " font-mono"} /></label>
+        <label className="block"><span className="mb-1 block font-body text-xs font-semibold">Message</span><textarea ref={msgRef} value={message} onChange={(e) => setMessage(e.target.value)} rows={6} placeholder={"Hi {{first_name}},\n\n…"} className={field + " font-mono"} /></label>
+        <div>
+          <span className="mb-1 block font-body text-xs font-semibold">Personal fields <span className="font-normal text-muted">— click to add; each student gets their own value (VSAT students)</span></span>
+          <div className="flex flex-wrap gap-1.5">
+            {MERGE_FIELDS.map((f) => (
+              <button key={f.key} type="button" onClick={() => insertField(f.key)} title={`e.g. ${f.sample}`}
+                className="rounded-full border border-border-strong bg-surface px-2.5 py-1 font-mono text-[11px] text-foreground hover:bg-surface-warm">{`{{${f.key}}}`}</button>
+            ))}
+          </div>
+          {fieldCheck.unknown.length > 0 && <p className="mt-1.5 font-body text-xs text-red-500">Unknown: {fieldCheck.unknown.map((k) => `{{${k}}}`).join(", ")} — use only the fields above.</p>}
+          {fieldCheck.fields.length > 0 && <p className="mt-1.5 font-body text-xs text-muted">Preview and test email use sample values. When you send, a student with no value for a field (e.g. no VPS yet) is skipped and listed.</p>}
+        </div>
         <div>
           <div className="mb-1 flex items-center justify-between"><span className="font-body text-xs font-semibold">Buttons</span><button onClick={() => setButtons((b) => [...b, { label: "", url: "" }])} className="font-mono text-xs text-accent">+ add</button></div>
           {buttons.map((b, i) => (
