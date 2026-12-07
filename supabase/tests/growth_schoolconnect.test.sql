@@ -251,24 +251,26 @@ begin
     tp := tp || ((r->'counts'->>'active')::int = (select count(*) from public.growth_sc_rows where deleted_at is null) and (r->'counts'->>'trash')::int = 0);
 
     -- ════ E. performance drill: totals reconcile with the funnel, each step a subset ════
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"signups","scope":"all_time"}'));
+    -- The counting drills are filtered to this test's own Jan row. Since 0205 the staging Listing can hold rows made
+    -- from Elevate pushes, and an unfiltered drill would count their students too. The expected numbers are unchanged.
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"signups","scope":"all_time","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill all-time sign-ups = 5, lists each once'; td := td || (r->>'total');
     tp := tp || ((r->>'total')::int = 5 and jsonb_array_length(r->'students') = 5);
     tn := tn || text 'E drill columns are the 14 person columns';
     tp := tp || ((select string_agg(v, ',') from jsonb_array_elements_text(r->'columns') v) =
       'user_id,full_name,email,phone,signup_date,primary_source,primary_campaign,is_vsat_lead,application_no,lead_stage,applied,paid,enrolled,campus_preference');
     td := td || (r->'columns')::text;
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"leads","scope":"all_time"}'));
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"leads","scope":"all_time","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill all-time VSAT leads = 3 (a,b,c)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 3);
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"applications","scope":"all_time"}'));
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"applications","scope":"all_time","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill all-time applications = 2 (a,c)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 2);
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"payments","scope":"all_time"}'));
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"payments","scope":"all_time","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill all-time payments = 2 (a,c)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 2);
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"enrollments","scope":"all_time"}'));
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"enrollments","scope":"all_time","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill all-time enrolments = 1 (a)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 1);
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"signups","scope":"in_window"}'));
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"signups","scope":"in_window","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill in-window sign-ups = 3 (a,b,e signed up inside the Jan VSAT)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 3);
-    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"leads","scope":"in_window"}'));
+    r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', '{"type":"leads","scope":"in_window","channel":"ZZTEST Jan drive"}'));
     tn := tn || text 'E drill in-window VSAT leads = 2 (a,b)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 2);
     r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_perf_drill', jsonb_build_object('type','signups','scope','all_time','channel','ZZTEST Feb drive')));
     tn := tn || text 'E drill filtered to the Feb channel still sees the all-time sign-ups (same UTM)'; td := td || (r->>'total'); tp := tp || ((r->>'total')::int = 5);
