@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { safeNext } from "@/lib/safe-next";
 import { hasVsatRole, isVsatTeamPath } from "@/lib/vsat/pipeline";
+import { isProfileStep } from "@/lib/funnel/profile-step";
 
 type CookieToSet = { name: string; value: string; options?: CookieOptions };
 
@@ -100,6 +101,15 @@ export async function updateSession(request: NextRequest) {
   // already logged in -> no need to sit on login/register. Send them where they were heading
   // (e.g. a PYQ paper) if `next` is a safe same-site path; otherwise home.
   if (user && isAuthPage) {
+    // Mandatory signup Part 2: a NEW user who just verified the phone OTP is already logged in.
+    // RegisterForm marks the url with ?step=profile; while their profile is still incomplete a
+    // refresh / back must keep them on /register (Part 2) instead of bouncing them out. Only the
+    // signup flow sets the marker; anyone with a complete profile is bounced as before. If the
+    // check itself fails we let them stay — RegisterForm re-checks and moves a complete user on.
+    if (path === "/register" && isProfileStep(request.nextUrl.searchParams)) {
+      const { data: complete } = await supabase.rpc("is_profile_complete");
+      if (complete !== true) return supabaseResponse;
+    }
     const url = request.nextUrl.clone();
     const next = safeNext(request.nextUrl.searchParams.get("next"), "");
     const target = next ? new URL(next, request.nextUrl.origin) : null;

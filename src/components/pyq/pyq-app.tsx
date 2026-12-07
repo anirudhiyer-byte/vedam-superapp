@@ -29,6 +29,7 @@ import { MathText, SolutionText } from "./math-text";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RegisterForm } from "@/components/register-form";
+import { isProfileStep } from "@/lib/funnel/profile-step";
 import { trackPyq, pyqSid } from "@/lib/pyq/track";
 import { createClient } from "@/lib/supabase/client";
 import { ProfileGateModal } from "@/components/profile/profile-gate-modal";
@@ -168,6 +169,9 @@ function parseRoute(signedIn: boolean): { route: Route; normalize?: string } {
   if (view === "dashboard") return signedIn ? { route: { s: "dashboard" } } : { route: { s: "landing" }, normalize: "/pyq" };
   if (view === "papers") return { route: { s: "picker", exam: q.get("exam") ?? undefined } };
   if (view === "register") {
+    // A new signup still on the mandatory Part 2 (?step=profile) stays on S2 after a refresh;
+    // RegisterForm re-checks the profile and moves them on once it is complete.
+    if (signedIn && isProfileStep(q)) return { route: { s: "register" } };
     if (signedIn) return { route: { s: "dashboard" }, normalize: DASHBOARD };
     return q.get("next") ? { route: { s: "register" } } : { route: { s: "register" }, normalize: registerUrl("/pyq?view=papers") };
   }
