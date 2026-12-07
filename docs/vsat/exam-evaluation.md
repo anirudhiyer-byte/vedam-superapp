@@ -111,3 +111,48 @@ equal the pre-0195 snapshot, helpers gone → undone, staging back on 0195.
 Production release (only with the owner's OK): after 0172, apply **0195** by name. Each patched body must have its
 pre-0195 md5 (production's `vsat__vps_calculated` and `vsat_select_for_pi` already match; `vsat_exam_analysis` and
 `vsat_exam_below_cutoff` need 0172 first), otherwise nothing is applied.
+
+## Production before Phase 2: the sheet's VPS (migration 0203, 7 Dec 2026)
+
+Production had only the 0135 bodies, so it used Wheebox's percentage unrounded and kept 7.4 at 65 whatever cut-off
+Select for PI used (e.g. 129/200 = 64.5% → VPS 7.34 on production, 7.29 on the sheet). The owner: follow the sheet's
+formulae strictly. **0203** gives production 0195's rules on the functions it already has, without 0172:
+
+- `vsat__sheet_pctl`, `vsat__cut_curve` (as 0195), `vsat__vps_calculated` and `vsat_select_for_pi` end with exactly
+  0195's bodies; `vsat_exam_analysis` (0135 body) gets 0195's two changes (slabs / > 70 / cut-off table on the rounded
+  percentile, the cut-off's VPS 7.4). Nothing stored changes; grants unchanged. VPS everywhere (grid, drawer, `{{vps}}`
+  in emails) comes from `vsat__vps_calculated`, so it follows.
+- Not in 0203: `vsat_exam_below_cutoff` (0172 only). The VSAT Exam table's Percentile column comes with **0204** (below).
+  Production's screens show the same numbers as staging; only the staging-only wording ("the curve moves to …") is
+  missing there.
+- On staging 0203 changes nothing (every body is already the sheet's). Each body is md5-checked; a body that is not
+  production's current one or the final one stops the migration with nothing applied.
+- Later, the Phase 2 release on production: 0172 replaces `vsat_exam_analysis` with its own body, then **0195** runs as
+  before and skips `vsat__vps_calculated` / `vsat_select_for_pi` (it leaves a body alone when it already has 0195's
+  md5). Checked on staging.
+
+Checked on staging (7 Dec 2026), in one block that was rolled back: functions made exactly like production
+(md5 d600667d / 24148e55 / 50517e2e, no helpers) → 0203 → `supabase/tests/vsat_sheet_vps_prod.test.sql` 21 / 21 → 0203
+again changes nothing → rollback gives production's md5 + grants back → 0203 again → 0172's two functions + the updated
+0195 → all six md5 + grants equal staging's. The same suite on staging itself: 21 / 21. Rollback
+`supabase/rollback/0203_vsat_sheet_vps_prod_down.sql` (does nothing once Phase 2 is in — use 0195's).
+
+Production release (only with the owner's OK): apply **0203**, then **0204**, by name; then a read-only check that every
+result's VPS equals the sheet's formula (the query is in the PR). Hold Select for PI and VPS emails on production until
+they are in.
+
+### VSAT Exam table "Percentile" column (migration 0204)
+
+The table's Percentile cell and its filter use the same whole-number percentile as the sheet (`vsat__sheet_pctl`):
+64.75 shows as 65 and "Percentile ≥ 65" includes it. "Exam %" keeps the unrounded percentage. `vsat__grid` is patched in
+place (two lines) with an md5 guard. It first ran on staging on 1 Dec 2026 as "0196_vsat_grid_sheet_percentile" but the
+file was never saved in the repo (and 0196 is taken), so it is saved as **0204** with production's grid body (0135,
+md5 d5a1b109) added; on staging it changes nothing. Needs 0203 (or 0195) first.
+
+Releases that restate `vsat__grid` in full (0140, 0158, 0165, 0172, 0173, 0184, 0186, 0189, 0192, 0193) drop the two
+lines on production again: after such a release, re-apply the rounding to that body (a new numbered migration, same
+two lines, md5-checked).
+
+Tests: `vsat_grid_sheet_percentile.test.sql` (6) — 6 / 6 on staging, and 6 / 6 on production's grid body after 0204
+(checked on staging in a rolled-back block: production's body → 0204 → tests → 0204 again changes nothing → rollback
+gives production's body and grants back → 0204 again). Rollback `supabase/rollback/0204_vsat_grid_sheet_percentile_down.sql`.

@@ -26,6 +26,8 @@
 -- 3–6 are patched in place: each body must have the md5 it had on staging and production before 0195 (production needs
 -- 0172 first), and each replaced text must occur exactly once — otherwise nothing is applied. Grants are unchanged
 -- (create or replace keeps them); the helpers are revoked from public / anon / authenticated.
+-- Production (7 Dec 2026): 0203 gives production 3 and 5 (and the helpers) before Phase 2, ending with exactly this file's
+-- bodies; so a body of 3 / 5 that already has its 0195 md5 is left alone (p_done). 4 and 6 come fresh from 0172.
 -- Rollback: supabase/rollback/0195_vsat_sheet_vps_down.sql
 -- Tests:    supabase/tests/vsat_sheet_vps.test.sql (+ vsat_exam_results_pi, vsat_exam_evaluation and the other VSAT suites)
 
@@ -63,11 +65,12 @@ revoke all on function public.vsat__cut_curve(numeric, jsonb) from public, anon,
 
 -- ═════════════ 3–6. patch the four bodies ═════════════
 
-create or replace function pg_temp.vsat_0195_patch(p_fn regprocedure, p_md5 text, p_from text[], p_to text[])
+create or replace function pg_temp.vsat_0195_patch(p_fn regprocedure, p_md5 text, p_from text[], p_to text[], p_done text default null)
 returns void language plpgsql as $$
 declare d text; i int; n int;
 begin
   d := pg_get_functiondef(p_fn);
+  if p_done is not null and md5(d) = p_done then raise notice '0195: % already has the 0195 body (0203), left alone', p_fn; return; end if;
   if md5(d) <> p_md5 then raise exception '0195: % is not the expected body (md5 %, expected %)', p_fn, md5(d), p_md5; end if;
   for i in 1 .. array_length(p_from, 1) loop
     n := (length(d) - length(replace(d, p_from[i], ''))) / length(p_from[i]);
@@ -79,7 +82,8 @@ end $$;
 
 select pg_temp.vsat_0195_patch('public.vsat__vps_calculated(numeric, numeric, uuid)', 'd600667d9268a879f635bc34e05c5cec',
   array['public.vsat_calc_vps(p_percentile, coalesce('],
-  array['public.vsat_calc_vps(public.vsat__sheet_pctl(p_percentile), coalesce(']);
+  array['public.vsat_calc_vps(public.vsat__sheet_pctl(p_percentile), coalesce('],
+  '3d2ebfd53506f4d4fda278ea62a6412e');
 
 select pg_temp.vsat_0195_patch('public.vsat_exam_analysis(jsonb)', '51ec0335a2aa6ffbdc673df83e517dfc',
   array['select public.vsat_calc_vps(v_cut, coalesce(d.vps_anchors, s.vps_anchors)) into v_vps',
@@ -104,10 +108,11 @@ select pg_temp.vsat_0195_patch('public.vsat_select_for_pi(jsonb)', '24148e55015f
         '  if v_old->''cleared_vps_cutoff'' is distinct from to_jsonb(v_vps) or v_old->''vps_anchors'' is distinct from v_new then',
         '    update public.vsat_exam_dates set cleared_vps_cutoff = v_vps, updated_at = now(),' || chr(10) ||
         '           vps_anchors = case when (v_curve->>''moved'')::boolean then v_curve->''anchors'' else vps_anchors end where id = v_date;',
-        'jsonb_build_object(''vps_anchors'', v_new, ''cleared_vps_cutoff'', v_vps,']);
+        'jsonb_build_object(''vps_anchors'', v_new, ''cleared_vps_cutoff'', v_vps,'],
+  '23c41963f1a89744c1d671420f9ecd14');
 
 select pg_temp.vsat_0195_patch('public.vsat_exam_below_cutoff(jsonb)', '1f2fa38cfc035eb1179b25b907b13737',
   array['vp.stage, am.exam_percentile pctl,'],
   array['vp.stage, public.vsat__sheet_pctl(am.exam_percentile) pctl,']);
 
-drop function pg_temp.vsat_0195_patch(regprocedure, text, text[], text[]);
+drop function pg_temp.vsat_0195_patch(regprocedure, text, text[], text[], text);
