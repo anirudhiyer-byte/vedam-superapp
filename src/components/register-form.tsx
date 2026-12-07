@@ -1,8 +1,8 @@
 "use client";
 import { gtmEvent } from "@/lib/analytics/gtm";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { saveProfile } from "@/lib/supabase/profile-write";
 import { readUtm } from "@/lib/utm";
@@ -13,6 +13,7 @@ import { Turnstile } from "@/components/turnstile";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { CitySelect } from "@/components/ui/city-select";
 import { INDIA_STATES } from "@/lib/india-cities";
+import { isProfileStep, withProfileStep } from "@/lib/funnel/profile-step";
 
 const GRAD_YEARS = [2024, 2025, 2026, 2027, 2028];
 const STREAMS = ["PCM", "PCMB", "PCB", "Others"] as const;
@@ -23,13 +24,16 @@ function sid(): string { try { return localStorage.getItem("v1_sid") || ""; } ca
 
 export function RegisterForm() {
   const [supabase] = useState(() => createClient());
-  const router = useRouter();
   const searchParams = useSearchParams();
   const nextUrl = safeNext(searchParams.get("next"));
   // if we're inside the VSAT flow, part-2 copy leads with the VSAT confirmation
   const isVsat = nextUrl.startsWith("/apply");
 
   const [step, setStep] = useState<Step>("part1");
+  // ?step=profile = a new signup coming back (refresh / back) to the mandatory Part 2.
+  // Hold the form until we know whether to resume Part 2, so Part 1 doesn't flash.
+  const [resuming, setResuming] = useState(() => isProfileStep(searchParams));
+  const resumeChecked = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +52,6 @@ export function RegisterForm() {
   const [state, setState] = useState("");
   const [city, setCity] = useState("");
   const [emailOtp, setEmailOtp] = useState("");
-  const [emailVerified, setEmailVerified] = useState(false);
   const [resendState, setResendState] = useState<"idle" | "sending" | "sent">("idle");
   const [savingP2, setSavingP2] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
@@ -63,6 +66,36 @@ export function RegisterForm() {
     }, 1000);
     return () => clearInterval(t);
   }, [otpCooldown, emailCooldown]);
+
+  // Resume the mandatory Part 2 after a refresh / back (runs once, only with ?step=profile).
+  // Logged out -> normal Part 1. Profile already complete -> on to `next`. Else Part 2, prefilled.
+  useEffect(() => {
+    if (resumeChecked.current) return;
+    resumeChecked.current = true;
+    if (!isProfileStep(searchParams)) return;
+    // No cleanup flag on purpose: the ref makes this run once, and a dev double-mount must not
+    // cancel the only run (that would leave the loader up forever).
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.user) { setResuming(false); return; }
+        const { data: p } = await supabase.from("profiles")
+          .select("email, grad_year, stream, stream_other, state, city, profile_completed")
+          .eq("id", session.user.id).maybeSingle();
+        const pr = p as { email?: string | null; grad_year?: number | null; stream?: string | null; stream_other?: string | null;
+          state?: string | null; city?: string | null; profile_completed?: boolean | null } | null;
+        if (pr?.profile_completed) { window.location.assign(nextUrl); return; }
+        setEmail(pr?.email || session.user.email || "");
+        if (pr?.grad_year) setGradYear(Number(pr.grad_year));
+        if (pr?.stream && (STREAMS as readonly string[]).includes(pr.stream)) setStream(pr.stream as (typeof STREAMS)[number]);
+        if (pr?.stream_other) setStreamOther(pr.stream_other);
+        if (pr?.state) setState(pr.state);
+        if (pr?.city) setCity(pr.city);
+        setStep("part2");
+      } catch { /* fall back to Part 1 */ }
+      setResuming(false);
+    })();
+  }, [supabase, searchParams, nextUrl]);
 
   const e164 = (raw: string) => "+91" + raw.replace(/\D/g, "").slice(-10);
 
@@ -149,12 +182,15 @@ export function RegisterForm() {
       } catch { /* */ }
     }
     // The email-verification OTP is NOT sent here — only when the user taps
-    // "Send code" in Part 2. So skipping Part 2 sends no OTP.
+    // "Send OTP" in Part 2 (Part 2 is mandatory; there is no skip).
     setLoading(false);
     setStep("part2");
+    // Part 2 is mandatory: mark this url so a refresh / back lands on Part 2 again
+    // (middleware, PYQ router and the resume effect above all honour ?step=profile).
+    try { window.history.replaceState(window.history.state, "", withProfileStep(window.location.pathname + window.location.search + window.location.hash)); } catch { /* */ }
   }
 
-  // ---------- PART 2: details + email verify (skippable) ----------
+  // ---------- PART 2: details + email verify (mandatory) ----------
   async function completePart2() {
     setError(null);
     if (!gradYear) return setError("Select your class 12 graduation year.");
@@ -175,7 +211,7 @@ export function RegisterForm() {
       state, city, email: email.trim(), email_verified: true,     // -> profile_completed flips true via the DB trigger
     });
     if (p2err) { setSavingP2(false); return setError(p2err); }
-    setEmailVerified(true); setSavingP2(false);
+    setSavingP2(false);
     track("part2_complete");
     goNext();   // resume the pending action / land back where they came from
   }
@@ -193,8 +229,10 @@ export function RegisterForm() {
 
   return (
     <div className="relative rounded-2xl border border-white/12 bg-white/[0.05] p-6 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.6)] backdrop-blur-xl sm:p-8">
+      {resuming && <p className="py-10 text-center font-body text-sm text-white/55">Loading…</p>}
+
       {/* PART 1 */}
-      {step === "part1" && (
+      {step === "part1" && !resuming && (
         <>
           <h1 className="font-display text-2xl font-bold text-white">Create your account</h1>
           <p className="mt-1 font-body text-sm text-white/55">Takes 20 seconds — just the essentials to get you in.</p>
@@ -236,10 +274,9 @@ export function RegisterForm() {
         </>
       )}
 
-      {/* PART 2 — details + email verify, SKIPPABLE */}
+      {/* PART 2 — details + email verify, MANDATORY (no skip / close): Part 1 + Part 2 are filled together at signup */}
       {step === "part2" && (
         <>
-          <button onClick={goNext} aria-label="Skip for now" className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-white/50 hover:bg-white/10 hover:text-white">✕</button>
           {isVsat ? (
             <>
               <h1 className="font-display text-xl font-bold text-white">Your Early VSAT Registration is confirmed & recorded ✅</h1>
@@ -272,7 +309,6 @@ export function RegisterForm() {
             </Field>
             {error && <p className="font-body text-sm text-red-500">{error}</p>}
             <button onClick={completePart2} disabled={savingP2} className={primaryBtn}>{savingP2 ? "Saving…" : "Complete profile"}</button>
-            <button onClick={goNext} className="w-full font-body text-sm text-white/50 hover:text-white/80">I&apos;ll do this later →</button>
           </div>
         </>
       )}
