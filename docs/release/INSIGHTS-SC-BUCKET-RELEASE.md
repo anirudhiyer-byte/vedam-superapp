@@ -1,6 +1,8 @@
 # Release runbook — Insights: School Connect students out of "Other" (0206)
 
-**Status:** READY FOR REVIEW. Production is untouched.
+**Status:** LIVE on production since 8 Dec 2026 (PR #374). Pre-check 11 / 11 ok, post-check 10 / 10 ok,
+fingerprint of the other Insights functions unchanged. 553 sign-ups and 23 VSAT applications moved from "Other" to
+"School Connect".
 **Owner sign-off is required before every step marked ⚠️.**
 **Golden rule:** staging → test → production. Database first, code second.
 
