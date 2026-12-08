@@ -7,6 +7,7 @@ import {
   needsReason, statusLabel, type Stage, type Status, type VsatRoles,
 } from "@/lib/vsat/pipeline";
 import { verdictLabel } from "@/lib/vsat/interview-evaluation";
+import { interviewAnswerItems } from "@/lib/vsat/interview-form";
 import { InterviewFormBox } from "./interview-form";
 import { StageBadge } from "./pipeline-panel";
 import type { Preview, Student, StudentComm, StudentExtras, TeamMember } from "./types";
@@ -367,6 +368,7 @@ function InterviewSection({ s, roles, team, onDone }: { s: Student; roles: VsatR
       {iv && iv.weighted_avg !== null && (
         <Grid items={PARTS.map(([k, label]) => [label, `${show(iv[({ communication: "rubric_behavioural", logic: "rubric_math", passion: "rubric_passion", achievements: "rubric_achievements", why_program: "rubric_why_program" } as const)[k]])}${iv.remarks?.[k] ? ` · ${iv.remarks[k]}` : ""}`] as [string, ReactNode])} />
       )}
+      {iv && iv.weighted_avg !== null && <Grid items={interviewAnswerItems(iv)} />}
       {iv?.why_accept && <p><span className="text-xs text-vx-faint">Why should Vedam accept you: </span>{iv.why_accept}</p>}
       {row && (
         <InterviewStatus iv={row} applicationId={s.profile.application_id} manager={s.can_manage} isInterviewer={isInterviewer}
