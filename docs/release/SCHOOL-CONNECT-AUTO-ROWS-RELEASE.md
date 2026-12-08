@@ -1,6 +1,8 @@
 # Release runbook — School Connect Listing rows made automatically (0205)
 
-**Status:** READY FOR REVIEW. Production is untouched (not changed and not read).
+**Status:** LIVE on production since 8 Dec 2026 (PR #372). Pre-check and post-check all ok; 36 rows made
+(= the dry run), 553 sign-ups counted; fingerprints unchanged; the first cron run at 12:00 IST succeeded and made no new row.
+Still open: trash the rows of Elevate's test sessions (karan-mehta) in the Listing.
 **Owner sign-off is required before every step marked ⚠️.**
 **Golden rule:** staging → test → production. Database first, code second.
 
