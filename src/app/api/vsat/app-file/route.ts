@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,8 +34,7 @@ async function whoAmI(url: string, anon: string, token: string) {
   const asUser = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${token}` } } });
   const { data: u, error } = await asUser.auth.getUser(token);
   if (error || !u?.user?.id) return null;
-  let isAdmin = (u.user.email ?? "").toLowerCase().endsWith("@vedam.org") && !!u.user.email_confirmed_at;
-  if (!isAdmin) { const { data } = await asUser.rpc("is_admin"); isAdmin = !!data; }
+  const isAdmin = await isAdminUser(asUser);
   return { id: u.user.id, isAdmin };
 }
 

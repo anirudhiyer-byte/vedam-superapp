@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseAdminInsights, parseImpactTrend } from "./admin-insights";
 import { buildSlots, type BusyRange } from "./slots";
 import type { AdminData, AdminImpactTrend, AdminInsights, AvailabilityRule, Booking, DateBlock, Senior, SeniorPortal, SeniorSettings, SeniorWithSlots } from "./types";
+import { isAdminUser as checkIsAdmin } from "@/lib/auth/is-admin";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | undefined | null): v is string => !!v && UUID.test(v);
@@ -126,15 +127,12 @@ export async function loadImpactTrend(campus: "Pune" | "Gurugram" | null): Promi
   return parseImpactTrend(data);
 }
 
-/** Same rule the rest of the superapp uses: confirmed @vedam.org account, or is_admin(). */
+/** Same rule the rest of the superapp uses: an admin row in user_roles (is_admin()). A @vedam.org email alone is not enough. */
 export async function isAdminUser(): Promise<boolean> {
   const sb = await createClient();
   const {
     data: { user },
   } = await sb.auth.getUser();
   if (!user) return false;
-  const email = (user.email ?? "").toLowerCase();
-  if (email.endsWith("@vedam.org") && !!user.email_confirmed_at) return true;
-  const { data } = await sb.rpc("is_admin");
-  return !!data;
+  return checkIsAdmin(sb);
 }

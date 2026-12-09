@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient as createServer } from "@/lib/supabase/server";
 import { createClient as createSvc } from "@supabase/supabase-js";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 /** Service-role Supabase client — bypasses RLS; server-only. Used for all Growth reads/writes
  *  (the Growth tables/views are locked to anon/authenticated). */
@@ -18,8 +19,7 @@ export async function requireAdmin(): Promise<
   const sb = await createServer();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return { ok: false, res: NextResponse.json({ error: "Not signed in" }, { status: 401 }) };
-  const { data: roleRow } = await sb.from("user_roles").select("role").eq("user_id", user.id).eq("role", "admin").maybeSingle();
-  const isAdmin = !!roleRow || (!!user.email?.toLowerCase().endsWith("@vedam.org") && !!user.email_confirmed_at);
+  const isAdmin = await isAdminUser(sb); // admin row in user_roles; a @vedam.org email alone is not enough
   if (!isAdmin) return { ok: false, res: NextResponse.json({ error: "Admins only" }, { status: 403 }) };
   return { ok: true, userId: user.id };
 }

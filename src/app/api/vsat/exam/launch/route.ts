@@ -23,6 +23,7 @@ import { wheeboxCreds } from "@/lib/wheebox/crypto";
 import { registerCandidate, assignTest, getTestLink, authenticate, verifyTokenUrl, toWheeboxDate, type RegisterInput } from "@/lib/wheebox/api";
 import { extractLaunchUrl, extractAuthToken, isWheeboxOk } from "@/lib/wheebox/exam";
 import { wheeboxName } from "@/lib/wheebox/name";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -50,12 +51,9 @@ export async function POST(req: Request) {
   const { data: authData } = token ? await sb.auth.getUser(token) : await sb.auth.getUser();
   const user = authData?.user;
   if (!user) return json({ ok: false, code: "NOT_LOGGED_IN" }, 401);
-  const isAdminEmail = (user.email ?? "").toLowerCase().endsWith("@vedam.org") && !!user.email_confirmed_at;
-
-  // admin = confirmed @vedam.org OR is_admin(); admins bypass the paid gate, the on/off flags,
+  // admin = is_admin() (an admin row in user_roles); admins bypass the paid gate, the on/off flags,
   // the once-only mock limit and the exam date window (they can open either test anytime).
-  let isAdmin = isAdminEmail;
-  if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+  const isAdmin = await isAdminUser(sb);
 
   const creds = wheeboxCreds();
   if (!creds) return json({ ok: false, code: "WHEEBOX_NOT_CONFIGURED" }, 503);
