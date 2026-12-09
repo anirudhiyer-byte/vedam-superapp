@@ -1,4 +1,5 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 /** PYQ is now public (launched 29 Oct 2026). Everyone — logged out or logged in —
  *  may use the page and the PYQ APIs. A completed profile is still required before
@@ -11,10 +12,7 @@ export const PYQ_ADMIN_ONLY = false;
  *  because `is_admin()` reads the caller's identity. */
 export async function isPyqAdmin(sb: SupabaseClient, user: User | null): Promise<boolean> {
   if (!user) return false;
-  const email = (user.email ?? "").toLowerCase();
-  if (email.endsWith("@vedam.org") && !!user.email_confirmed_at) return true;
-  const { data } = await sb.rpc("is_admin");
-  return data === true;
+  return isAdminUser(sb); // admin row in user_roles; a @vedam.org email alone is not enough
 }
 
 /** May this visitor use PYQ right now? */

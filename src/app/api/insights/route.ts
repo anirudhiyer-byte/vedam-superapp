@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +9,8 @@ export async function POST(req: Request) {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  // admin check (role row OR confirmed @vedam.org)
-  const { data: roleRow } = await sb.from("user_roles").select("role").eq("user_id", user.id).eq("role", "admin").maybeSingle();
-  const isAdmin = !!roleRow || (!!user.email?.toLowerCase().endsWith("@vedam.org") && !!user.email_confirmed_at);
+  // admin check: an admin row in user_roles (is_admin()); a @vedam.org email alone is not enough
+  const isAdmin = await isAdminUser(sb);
   if (!isAdmin) return NextResponse.json({ error: "Admins only" }, { status: 403 });
 
   const key = process.env.ANTHROPIC_API_KEY;

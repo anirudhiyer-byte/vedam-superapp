@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { GrowthEmbed } from "@/components/admin/growth-embed";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Growth · Events", robots: { index: false, follow: false } };
@@ -11,9 +12,7 @@ async function guardAdmin() {
   const { data: { user } } = await sb.auth.getUser();
   let isAdmin = false;
   if (user) {
-    const email = (user.email ?? "").toLowerCase();
-    isAdmin = email.endsWith("@vedam.org") && !!user.email_confirmed_at;
-    if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+    isAdmin = await isAdminUser(sb);
   }
   if (!isAdmin) redirect("/apply");
 }

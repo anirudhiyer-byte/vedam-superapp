@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { injectTracking } from "@/lib/email/tracking";
+import { respectsOptOut } from "@/lib/email/optout-policy";
 import { smtp2goConfigured, smtp2goSend } from "@/lib/email/smtp2go";
 import { gmailAccessToken, buildRawHtml, buildRawWithIcs, gmailSend } from "@/lib/email/gmail";
 
@@ -36,11 +37,14 @@ export async function deliverEmail(opts: {
   const svc = svcClient();
   if (!svc) return { ok: false, error: "service_role_key_missing" };
 
-  // never mail an opted-out address
-  try {
-    const { data: skip } = await svc.rpc("is_opted_out", { p_email: opts.to, p_phone: null, p_channel: "email" });
-    if (skip) return { ok: true, skipped: true };
-  } catch { /* if the check itself errors, continue — better to send than to drop */ }
+  // an unsubscribe stops marketing / update mail only; process emails (VSAT steps, receipts, passes,
+  // certificates …) always go — see lib/email/optout-policy.ts
+  if (respectsOptOut(opts.kind)) {
+    try {
+      const { data: skip } = await svc.rpc("is_opted_out", { p_email: opts.to, p_phone: null, p_channel: "email" });
+      if (skip) return { ok: true, skipped: true };
+    } catch { /* if the check itself errors, continue — better to send than to drop */ }
+  }
 
   // 1) per-recipient row (source of truth for tracking) + inject the tracking pixel/links
   let eid: string | null = null;

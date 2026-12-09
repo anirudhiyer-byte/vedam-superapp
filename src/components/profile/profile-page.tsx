@@ -117,7 +117,9 @@ export function ProfilePage() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.75)" }} onClick={() => setOpenComm(null)}>
           <div className="relative max-h-[85vh] w-full max-w-lg overflow-auto rounded-2xl bg-white" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => setOpenComm(null)} className="absolute right-3 top-3 z-10 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white">✕</button>
-            <div dangerouslySetInnerHTML={{ __html: openComm.html_snapshot }} />
+            {/* Saved email HTML is untrusted: show it in a sandboxed frame (no scripts, no access to this page or its login),
+                the same way the VSAT communications page does. */}
+            <iframe title="Email" sandbox="" srcDoc={openComm.html_snapshot} className="block h-[75vh] w-full border-0 bg-white" />
           </div>
         </div>
       )}
