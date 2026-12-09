@@ -628,9 +628,10 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               </div>
             ) : inExamPhase ? (
               <div id="vsat-exam" className="flex scroll-mt-4 flex-col gap-5 lg:gap-[22px]">
-                <MockCard app={ao} launcher={launcher} mockEnabled={examFlags.mock} isAdmin={isAdmin} />
+                {/* the VSAT slot first, then the (optional) mock test (asked 9 Dec 2026) */}
                 <SlotCard app={ao} dates={dates} win={win} now={now} launcher={launcher} examEnabled={examFlags.exam} mockEnabled={examFlags.mock}
-                  isAdmin={isAdmin} formDone={formDone} onFillForm={() => setFillOpen(true)} onChange={load} />
+                  isAdmin={isAdmin} formDone={formDone} onFillForm={() => setFillOpen(true)} onGoToMock={toMock} onChange={load} />
+                <MockCard app={ao} launcher={launcher} mockEnabled={examFlags.mock} isAdmin={isAdmin} />
               </div>
             ) : enrolled ? (
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
