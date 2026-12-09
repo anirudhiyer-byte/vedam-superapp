@@ -137,7 +137,7 @@ export const GROUP_ORDER = [
 /** Readable names where the column name alone would not do. Everything else is humanised. */
 const LABELS: Record<string, string> = {
   registered_name: "Student", application_no: "App no.", registered_email: "Email", registered_mobile: "Mobile",
-  campus: "Campus", campus_applied: "Campus applied (as typed)", vsat: "VSAT", stage: "Stage", status: "Status",
+  campus: "Campus", campus_applied: "Campus applied (as typed)", vsat: "VSAT", exam_date: "Exam date", stage: "Stage", status: "Status",
   stage_changed_at: "Updated", attempt_no: "Attempt", current_attempt: "Attempt (old field)",
   payment_stage_1: "Payment status", payment_stage_2: "Payment status (attempt 2)",
   exam_percentile: "Percentile", exam_given: "Exam given", exam_obtained_marks: "Exam marks", exam_max_marks: "Exam max marks",
@@ -294,7 +294,8 @@ export const COUNSELLING_SHEET_COLUMNS = [
 
 /** Default columns per panel — the ones the old panels showed. "registered_name" is always first and cannot be removed. */
 export const DEFAULT_COLUMNS: Record<PanelKey, string[]> = {
-  apps: ["registered_name", "campus", "vsat", "stage", "exam_percentile", "vps_effective", "eligible_effective", "stage_changed_at"],
+  // 0200: "Exam date" (the booked VSAT's date and start time) right after the VSAT column (asked by Archit, 3 Dec)
+  apps: ["registered_name", "campus", "vsat", "exam_date", "stage", "exam_percentile", "vps_effective", "eligible_effective", "stage_changed_at"],
   // 0172 — the owner's review (24 Nov): every column of the "14th July" sheet, in its order, then the "Test Result"
   // sheet's test marks, on the table itself (not only in the drawer). Wheebox sends no "Status" / "Submit By".
   // "Score / Slabs" (12th) is the 12th % as in the profile analysis (0085); the second "JEE Mains Score" is the percentile.
