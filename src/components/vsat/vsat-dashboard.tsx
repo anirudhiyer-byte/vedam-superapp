@@ -39,10 +39,11 @@ function loadCashfree(mode: string): Promise<CashfreeCheckout> {
 
 // #11: pay + date-selection + form fill run in parallel, so they collapse into one
 // "Apply" step; then Give VSAT (flipped by the Wheebox result callback), then the rest.
-// Short labels for the horizontal stepper (redesign, Dec 2026).
+// Short labels for the horizontal stepper (redesign, Dec 2026). Step 1 "Registered" and step 2 "VSAT Application"
+// as asked by ma'am (9 Dec 2026; were "Applied" and "Pay · date · form").
 const MILESTONES = [
-  { key: "started", label: "Applied" },
-  { key: "apply", label: "Pay · date · form" },
+  { key: "started", label: "Registered" },
+  { key: "apply", label: "VSAT Application" },
   { key: "exam", label: "Give VSAT" },
   { key: "result", label: "Result" },
   { key: "interview", label: "Interview" },
