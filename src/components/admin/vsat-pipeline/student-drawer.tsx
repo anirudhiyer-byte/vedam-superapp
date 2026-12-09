@@ -12,6 +12,7 @@ import { InterviewFormBox } from "./interview-form";
 import { StageBadge } from "./pipeline-panel";
 import type { Preview, Student, StudentComm, StudentExtras, TeamMember } from "./types";
 import { profileErrorText } from "@/lib/vsat/profile-prompt";
+import { examSectionRows, toExamDetail, type ExamDetail } from "@/lib/vsat/exam-detail";
 import { ATTENDANCE_LABEL, type InterviewRow } from "@/lib/vsat/interviews";
 import { InterviewScheduleForm, InterviewStatus, slotText } from "./interview-tools";
 import { OfferBox } from "./offer-tools";
@@ -78,6 +79,7 @@ export function StudentDrawer({ id, roles, onClose, onChanged }: { id: string; r
   const [supabase] = useState(() => createClient());
   const [s, setS] = useState<Student | null>(null);
   const [extra, setExtra] = useState<StudentExtras | null>(null);
+  const [examDetail, setExamDetail] = useState<ExamDetail | null>(null);
   const [err, setErr] = useState("");
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [showEdit, setShowEdit] = useState(false);
@@ -85,14 +87,17 @@ export function StudentDrawer({ id, roles, onClose, onChanged }: { id: string; r
   const manager = canManage(roles);
 
   const load = useCallback(async () => {
-    // vsat_student (pipeline/profile) and vsat_student_comms (documents + comm log) run together.
-    // The comms RPC re-checks the same access gate; a failure there never blocks the drawer.
-    const [{ data, error }, extraRes] = await Promise.all([
+    // vsat_student (pipeline/profile), vsat_student_comms (documents + comm log) and vsat_student_exam_detail (0212:
+    // section-wise marks + time taken) run together. The other two re-check the same access gate; a failure there never
+    // blocks the drawer.
+    const [{ data, error }, extraRes, examRes] = await Promise.all([
       supabase.rpc("vsat_student", { p_application_id: id }),
       supabase.rpc("vsat_student_comms", { p_application_id: id }),
+      supabase.rpc("vsat_student_exam_detail", { p_application_id: id }),
     ]);
     if (error) { setErr(errorText(error.message)); setS(null); } else { setErr(""); setS(data as Student); }
     setExtra(extraRes.error ? null : (extraRes.data as StudentExtras));
+    setExamDetail(examRes.error ? null : toExamDetail(examRes.data));
   }, [supabase, id]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -170,12 +175,19 @@ export function StudentDrawer({ id, roles, onClose, onChanged }: { id: string; r
               <Grid items={[
                 ["Exam given", s.exam.exam_given ? "Yes" : "No"], ["Percentile", show(s.exam.percentile)],
                 ["Marks", s.exam.marks === null ? "—" : `${s.exam.marks} / ${show(s.exam.max_marks)}`],
+                ["Time taken (h:m:s)", show(examDetail?.time_taken)],
                 ["VPS (calculated)", show(s.effective.vps.calculated)],
                 ["VPS (counts)", <span key="v">{show(s.effective.vps.value)}{s.effective.vps.override !== null && <span className="ml-1 text-xs text-vx-orange-t">override</span>}</span>],
                 ["Eligible (calculated)", show(s.effective.eligible.calculated === null ? null : s.effective.eligible.calculated ? "Yes" : "No")],
                 ["Eligible (counts)", <span key="e">{s.effective.eligible.value ? "Yes" : "No"}{s.effective.eligible.override !== null && <span className="ml-1 text-xs text-vx-orange-t">override</span>}</span>],
                 ["12th result", show(s.effective.eligible.detail?.class12?.replace(/_/g, " "))], ["PCM total", show(s.effective.eligible.detail?.pcm_total)],
               ]} />
+              {examSectionRows(examDetail, s.exam.sections).length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-vx-mut">Section-wise marks</p>
+                  <Grid items={examSectionRows(examDetail, s.exam.sections)} />
+                </div>
+              )}
               {roles.admin && <Overrides s={s} onDone={changed} />}
             </Section>
 
