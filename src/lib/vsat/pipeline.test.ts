@@ -104,6 +104,11 @@ describe("errorText", () => {
     expect(errorText("COUNT_CHANGED")).toMatch(/Preview again/);
     expect(errorText("BAD_VALUE: verdict")).toBe('Please check "Proctoring verdict".');
   });
+  it("explains the interview campus codes (0210)", () => {
+    expect(errorText("CAMPUS_REQUIRED")).toMatch(/campus \(Pune or Gurugram\)/);
+    expect(errorText("CAMPUS_ALREADY_SET")).toMatch(/already has a campus/);
+    expect(errorText("BAD_VALUE: campus")).toBe('Please check "Campus".');
+  });
   it("never shows raw database text", () => {
     expect(errorText('duplicate key value violates unique constraint "x"')).toBe("Something went wrong. Please try again.");
     expect(errorText(undefined)).toBe("Something went wrong. Please try again.");

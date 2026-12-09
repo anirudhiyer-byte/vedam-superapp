@@ -4,9 +4,10 @@ import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
 import { STAGE_LABEL, errorText, type Stage } from "@/lib/vsat/pipeline";
 import {
+  CAMPUS_MISSING_ERROR, CAMPUS_OPTIONS, CAMPUS_QUESTION_HELP, CAMPUS_QUESTION_TITLE,
   CHEATING_OPTIONS, CHEATING_TITLE, DROP_YEAR_TITLE, FINANCIAL_HELP, FINANCIAL_OPTIONS, FINANCIAL_TITLE, NUMBER_QUESTIONS,
-  PART_QUESTIONS, REMARK_MAX, TEXT_QUESTIONS, YES_NO, buildInterviewRequest, emptyInterviewForm,
-  type InterviewFormState, type NumberKey, type Part, type TextKey, type YesNo,
+  PART_QUESTIONS, REMARK_MAX, TEXT_QUESTIONS, YES_NO, buildInterviewRequest, emptyInterviewForm, interviewCampusKey,
+  type InterviewCampus, type InterviewFormState, type NumberKey, type Part, type TextKey, type YesNo,
 } from "@/lib/vsat/interview-form";
 import { verdictLabel } from "@/lib/vsat/interview-evaluation";
 
@@ -38,12 +39,15 @@ function Choice({ name, value, current, label, onPick }: { name: string; value: 
   );
 }
 
-export function InterviewFormBox({ applicationId, onDone }: { applicationId: string; onDone: () => void }) {
+export function InterviewFormBox({ applicationId, campus, onDone }: { applicationId: string; campus: string | null; onDone: () => void }) {
   const [supabase] = useState(() => createClient());
   const [f, setF] = useState<InterviewFormState>(emptyInterviewForm);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  // 0210: no campus yet (empty or "No preference") → one more required question
+  const needCampus = interviewCampusKey(campus) === null;
+  const [pick, setPick] = useState<InterviewCampus | "">("");
   const set = (patch: Partial<InterviewFormState>) => setF((x) => ({ ...x, ...patch }));
   const setPart = (k: Part, v: number) => setF((x) => ({ ...x, parts: { ...x.parts, [k]: v } }));
   const setRemark = (k: Part, v: string) => setF((x) => ({ ...x, remarks: { ...x.remarks, [k]: v } }));
@@ -53,8 +57,14 @@ export function InterviewFormBox({ applicationId, onDone }: { applicationId: str
 
   async function submit() {
     const built = buildInterviewRequest(applicationId, f);
-    if (!built.ok) { setErrors(built.errors); setMsg(""); return; }
+    const campusErrors = needCampus && !pick ? [CAMPUS_MISSING_ERROR] : [];
+    if (!built.ok || campusErrors.length) { setErrors([...campusErrors, ...(built.ok ? [] : built.errors)]); setMsg(""); return; }
     setErrors([]); setBusy(true); setMsg("");
+    if (needCampus) {
+      const c = await supabase.rpc("vsat_set_student_campus", { p: { application_id: applicationId, campus: pick } });
+      // CAMPUS_ALREADY_SET = it was saved meanwhile (or by an earlier try); the database checks the campus again on submit
+      if (c.error && c.error.message !== "CAMPUS_ALREADY_SET") { setBusy(false); return setMsg(errorText(c.error.message)); }
+    }
     const { data, error } = await supabase.rpc("vsat_submit_interview", { p: built.p });
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
@@ -95,6 +105,16 @@ export function InterviewFormBox({ applicationId, onDone }: { applicationId: str
         <p className="text-sm font-semibold text-vx-violet-t">Interview form</p>
         <p className="text-[12.5px] text-vx-faint">Every question is required, as in the Google Form. There is no verdict here: it is decided later in Interview Evaluation from everyone&apos;s scores.</p>
       </div>
+
+      {needCampus && (
+        <div className="space-y-3 rounded-lg border border-vx-line bg-white/[0.02] p-3">
+          <Q title={CAMPUS_QUESTION_TITLE} id={fid("campus")} help={<p>{CAMPUS_QUESTION_HELP}</p>}>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={CAMPUS_QUESTION_TITLE}>
+              {CAMPUS_OPTIONS.map((o) => <Choice key={o.value} name={fid("campus")} value={o.value} current={pick} label={o.label} onPick={(v) => setPick(v as InterviewCampus)} />)}
+            </div>
+          </Q>
+        </div>
+      )}
 
       {PART_QUESTIONS.map((q) => (
         <div key={q.key} className="space-y-3 rounded-lg border border-vx-line bg-white/[0.02] p-3">

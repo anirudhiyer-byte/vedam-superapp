@@ -375,7 +375,7 @@ function InterviewSection({ s, roles, team, onDone }: { s: Student; roles: VsatR
           atInterviewStage={atStep} studentAbsent={st === "pi_not_appeared"} onDone={onDone} />
       )}
       {canAssign && <InterviewScheduleForm team={team} applicationId={s.profile.application_id} current={row} onDone={onDone} />}
-      {canForm && iv && !cancelled && <InterviewFormBox applicationId={s.profile.application_id} onDone={onDone} />}
+      {canForm && iv && !cancelled && <InterviewFormBox applicationId={s.profile.application_id} campus={s.profile.campus_applied} onDone={onDone} />}
     </Section>
   );
 }
