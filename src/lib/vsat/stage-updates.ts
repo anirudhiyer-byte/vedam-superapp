@@ -13,8 +13,9 @@
  */
 const FORM_STAGES = ["not_started", "form_initiated", "basic_details", "academic_details", "parent_details", "documents_uploaded", "form_submitted"] as const;
 
-// Campus choice is captured post-VSAT-cleared (before interview); same options as the /vsat form.
-const CAMPUSES = ["Ajeenkya DY Patil University — Pune", "Sushant University — Gurugram", "No preference"] as const;
+// Campus choice is captured post-VSAT-cleared (before interview); same options as the dashboard.
+// "No preference" was removed (owner, 9 Dec 2026): a student must pick Pune or Gurugram.
+const CAMPUSES = ["Ajeenkya DY Patil University — Pune", "Sushant University — Gurugram"] as const;
 
 const oneOf = (list: readonly string[]) => (v: unknown) => typeof v === "string" && list.includes(v);
 const isoDateTime = (v: unknown) =>
