@@ -168,6 +168,9 @@ const ERRORS: Record<string, string> = {
   NO_FREE_SLOT: "The interviewer has no free time near this start. Pick another start time.",
   CLASH: "The interviewer has another student at this time.",
   NO_DRAFT: "Fill the interviewer, date and time first.",
+  // interview campus (0210)
+  CAMPUS_REQUIRED: "Pick the student's campus (Pune or Gurugram) before submitting the interview.",
+  CAMPUS_ALREADY_SET: "The student already has a campus. Refresh the page to see it.",
   // counselling (0145)
   ALREADY_COUNSELLED: "This student's counselling is already saved.",
   NO_COUNSELLING: "There's no counselling session booked for this student.",
