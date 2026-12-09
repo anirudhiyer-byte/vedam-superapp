@@ -42,7 +42,10 @@ export type Student = {
     counselling_mode?: "online" | "offline" | null; // 0179 (absent on a database without 0179)
   };
   academics: Record<string, number | string | boolean | null>;
-  exam: { batch: { label: string } | null; exam_given: boolean; percentile: number | null; marks: number | null; max_marks: number | null };
+  exam: {
+    batch: { label: string } | null; exam_given: boolean; percentile: number | null; marks: number | null; max_marks: number | null;
+    sections?: Record<string, unknown> | null; // exam_sections {section: marks}, sent by vsat_student since 0081
+  };
   effective: Effective;
   interview: null | (Record<string, unknown> & {
     interviewer: string | null; slot_datetime: string | null; meet_link: string | null; attendance: string | null;
