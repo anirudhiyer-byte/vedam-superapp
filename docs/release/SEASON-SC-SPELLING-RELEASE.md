@@ -1,6 +1,8 @@
 # Release runbook — Season Dashboard: "schoolconnect" = "school connect" (0207)
 
-**Status:** READY (on `staging` since 9 Dec 2026, PR #380). Not on production yet.
+**Status:** LIVE on production since 9 Dec 2026 (PR #381). Pre-check 14/14 ok, post-check 9/9 ok, fingerprint
+`5 fns · 350db1a42363` unchanged. Smoke test: the Leads donut shows one "School Connect" row (550 + 2 = 552) and its list
+opens 552 rows; Leads donut 900 = Total Leads card; Paid donut 149 = Paid card.
 **Owner sign-off is required before every step marked ⚠️.**
 **Golden rule:** staging → test → production. Database first, code second.
 
@@ -42,18 +44,18 @@ The 0201 rule (a fee paid by Elevate = School Connect) is kept. No table, no dat
 
 ## 3. Steps
 
-1. [ ] **Pull request to `main`.** Fetch `main` first; if it moved, merge `origin/main` into this branch. CI (Build) must be
+1. [x] **Pull request to `main`.** Fetch `main` first; if it moved, merge `origin/main` into this branch. CI (Build) must be
        green (if Build fails with `next/font … Cannot read properties of null`, re-run it: that is the known font-download flake).
        Do not merge yet.
-2. [ ] **Pre-check on production** (read only): run `scripts/release/season-sc-spelling-pre.sql`. Every row `ok = true`.
+2. [x] **Pre-check on production** (read only): run `scripts/release/season-sc-spelling-pre.sql`. Every row `ok = true`.
        Any `false` → stop. Save the `fingerprint:` value (expected `5 fns · 350db1a42363`). The `info:` rows show how many leads
        will join School Connect (8 Dec: 2 `schoolconnect`, 550 `school connect`, 0 applications).
-3. [ ] ⚠️ **Apply 0207 to production.** Use the file exactly as it is in the repo, as a supervised apply with the migration
+3. [x] ⚠️ **Apply 0207 to production.** Use the file exactly as it is in the repo, as a supervised apply with the migration
        name `0207_growth_season_sc_spelling`. Do **not** use `supabase db push`.
-4. [ ] **Post-check on production** (read only): run `scripts/release/season-sc-spelling-post.sql`. Every row `ok = true`.
+4. [x] **Post-check on production** (read only): run `scripts/release/season-sc-spelling-post.sql`. Every row `ok = true`.
        The fingerprint equals step 2. Any `false` → roll back (section 5).
-5. [ ] ⚠️ **Merge the pull request** (squash; records the files on `main`; no app change is deployed).
-6. [ ] **Smoke test as an admin:** Growth → Season Dashboard → Leads donut: **one** "School Connect" row (about 550 + the
+5. [x] ⚠️ **Merge the pull request** (squash; records the files on `main`; no app change is deployed).
+6. [x] **Smoke test as an admin:** Growth → Season Dashboard → Leads donut: **one** "School Connect" row (about 550 + the
        `info:` number). Click it: the Total Leads list total equals the row. Paid donut: School Connect still adds up to the
        Paid card. Other sources look the same as before.
 
