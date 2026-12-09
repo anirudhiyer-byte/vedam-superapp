@@ -50,8 +50,9 @@ const MILESTONES = [
   { key: "enrolled", label: "Enroll" },
 ];
 
-// Campus is asked AFTER VSAT is cleared (not in the /vsat form). Same options as the form.
-const CAMPUSES = ["Ajeenkya DY Patil University — Pune", "Sushant University — Gurugram", "No preference"];
+// Campus is asked AFTER VSAT is cleared (not in the /vsat form). Same options as src/lib/vsat/stage-updates.ts.
+// "No preference" was removed (owner, 9 Dec 2026): a student must pick Pune or Gurugram.
+const CAMPUSES = ["Ajeenkya DY Patil University — Pune", "Sushant University — Gurugram"];
 
 function activeIndex(appl: string | undefined): number {
   if (appl === "enrolled") return 6;
