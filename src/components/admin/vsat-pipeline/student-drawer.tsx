@@ -9,7 +9,10 @@ import {
 import { StageBadge } from "./pipeline-panel";
 import type { Preview, Student, StudentComm, StudentExtras, TeamMember } from "./types";
 import { profileErrorText } from "@/lib/vsat/profile-prompt";
-import { interviewAnswerItems } from "@/lib/vsat/interview-form";
+import {
+  CAMPUS_MISSING_ERROR, CAMPUS_OPTIONS, CAMPUS_QUESTION_HELP, CAMPUS_QUESTION_TITLE, interviewAnswerItems, interviewCampusKey,
+  type InterviewCampus,
+} from "@/lib/vsat/interview-form";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
 import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
 
@@ -401,15 +404,18 @@ function InterviewSection({ s, roles, team, onDone }: { s: Student; roles: VsatR
       {iv && iv.weighted_avg !== null && <Grid items={interviewAnswerItems(iv)} />}
       {iv?.why_accept && <p><span className="text-xs text-vx-faint">Why should Vedam accept you: </span>{iv.why_accept}</p>}
       {canAssign && <AssignForm kind="interviewer" team={team} applicationId={s.profile.application_id} onDone={onDone} />}
-      {canForm && iv && <InterviewFormBox applicationId={s.profile.application_id} onDone={onDone} />}
+      {canForm && iv && <InterviewFormBox applicationId={s.profile.application_id} campus={s.profile.campus_applied} onDone={onDone} />}
       {canForm && iv && s.pipeline.status !== "absent" && <button className={ghost} onClick={markAbsent}>Student didn&apos;t join — mark absent</button>}
       <Msg text={msg} />
     </Section>
   );
 }
 
-function InterviewFormBox({ applicationId, onDone }: { applicationId: string; onDone: () => void }) {
+function InterviewFormBox({ applicationId, campus, onDone }: { applicationId: string; campus: string | null; onDone: () => void }) {
   const [supabase] = useState(() => createClient());
+  // 0210: no campus yet (empty or "No preference") → one more required question
+  const needCampus = interviewCampusKey(campus) === null;
+  const [pick, setPick] = useState<InterviewCampus | "">("");
   const [f, setF] = useState<InterviewForm>({ communication: null, logic: null, passion: null, achievements: null, why_program: null, cheating_seen: null, interviewer_verdict: "" });
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState<Record<string, string>>({});
@@ -427,7 +433,7 @@ function InterviewFormBox({ applicationId, onDone }: { applicationId: string; on
   );
 
   async function submit() {
-    const errs = interviewFormErrors(f);
+    const errs = [...(needCampus && !pick ? [CAMPUS_MISSING_ERROR] : []), ...interviewFormErrors(f)];
     if (errs.length) return setMsg(errs.join(" · "));
     const p: Record<string, unknown> = { application_id: applicationId, ...f };
     const rem = Object.fromEntries(Object.entries(remarks).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
@@ -439,6 +445,11 @@ function InterviewFormBox({ applicationId, onDone }: { applicationId: string; on
     for (const k of ["coding_talent", "cert_asked", "drop_year"]) if (extra[k] === "yes" || extra[k] === "no") p[k] = extra[k] === "yes";
     if (extra.financial_capability) p.financial_capability = extra.financial_capability;
     setBusy(true); setMsg("");
+    if (needCampus) {
+      const c = await supabase.rpc("vsat_set_student_campus", { p: { application_id: applicationId, campus: pick } });
+      // CAMPUS_ALREADY_SET = it was saved meanwhile (or by an earlier try); the database checks the campus again on submit
+      if (c.error && c.error.message !== "CAMPUS_ALREADY_SET") { setBusy(false); return setMsg(errorText(c.error.message)); }
+    }
     const { data, error } = await supabase.rpc("vsat_submit_interview", { p });
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
@@ -458,6 +469,15 @@ function InterviewFormBox({ applicationId, onDone }: { applicationId: string; on
   return (
     <div className="space-y-3 rounded-lg border border-vx-violet/30 p-3">
       <p className="text-xs font-semibold text-vx-violet-t">Interview form</p>
+      {needCampus && (
+        <label className="block text-xs text-vx-faint">{CAMPUS_QUESTION_TITLE} <span className="text-vx-red" aria-hidden>*</span>
+          <select className={input} value={pick} onChange={(e) => setPick(e.target.value as InterviewCampus | "")}>
+            <option value="">Pick…</option>
+            {CAMPUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+          <span className="mt-1 block">{CAMPUS_QUESTION_HELP}</span>
+        </label>
+      )}
       {PARTS.map(([k, label]) => (
         <div key={k} className="grid gap-2 sm:grid-cols-[1fr_auto]">
           <div>

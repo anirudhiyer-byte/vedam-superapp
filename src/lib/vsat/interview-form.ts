@@ -34,3 +34,25 @@ function answerText(v: unknown): string {
 export function interviewAnswerItems(iv: Record<string, unknown>): [string, string][] {
   return INTERVIEW_ANSWER_FIELDS.map(([key, label]) => [label, answerText(iv[key])]);
 }
+
+/**
+ * 0210: the student's campus is required before the interview is submitted (owner's decision, 9 Dec 2026). A student
+ * with no campus (empty or "No preference") gets one more question: the interviewer asks and picks Pune or Gurugram.
+ * The form saves it with vsat_set_student_campus, then submits; the database refuses the submit without a campus.
+ */
+export type InterviewCampus = "pune" | "gurugram";
+export const CAMPUS_QUESTION_TITLE = "Which campus will the student join?";
+export const CAMPUS_QUESTION_HELP = "The student hasn't picked a campus yet. Ask them during the interview. It is saved on the student's profile.";
+export const CAMPUS_OPTIONS: { value: InterviewCampus; label: string }[] = [
+  { value: "pune", label: "Pune (Ajeenkya DY Patil University)" },
+  { value: "gurugram", label: "Gurugram (Sushant University)" },
+];
+export const CAMPUS_MISSING_ERROR = "Campus: pick Pune or Gurugram";
+
+/** The database's rule (vsat__campus_key): the text contains "pune" or "gurugram", in any case. Anything else = no campus. */
+export function interviewCampusKey(v: string | null | undefined): InterviewCampus | null {
+  const s = String(v ?? "").toLowerCase();
+  if (s.includes("pune")) return "pune";
+  if (s.includes("gurugram")) return "gurugram";
+  return null;
+}
