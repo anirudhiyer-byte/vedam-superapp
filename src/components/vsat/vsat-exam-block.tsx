@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { mockSummary, formatMark, type MockSection } from "@/lib/vsat/mock-result";
 import { istParts, type ExamWindow, type OpenDate } from "@/lib/vsat/exam-window";
-import { AlertCircle, ArrowRight, Calendar, Check, ExternalLink, Info, Laptop, Lock, Target, TrendingUp, Wifi } from "./icons";
+import { AlertCircle, ArrowRight, Calendar, Check, ClipboardPen, ExternalLink, Info, Laptop, Lock, Target, TrendingUp, Wifi } from "./icons";
 
 /**
  * Post-payment exam sub-flow on the applicant dashboard (redesign, Dec 2026):
@@ -373,7 +373,7 @@ function CheckRow({ done, title, sub, action }: { done: boolean; title: string; 
 }
 
 /** A reminder, not tracked anywhere — an icon instead of a checkbox so it never looks un-done. */
-function TipRow({ icon, title, sub }: { icon: ReactNode; title: string; sub: string }) {
+function TipRow({ icon, title, sub }: { icon: ReactNode; title: string; sub: ReactNode }) {
   return (
     <li className="flex items-start gap-3.5 py-3">
       <span className="mt-px grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[7px] bg-[#f3ecfe] text-[#7312e0]">{icon}</span>
@@ -490,7 +490,8 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
           <ul className="divide-y divide-[#f0edf6]">
             <CheckRow done={formDone} title="Application form submitted" sub="Required to sit the VSAT"
               action={formDone ? undefined : <button onClick={onFillForm} className="mt-1.5 inline-flex items-center gap-1 text-[13px] font-semibold text-[#7312e0] hover:text-[#8a18ff]">Fill the form <ArrowRight size={14} /></button>} />
-            <CheckRow done={mockDone} title={mockDone ? "Mock test done" : "Mock test"}
+            {/* The mock is optional (the real exam never needs it), so it is a tip with an icon, not a tick box. */}
+            <TipRow icon={<ClipboardPen size={14} />} title={mockDone ? "Mock test done" : "Mock test"}
               sub={mockDone ? (score ? <>Score {formatMark(score.got)}{score.of ? ` / ${formatMark(score.of)}` : ""} · see your sections above</> : "Completed") : mockEnabled ? "Practice once before the real VSAT" : "Opens soon"} />
             <TipRow icon={<Laptop size={14} />} title="Laptop or desktop with a working webcam and mic" sub="Allow camera and mic access when the test asks" />
             <TipRow icon={<Wifi size={14} />} title="Stable internet and a quiet room" sub="Keep the test tab open until you submit" />
