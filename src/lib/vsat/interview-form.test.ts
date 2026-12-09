@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INTERVIEW_ANSWER_FIELDS, interviewAnswerItems } from "./interview-form";
+import { CAMPUS_OPTIONS, INTERVIEW_ANSWER_FIELDS, interviewAnswerItems, interviewCampusKey } from "./interview-form";
 
 describe("interviewAnswerItems (drawer: the other answers of a submitted interview)", () => {
   const full = {
@@ -37,5 +37,26 @@ describe("interviewAnswerItems (drawer: the other answers of a submitted intervi
     expect(items["Other exams"]).toBe("—");
     expect(items["JEE percentile"]).toBe("—");
     expect(items["Previous JEE (if drop year)"]).toBe("—");
+  });
+});
+
+describe("interviewCampusKey (0210): the same rule as the database's vsat__campus_key", () => {
+  it("knows the dashboard values and older texts", () => {
+    expect(interviewCampusKey("Ajeenkya DY Patil University — Pune")).toBe("pune");
+    expect(interviewCampusKey("Sushant University — Gurugram")).toBe("gurugram");
+    expect(interviewCampusKey("Gurugram (Sushant University)")).toBe("gurugram");
+    expect(interviewCampusKey("PUNE")).toBe("pune");
+  });
+  it("treats empty, missing and \"No preference\" as no campus (the form then asks)", () => {
+    expect(interviewCampusKey(null)).toBeNull();
+    expect(interviewCampusKey(undefined)).toBeNull();
+    expect(interviewCampusKey("")).toBeNull();
+    expect(interviewCampusKey("No preference")).toBeNull();
+  });
+  it("does not accept spellings the database does not accept", () => {
+    expect(interviewCampusKey("Gurgaon")).toBeNull();
+  });
+  it("offers exactly the two campuses the database saves", () => {
+    expect(CAMPUS_OPTIONS.map((o) => o.value)).toEqual(["pune", "gurugram"]);
   });
 });
