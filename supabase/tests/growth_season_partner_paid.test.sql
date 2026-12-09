@@ -128,10 +128,12 @@ begin
     -- ════ U. functions 0201 must NOT touch (md5 of their definitions on staging before 0201) ════
     -- growth_season_sources: 0207 changed it on purpose ("schoolconnect" = "school connect"), so its md5 is the 0207 one
     -- (was 4ce50fa6e7b0476ca35249cb9556ad6e before 0207). 0201 itself still does not touch it.
+    -- 0213 changed it again on purpose (new "Offline" category, helper growth__season_src), so its md5 is the 0213 one
+    -- (was 28d8aa28724162acffbe0bde247b3ee7 after 0207).
     select string_agg(x.f, ', ') into bad from (values
       ('growth_season_counts(jsonb)',                '4b991fe9268266db27f41ce9a3d7ac2a'),
       ('growth_season_drill(jsonb)',                 '7c72cf65ffac77000e4a91164dadbebc'),
-      ('growth_season_sources(jsonb)',               '28d8aa28724162acffbe0bde247b3ee7'),
+      ('growth_season_sources(jsonb)',               'e088f6e3aacdbd185f61a58057b78500'),
       ('growth__season_ids(text, date, date, date)', '7545d919a771fa3632e73324c1040b98')) x(f, m)
      where md5(pg_get_functiondef(('public.' || x.f)::regprocedure)) <> x.m;
     t_name := t_name || text 'U counts, drill, donut and season_ids are byte-for-byte unchanged'; t_det := t_det || coalesce(bad, 'none changed');
