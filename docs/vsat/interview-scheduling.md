@@ -226,6 +226,8 @@ column stays *Creating*.
    only), 0168 (the student sees the booking once it is sent), 0169 (Meet attendance and the team count at any
    stage), 0172 (VSAT Exam sheet columns + Exam Evaluation, see `exam-evaluation.md`) and 0173 (interview form = the
    Google Form, Interview table columns, Interview Evaluation, PI-cleared email, see `interview-evaluation.md`).
+   Then 0209: the student invite and reschedule emails say the Google Calendar invite comes from admissions@vedam.org
+   (changes only the untouched 0140 text; rollback in `supabase/rollback/0209_vsat_invite_admissions_line_down.sql`).
 2. Set the `ADMISSIONS_*` env in Vercel **Production** (`ADMISSIONS_INVITE_MODE=live`).
 3. Merge to `main` (the cron entry comes with `vercel.json`).
 4. In *VSAT → Comms*, check the six interview steps' copy, then turn them on and off test mode.
