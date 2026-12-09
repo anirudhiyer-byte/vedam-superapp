@@ -28,8 +28,8 @@ Done before this release (production data, 9 Dec, with the owner's OK): 3 test E
 removed with the existing admin **Delete lead** (audited in `vsat_admin_deletions`), and their 3 Listing rows were moved to
 Trash. Elevate-paid went 106 → 103.
 
-**Not in this release:** the migrations on `staging` only (for example 0208, 0209, 0210). This branch was cut from `main`.
-0211 does not need them (0210 on staging is a different change that took the number first; 0211 does not depend on it).
+**Not in this release:** the migrations on `staging` only (0208, 0209). This branch was cut from `main` (with `main` merged
+in on 9 Dec, which brought 0210, a different change that took that number first). 0211 needs none of them.
 
 ## 2. What was checked before writing this (9 Dec 2026)
 
