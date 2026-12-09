@@ -13,6 +13,11 @@ describe("validateStageUpdates (H-01: users can no longer write payment fields)"
     expect(validateStageUpdates({ exam_date_id: "not-a-uuid" })).toEqual({ ok: false, error: "invalid_value", field: "exam_date_id" });
     expect(validateStageUpdates({ campus_applied: "Hogwarts" })).toEqual({ ok: false, error: "invalid_value", field: "campus_applied" });
   });
+  it("campus: only Pune or Gurugram; \"No preference\" is refused (removed 9 Dec 2026)", () => {
+    expect(validateStageUpdates({ campus_applied: "Ajeenkya DY Patil University — Pune" }).ok).toBe(true);
+    expect(validateStageUpdates({ campus_applied: "Sushant University — Gurugram" }).ok).toBe(true);
+    expect(validateStageUpdates({ campus_applied: "No preference" })).toEqual({ ok: false, error: "invalid_value", field: "campus_applied" });
+  });
   it("rejects every payment field (the self-approval hole)", () => {
     for (const k of ["payment_stage_1", "payment_stage_2", "payment_stage_1_at", "payment_stage_2_at", "payment_status",
       "payment_amount", "payment_approved_date", "payment_fail_reason_1", "application_fee_amount", "order_id", "transaction_id",
