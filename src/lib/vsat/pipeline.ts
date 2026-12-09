@@ -106,6 +106,9 @@ const ERRORS: Record<string, string> = {
   WRONG_STAGE: "The student isn't at the right stage for this.",
   SLOT_TAKEN: "That person already has another student at this time.",
   CAMPUS_MISSING: "The student has no campus yet, so the scholarship can't be calculated.",
+  // interview campus (0210)
+  CAMPUS_REQUIRED: "Pick the student's campus (Pune or Gurugram) before submitting the interview.",
+  CAMPUS_ALREADY_SET: "The student already has a campus. Refresh the page to see it.",
   NO_OVERRIDE: "There's no override to remove.",
   NO_BAND: "This score doesn't fall in any scholarship band. Check the scholarship settings.",
   TOO_MANY_ROWS: "More than 5,000 students match. Narrow the filters and try again.",
