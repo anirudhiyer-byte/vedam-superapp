@@ -8,10 +8,11 @@
  * These helpers only filter, sort, add up, format and convert:
  *   • Campaign = the VSAT whose dates hold the Live Date (worked out by the database, never typed)
  *   • Serial No is a counter (1…N) in Live Date order, not a stored value
- *   • KPI cards follow the filtered rows: Touchpoints live + the all-time funnel totals
+ *   • KPI cards follow the filtered rows with the Performance rule: distinct UTM links + all-time totals once per UTM
  */
 import { tokenizeCsv } from "@/components/admin/communication/lib/csv-identifiers";
 import { CSV_MAX_ROWS, csvCell, fmtDate, splitTerms, type ConsColumn } from "./consultants";
+import { perfKpis } from "./schoolconnect-perf";
 
 export { CSV_MAX_ROWS, colKeyOf, fmtDate } from "./consultants";
 
@@ -109,14 +110,17 @@ export function sortRows(rows: ScRow[], s: Sort, serials: Map<string, number>): 
 // ───────────────────────────── KPI cards (School Connect Listing) ─────────────────────────────
 
 export type ScKpis = { touchpoints: number; signups: number; leads: number; applications: number; payments: number; enrollments: number };
-/** Cards add the filtered rows up (all-time totals); a UTM shared by two rows counts in both, like the CRM channels. */
+/**
+ * Cards follow the Performance rule (perfKpis), so the two pages always show the same totals:
+ * Touchpoints = distinct UTM links; All Time = each UTM key counted once. The auto rows (0205) give a UTM one row per
+ * VSAT, and those rows carry the same all-time people, so adding them up would count those people twice.
+ */
 export function kpis(rows: ScRow[]): ScKpis {
-  const k: ScKpis = { touchpoints: rows.length, signups: 0, leads: 0, applications: 0, payments: 0, enrollments: 0 };
-  for (const r of rows) {
-    k.signups += num(r.signups_all); k.leads += num(r.leads_all); k.applications += num(r.applications_all);
-    k.payments += num(r.payments_all); k.enrollments += num(r.enrollments_all);
-  }
-  return k;
+  const p = perfKpis(rows);
+  return {
+    touchpoints: p.touchpoints, signups: p.signupsAll, leads: p.leadsAll,
+    applications: p.appsAll, payments: p.payAll, enrollments: p.enrollments,
+  };
 }
 
 // ───────────────────────────── formatting ─────────────────────────────
