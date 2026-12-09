@@ -23,6 +23,8 @@ export type { OpenDate, ExamWindow };
 export const ui = {
   card: "rounded-[22px] border border-[#ece8f4] bg-white p-5 shadow-[0_1px_0_rgba(27,16,48,0.02),0_18px_40px_-30px_rgba(43,19,92,0.35)] sm:px-[26px] sm:py-6",
   btn: "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[12px] bg-[#8a18ff] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_18px_-10px_rgba(138,24,255,0.9)] transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2 disabled:opacity-50",
+  // a row's own action in "Before your exam" (Fill the form, Take mock test / View result): smaller than btn, outlined
+  btnRow: "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[#8a18ff]/30 bg-white px-3.5 py-2 text-[13px] font-semibold text-[#7312e0] transition hover:border-[#8a18ff]/60 hover:bg-[#f6f0ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40",
   btnLocked: "inline-flex cursor-not-allowed items-center justify-center gap-2 whitespace-nowrap rounded-[12px] border border-[#ece8f4] bg-[#f4f1f9] px-4 py-2.5 text-sm font-semibold text-[#a79fbd]",
   pillGreen: "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#e9f8f0] px-[11px] py-[5px] text-[12.5px] font-bold text-[#177a46]",
   pillViolet: "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f3ecfe] px-[11px] py-[5px] text-[12.5px] font-bold text-[#7312e0]",
@@ -363,31 +365,39 @@ function CheckRow({ done, title, sub, action }: { done: boolean; title: string; 
         {done ? <Check size={13} strokeWidth={2.8} /> : null}
         <span className="sr-only">{done ? "Done" : "Not done"}</span>
       </span>
-      <div className="min-w-0 flex-1">
-        <b className={`block text-sm font-bold ${done ? "text-[#3d3552]" : "text-[#1b1030]"}`}>{title}</b>
-        <span className="mt-0.5 block text-[12.5px] text-[#6c6485]">{sub}</span>
-        {action}
-      </div>
+      <RowBody title={<b className={`block text-sm font-bold ${done ? "text-[#3d3552]" : "text-[#1b1030]"}`}>{title}</b>} sub={sub} action={action} />
     </li>
+  );
+}
+
+/** Title + sub on the left, the row's own button on the right (under the text on phones). */
+function RowBody({ title, sub, action }: { title: ReactNode; sub: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="min-w-0">
+        {title}
+        <span className="mt-0.5 block text-[12.5px] text-[#6c6485]">{sub}</span>
+      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
   );
 }
 
 /** A reminder, not tracked anywhere — an icon instead of a checkbox so it never looks un-done. */
-function TipRow({ icon, title, sub }: { icon: ReactNode; title: string; sub: ReactNode }) {
+function TipRow({ icon, title, sub, action }: { icon: ReactNode; title: string; sub: ReactNode; action?: ReactNode }) {
   return (
     <li className="flex items-start gap-3.5 py-3">
       <span className="mt-px grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[7px] bg-[#f3ecfe] text-[#7312e0]">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <b className="block text-sm font-bold text-[#1b1030]">{title}</b>
-        <span className="mt-0.5 block text-[12.5px] text-[#6c6485]">{sub}</span>
-      </div>
+      <RowBody title={<b className="block text-sm font-bold text-[#1b1030]">{title}</b>} sub={sub} action={action} />
     </li>
   );
 }
 
-export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnabled, isAdmin, formDone, onFillForm, onChange }: {
+export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnabled, isAdmin, formDone, onFillForm, onGoToMock, onChange }: {
   app: Record<string, unknown>; dates: OpenDate[]; win: ExamWindow; now: number | null; launcher: Launcher;
-  examEnabled: boolean; mockEnabled: boolean; isAdmin: boolean; formDone: boolean; onFillForm: () => void; onChange: () => void;
+  examEnabled: boolean; mockEnabled: boolean; isAdmin: boolean; formDone: boolean; onFillForm: () => void;
+  /** scrolls to the Mock test card (below this card), where the mock is started and its result shown */
+  onGoToMock?: () => void; onChange: () => void;
 }) {
   const [supabase] = useState(() => createClient());
   const [pick, setPick] = useState<string>("");
@@ -489,10 +499,16 @@ export function SlotCard({ app, dates, win, now, launcher, examEnabled, mockEnab
           <p className="pb-1 pt-3 text-[13px] font-bold text-[#6c6485]">Before your exam</p>
           <ul className="divide-y divide-[#f0edf6]">
             <CheckRow done={formDone} title="Application form submitted" sub="Required to sit the VSAT"
-              action={formDone ? undefined : <button onClick={onFillForm} className="mt-1.5 inline-flex items-center gap-1 text-[13px] font-semibold text-[#7312e0] hover:text-[#8a18ff]">Fill the form <ArrowRight size={14} /></button>} />
-            {/* The mock is optional (the real exam never needs it), so it is a tip with an icon, not a tick box. */}
+              action={formDone ? undefined : <button onClick={onFillForm} className={ui.btnRow}>Fill the form <ArrowRight size={14} /></button>} />
+            {/* The mock is optional (the real exam never needs it), so it is a tip with an icon, not a tick box. Its button
+                goes to the Mock test card below: "Take mock test" before it is taken (Start is there), "View result" after;
+                no button while the mock is not open yet (same rule as the card's Start button). */}
             <TipRow icon={<ClipboardPen size={14} />} title={mockDone ? "Mock test done" : "Mock test"}
-              sub={mockDone ? (score ? <>Score {formatMark(score.got)}{score.of ? ` / ${formatMark(score.of)}` : ""} · see your sections above</> : "Completed") : mockEnabled ? "Practice once before the real VSAT" : "Opens soon"} />
+              sub={mockDone ? (score ? <>Score {formatMark(score.got)}{score.of ? ` / ${formatMark(score.of)}` : ""} · see your sections below</> : "Completed") : mockEnabled ? "Practice once before the real VSAT" : "Opens soon"}
+              action={!onGoToMock ? undefined
+                : mockDone ? <button onClick={onGoToMock} className={ui.btnRow}>View result <ArrowRight size={14} /></button>
+                : (mockEnabled || isAdmin) ? <button onClick={onGoToMock} className={ui.btnRow}>Take mock test <ArrowRight size={14} /></button>
+                : undefined} />
             <TipRow icon={<Laptop size={14} />} title="Laptop or desktop with a working webcam and mic" sub="Allow camera and mic access when the test asks" />
             <TipRow icon={<Wifi size={14} />} title="Stable internet and a quiet room" sub="Keep the test tab open until you submit" />
           </ul>
