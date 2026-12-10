@@ -176,15 +176,15 @@ begin
     -- ════ B. columns ════
     r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_list', '{}'));
     s := (select string_agg(v->>'key', ',' order by o) from jsonb_array_elements(r->'columns') with ordinality q(v, o) where (v->>'standard')::boolean);
-    tn := tn || text 'B the 17 standard columns, in order'; td := td || coalesce(s, r::text);
-    tp := tp || (s = 'serial_no,channel,live_link,utm_link,live_date,campaign,signups,leads,applications,payments,enrollments,signups_all,leads_all,applications_all,payments_all,enrollments_all,notes');
+    tn := tn || text 'B the 20 standard columns, in order (0222 added the 3 coupon columns)'; td := td || coalesce(s, r::text);
+    tp := tp || (s = 'serial_no,channel,live_link,utm_link,live_date,campaign,signups,leads,applications,payments,enrollments,signups_all,leads_all,applications_all,payments_all,enrollments_all,notes,coupon_code,apps_coupon,enr_coupon');
     tn := tn || text 'B Serial No starts hidden, every other column is shown';
     s := (select string_agg(v->>'key', ',') from jsonb_array_elements(r->'columns') v where (v->>'hidden')::boolean);
     td := td || coalesce(s, 'none'); tp := tp || (s = 'serial_no');
-    tn := tn || text 'B Channel, UTM Link and Live Date are required; 12 computed columns';
+    tn := tn || text 'B Channel, UTM Link and Live Date are required; 14 computed columns (0222: +2)';
     s := (select string_agg(v->>'key', ',' order by v->>'key') from jsonb_array_elements(r->'columns') v where (v->>'required')::boolean);
     td := td || coalesce(s, 'none');
-    tp := tp || (s = 'channel,live_date,utm_link' and (select count(*) from jsonb_array_elements(r->'columns') v where v->>'type' = 'computed') = 12);
+    tp := tp || (s = 'channel,live_date,utm_link' and (select count(*) from jsonb_array_elements(r->'columns') v where v->>'type' = 'computed') = 14);
 
     -- ════ C. save ════
     r := pg_temp.gsc_call(adm, pg_temp.gsc_rpc('growth_sc_save', jsonb_build_object('row', jsonb_build_object('utm_link', u1, 'live_date', '2091-01-10'))));
