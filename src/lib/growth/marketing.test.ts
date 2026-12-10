@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeSpan, adCards, bestV2l, countTicks, cplGuides, cumulative, nearestIndex, niceCeil, shortPlatform, csvToRows, errorText, fillWeeks, fmtCompact, groupTotals, highestL2p, importErrors, inRange, inflCards,
-  labelIndexes, lowestCpp, parseAmount, shareBar, matchesTerms, metrics, mondayOf, splitTerms, timingParts, totals, youTubeId,
+  aliasesByRow, labelIndexes, lastDays, lowestCpp, parseAliasInput, parseAmount, shareBar, unmatchedTotals, matchesTerms, metrics, mondayOf, splitTerms, timingParts, totals, youTubeId,
   type AdRow, type CustomColumn, type PerfRow, type PostRow,
 } from "./marketing";
 
@@ -223,5 +223,40 @@ describe("compare charts helpers", () => {
   it("shortPlatform: short labels for pins and dots", () => {
     expect(["Instagram Reel", "Instagram Story", "YouTube Shorts", "YouTube - Dedicated", "YouTube - Semi-Dedicated"].map(shortPlatform))
       .toEqual(["Reel", "Story", "Shorts", "YT Dedicated", "YT Semi-Dedicated"]);
+  });
+});
+
+describe("extra UTM keys + unmatched leads (0216)", () => {
+  it("parseAliasInput: one per line or comma, trimmed, blanks and repeats (any case) dropped", () => {
+    expect(parseAliasInput(" Google/VSAT_27_PMAX \n\n google/vsat_27_pmax , Paid/Meta/X\n")).toEqual(["Google/VSAT_27_PMAX", "Paid/Meta/X"]);
+    expect(parseAliasInput("")).toEqual([]);
+    expect(parseAliasInput(" \n , ")).toEqual([]);
+  });
+  it("aliasesByRow: groups by row in order, skips bad entries", () => {
+    const m = aliasesByRow([
+      { row_id: "r1", alias_key: "a" }, { row_id: "r2", alias_key: "b" }, { row_id: "r1", alias_key: "c" },
+      { row_id: 5 as unknown as string, alias_key: "x" }, null as unknown as { row_id: string; alias_key: string },
+    ]);
+    expect(m.get("r1")).toEqual(["a", "c"]);
+    expect(m.get("r2")).toEqual(["b"]);
+    expect(m.size).toBe(2);
+    expect(aliasesByRow(null).size).toBe(0);
+  });
+  it("unmatchedTotals: adds up the keys", () => {
+    const k = (leads: number, payments: number) => ({ key: "k", leads, payments, enrollments: 0, first_date: null, last_date: null, suggest: [] });
+    expect(unmatchedTotals([k(9, 0), k(6, 1)])).toEqual({ keys: 2, leads: 15, payments: 1, enrollments: 0 });
+    expect(unmatchedTotals([])).toEqual({ keys: 0, leads: 0, payments: 0, enrollments: 0 });
+  });
+  it("lastDays: IST dates, inclusive of today", () => {
+    // 10 Dec 2026, 20:00 UTC = 11 Dec 01:30 IST
+    expect(lastDays(30, new Date("2026-12-10T20:00:00Z"))).toEqual({ from: "2026-11-12", to: "2026-12-11" });
+    expect(lastDays(1, new Date("2026-12-10T06:00:00Z"))).toEqual({ from: "2026-12-10", to: "2026-12-10" });
+  });
+  it("errorText: alias codes become plain sentences", () => {
+    expect(errorText("ALIAS_TAKEN")).toMatch(/another row/);
+    expect(errorText("ALIAS_OWN_KEY")).toMatch(/own UTM link/);
+    expect(errorText("ALIAS_IS_ROW_KEY")).toMatch(/UTM link of another row/);
+    expect(errorText("ALIAS_TOO_MANY")).toMatch(/at most 5/);
+    expect(errorText("BAD_VALUE: keys")).toBe("Extra UTM keys has a value that is not allowed.");
   });
 });
