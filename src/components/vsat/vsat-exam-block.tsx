@@ -23,8 +23,8 @@ export type { OpenDate, ExamWindow };
 export const ui = {
   card: "rounded-[22px] border border-[#ece8f4] bg-white p-5 shadow-[0_1px_0_rgba(27,16,48,0.02),0_18px_40px_-30px_rgba(43,19,92,0.35)] sm:px-[26px] sm:py-6",
   btn: "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[12px] bg-[#8a18ff] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_18px_-10px_rgba(138,24,255,0.9)] transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2 disabled:opacity-50",
-  // a row's own action in "Before your exam" (Fill the form, Take mock test / View result): smaller than btn, outlined
-  btnRow: "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[#8a18ff]/30 bg-white px-3.5 py-2 text-[13px] font-semibold text-[#7312e0] transition hover:border-[#8a18ff]/60 hover:bg-[#f6f0ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40",
+  // a row's own action in "Before your exam" (Fill the form, Take mock test / View result): smaller than btn, same filled colour
+  btnRow: "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] border border-transparent bg-[#8a18ff] px-3.5 py-2 text-[13px] font-semibold text-white shadow-[0_6px_14px_-10px_rgba(138,24,255,0.9)] transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2",
   btnLocked: "inline-flex cursor-not-allowed items-center justify-center gap-2 whitespace-nowrap rounded-[12px] border border-[#ece8f4] bg-[#f4f1f9] px-4 py-2.5 text-sm font-semibold text-[#a79fbd]",
   pillGreen: "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#e9f8f0] px-[11px] py-[5px] text-[12.5px] font-bold text-[#177a46]",
   pillViolet: "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f3ecfe] px-[11px] py-[5px] text-[12.5px] font-bold text-[#7312e0]",
