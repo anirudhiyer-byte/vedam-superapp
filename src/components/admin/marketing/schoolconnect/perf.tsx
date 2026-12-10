@@ -139,7 +139,7 @@ function Value({ v, color }: { v: string | null; color: string }) {
   return <div ref={ref} className={`vvp-v${v === null ? " ld" : ""}`} style={{ color: v === null ? undefined : color }} title={v ?? undefined}>{v ?? "…"}</div>;
 }
 
-function Card({ label, sub, v, color, icon, onClick }: { label: string; sub?: string; v: string | null; color: string; icon?: IconName; onClick?: () => void }) {
+export function Card({ label, sub, v, color, icon, onClick }: { label: string; sub?: string; v: string | null; color: string; icon?: IconName; onClick?: () => void }) {
   const style = { ["--k" as string]: color } as CSSProperties;
   const body = (
     <>
