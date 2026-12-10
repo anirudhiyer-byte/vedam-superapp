@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMPUS_OPTIONS, INTERVIEW_ANSWER_FIELDS, interviewAnswerItems, interviewCampusKey } from "./interview-form";
+import { CAMPUS_OPTIONS, INTERVIEW_ANSWER_FIELDS, JEE_RESULT_KEYS, interviewAnswerItems, interviewCampusKey, isJeeZero } from "./interview-form";
 
 describe("interviewAnswerItems (drawer: the other answers of a submitted interview)", () => {
   const full = {
@@ -58,5 +58,16 @@ describe("interviewCampusKey (0210): the same rule as the database's vsat__campu
   });
   it("offers exactly the two campuses the database saves", () => {
     expect(CAMPUS_OPTIONS.map((o) => o.value)).toEqual(["pune", "gurugram"]);
+  });
+});
+
+describe("isJeeZero (0215): 0 is not a JEE result", () => {
+  it("only JEE and JEE Maths, only exactly 0", () => {
+    expect(JEE_RESULT_KEYS).toEqual(["jee_pct", "jee_maths_pct"]);
+    expect(isJeeZero("jee_pct", 0)).toBe(true);
+    expect(isJeeZero("jee_maths_pct", 0)).toBe(true);
+    expect(isJeeZero("jee_pct", 0.01)).toBe(false);
+    expect(isJeeZero("expected_jee_pct", 0)).toBe(false);
+    expect(isJeeZero("class12_pct", 0)).toBe(false);
   });
 });
