@@ -179,6 +179,8 @@ const LABELS: Record<string, string> = {
   cs_weightage_pct: "Scholarship as per weightage", cs_jee_pct: "Scholarship as per JEE Mains", cs_max_pct: "Max scholarship",
   // 0193: the sheets' last three columns, written by admissions (student drawer)
   cs_confirmation: "Confirmation", cs_additional_comments: "Additional comments", cs_proposed_fee: "Proposed fee",
+  // 0217: the counsellor's Override % (special cases), shown next to sir's ±5
+  cs_override_pct: "Override % (special case)", cs_override_reason: "Reason for the override",
   // 0189: sir's offer-letter columns ("Selected For Counselling" sheet)
   ol_date_increase: "OL date increase (days)", seat_block_status: "Seat block status", seat_block_date: "Seat block date (IST)",
   ol_reminder_1: "OL reminder 1", ol_reminder_2: "OL reminder 2", ol_cancelled: "OL cancelled",
@@ -279,7 +281,9 @@ export const COUNSELLING_SHEET_COLUMNS = [
   "class10_percentage", "gender", "vps_effective", "class12_percentage", "interview_score", "pi_score_x20", "entrance_percentile",
   "iv_passion", "iv_cs_x20", "iv_logic", "iv_lr_x20", "jee_main_maths_percentile", "class10_maths_percentage", "class12_maths_percentage",
   // Scholarship Score, Interviewer, Verdict, Category, Award, Actual Awarded (with the counsellor's ±5), the counsellor's answers
-  "cs_score", "interviewer", "interview_verdict", "counselling_category", "counselling_calculated_pct", "cs_adjust_pct", "counselling_pct",
+  // 0217: the Override % and its reason between the ±5 and the final %
+  "cs_score", "interviewer", "interview_verdict", "counselling_category", "counselling_calculated_pct", "cs_adjust_pct",
+  "cs_override_pct", "cs_override_reason", "counselling_pct",
   "cs_feedback", "cs_parent_present", "cs_connected_students", "cs_heard_from", "cs_remarks", "cs_submitted_at",
   // 0189: the offer letter (sheet columns AU–BB)
   "offer_released_at", "offer_expires_at", "ol_date_increase", "seat_block_status", "seat_block_date", "ol_reminder_1", "ol_reminder_2",

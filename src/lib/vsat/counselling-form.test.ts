@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { awardedPct, counsellingPayload, type CounsellingFormInput } from "./counselling-form";
 import { adjustment, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share } from "./counselling-evaluation";
+import { finalPct, parseOverride } from "./counselling-form";
 
 const blank: CounsellingFormInput = { feedback: "", parentPresent: "", connected: "", heardFrom: "", remarks: "", adjust: "", adjustReason: "" };
 
@@ -93,5 +94,45 @@ describe("counselling setup checks (0184)", async () => {
   it("offline date: the email's words", () => {
     expect(offlineDateText("2026-11-28")).toBe("Sat, 28 Nov 2026");
     expect(offlineDateText("bad")).toBe("bad");
+  });
+});
+
+describe("the counsellor's Override % (0217)", () => {
+  it("parses the box: blank = no override; whole 0–100 only", () => {
+    expect(parseOverride("")).toBeNull();
+    expect(parseOverride("   ")).toBeNull();
+    expect(parseOverride(undefined)).toBeNull();
+    expect(parseOverride(" 45 ")).toBe(45);
+    expect(parseOverride("0")).toBe(0);
+    expect(parseOverride("100")).toBe(100);
+    for (const bad of ["101", "-1", "52.5", "abc", "1e1", "+5", "50%"]) expect(parseOverride(bad)).toBe("bad");
+  });
+  it("an override goes as override_pct + override_reason (trimmed); the adjustment is left out", () => {
+    const r = counsellingPayload("APP-1", { ...blank, adjust: "0", override: " 48 ", overrideReason: "  Sibling at Vedam  " });
+    expect(r).toEqual({ ok: true, adjust: 0, payload: { application_id: "APP-1", override_pct: 48, override_reason: "Sibling at Vedam" } });
+  });
+  it("an override needs a reason of 3 or more characters, and at most 500", () => {
+    expect(counsellingPayload("A", { ...blank, override: "48" })).toMatchObject({ ok: false });
+    expect(counsellingPayload("A", { ...blank, override: "48", overrideReason: " ab " })).toMatchObject({ ok: false });
+    expect(counsellingPayload("A", { ...blank, override: "48", overrideReason: "x".repeat(501) })).toMatchObject({ ok: false });
+    expect(counsellingPayload("A", { ...blank, override: "48", overrideReason: "abc" }).ok).toBe(true);
+  });
+  it("the ±5 and an override together are refused before the database sees them", () => {
+    const r = counsellingPayload("A", { ...blank, adjust: "3", adjustReason: "x", override: "48", overrideReason: "special" });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toMatch(/not both/);
+  });
+  it("a bad override is refused; a reason with no override % is not sent", () => {
+    expect(counsellingPayload("A", { ...blank, override: "52.5", overrideReason: "special" }).ok).toBe(false);
+    expect(counsellingPayload("A", { ...blank, override: "101", overrideReason: "special" }).ok).toBe(false);
+    const r = counsellingPayload("A", { ...blank, override: "", overrideReason: "typed but no %" });
+    expect(r).toEqual({ ok: true, adjust: 0, payload: { application_id: "A" } });
+  });
+  it("the final % shown = the override when given, else formula + adjustment", () => {
+    expect(finalPct(60, 0, 48)).toBe(48);
+    expect(finalPct(60, 0, 0)).toBe(0);
+    expect(finalPct(60, 3, null)).toBe(63);
+    expect(finalPct(null, 0, 40)).toBe(40);
+    expect(finalPct(null, 0, null)).toBeNull();
   });
 });

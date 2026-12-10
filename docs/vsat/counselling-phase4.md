@@ -100,8 +100,9 @@ The student drawer → **The counselling call**:
 | Came to know about Vedam from? | text (up to 300 characters) |
 | Counsellor remarks | text (up to 2,000 characters) |
 | Adjustment | −5 to +5 whole percentage points on the formula's %, with a reason (needed if not 0) |
+| Override % (0217) | special cases only: any whole % from 0 to 100 that replaces the formula's %, with a reason (3–500 characters); not together with an adjustment |
 
-The form shows the scholarship awarded (formula % + adjustment, kept within 0–100), and from the programme fee the
+The form shows the scholarship awarded (the override if one is given, else formula % + adjustment, kept within 0–100), and from the programme fee the
 scholarship amount, the 1st-year scholarship (÷ 4) and the fee after scholarship. All the answers are optional, as in
 the sheet. The form is saved once. The stage does not move.
 
@@ -205,6 +206,34 @@ admissions can edit them in the student drawer (Counselling & scholarship → "S
   the table, filters and a counsellor's view, the drawer's read. `vsat_grid`, `vsat_grid_counsellor`,
   `vsat_scholarship_columns` and `vsat_counselling_offline` pass too. Unit: `counselling-notes.test.ts`, `grid.test.ts`.
 - Production (only with the owner's OK): apply **0193** after 0192.
+
+## Override % for special cases (0217, owner's decision 10 Dec)
+
+Counsellors keep sir's rule (formula % ± 5) and also get an **Override %** for special cases. The table shows both,
+so anyone can see when sir's rule was bypassed.
+
+- The override is any whole % from 0 to 100 and always needs a reason (3–500 characters). It replaces the formula's %;
+  it is never sent together with an adjustment (**OVERRIDE_WITH_ADJUST**). Leave it empty to use the formula.
+- Final % = the override when given, else formula % + adjustment. The formula's % is still saved (Calculated %).
+- Counselling table: **Override % (special case)** and **Reason for the override**, between the counsellor's adjustment
+  and the final %. Everyone opens the Counselling table on the default columns once more (`v7`).
+- The drawer shows "Override" and "Reason for the override" once the form is saved.
+- Rows saved with production's 0215 override (10 Dec: a final % typed by the counsellor, with a reason) are moved into
+  the override columns when 0217 runs, so they show as an override, not as an adjustment. The final % does not change.
+
+| Object | What |
+|---|---|
+| `counselling_assignments` | + `override_pct` (whole 0–100), `override_reason` (3–500 characters); both or neither (check constraint) |
+| `vsat_submit_counselling` | the 0186 body + `override_pct` / `override_reason` (same rights, still saved once, stage not moved) |
+| `vsat__grid_catalog` / `vsat__grid` | patched in place: + `cs_override_pct`, `cs_override_reason` (Counselling group, not filterable, like the adjustment) |
+
+- Rollback: `supabase/rollback/0217_vsat_counselling_override_pct_down.sql` (puts back the 0186 body and the 0193 grid
+  bodies, moves an override's reason to `actual_reason`, drops the two columns; the final % stays). Tested on staging:
+  up → down (md5 of the three functions and their ACLs matched the snapshot, columns gone) → up.
+- Tests: `supabase/tests/vsat_counselling_override_pct.test.sql` (staging, 38/38): shape and rights, every refusal,
+  override / ±5 / neither saves, the table, the 0215 data step, rollback and re-apply. Unit: `counselling-form.test.ts`,
+  `grid.test.ts`.
+- Production (only with the owner's OK): apply **0217** in Release A after 0184–0193 and the percentile re-apply.
 
 ## Database (0184)
 
