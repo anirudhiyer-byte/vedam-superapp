@@ -51,6 +51,16 @@ declare
                         {"category":3,"min_score":0,"max_score":70,"steps":2,"min_award":5,"max_award":20}]';
 begin
   begin -- rolled back at the end (ZDONE)
+    -- 0221 changed the default slab (10 Dec 2026). This test checks numbers worked out on sir's old sheets, so it puts the
+    -- old default slab back for this run only (everything here is rolled back at the end).
+    update public.vsat_scholarship_bands sb0
+       set steps = oldslab.steps, min_award = oldslab.min_award, max_award = oldslab.max_award
+      from (values ('pune', 1, 3, 90, 100), ('pune', 2, 3, 75, 85), ('pune', 3, 3, 60, 70), ('pune', 4, 2, 50, 55),
+                   ('pune', 5, 2, 35, 45), ('pune', 6, 2, 30, 35), ('pune', 7, 3, 15, 25), ('pune', 8, 2, 5, 10),
+                   ('gurugram', 1, 2, 95, 100), ('gurugram', 2, 2, 85, 90), ('gurugram', 3, 2, 75, 80), ('gurugram', 4, 2, 65, 70),
+                   ('gurugram', 5, 2, 55, 60), ('gurugram', 6, 2, 45, 50), ('gurugram', 7, 3, 30, 40), ('gurugram', 8, 5, 5, 25))
+           oldslab(campus, category, steps, min_award, max_award)
+     where sb0.exam_date_id is null and sb0.campus = oldslab.campus and sb0.category = oldslab.category;
     adm := pg_temp.mk_user('zztest-set-admin@example.invalid');
     insert into public.user_roles (user_id, role) values (adm, 'admin');
     staff := pg_temp.mk_user('zztest-set-staff@vedam.org');       -- @vedam.org but not an admin
