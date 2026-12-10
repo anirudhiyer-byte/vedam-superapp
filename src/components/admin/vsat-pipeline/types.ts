@@ -67,6 +67,8 @@ export type Student = {
     heard_from?: string | null; adjust_pct?: number | null; counsellor_remarks?: string | null; meet_mode?: string | null;
     /** 0186: the sheet's "Offline Form Filled" */
     offline_form_filled?: boolean | null;
+    /** 0217: the counsellor's Override % (special cases) and why */
+    override_pct?: number | null; override_reason?: string | null;
     /** Profile analyser (0085): AI briefing for the counsellor, saved by the server only. */
     profile_analysis?: { text?: unknown; generated_at?: unknown; model?: unknown } | null;
   });

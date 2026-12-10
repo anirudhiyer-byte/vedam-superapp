@@ -311,3 +311,22 @@ describe("Counselling table: Confirmation, Additional comments, Proposed fee (01
     expect(formatValue("text", "cs_additional_comments", "Father will call back")).toBe("Father will call back");
   });
 });
+
+describe("Counselling table: the counsellor's Override % (0217)", () => {
+  it("shows Override % and its reason between the ±5 and the final %, once each", () => {
+    const c = DEFAULT_COLUMNS.couns;
+    const at = (k: string) => c.indexOf(k);
+    expect(at("cs_adjust_pct")).toBeLessThan(at("cs_override_pct"));
+    expect(at("cs_override_pct")).toBeLessThan(at("cs_override_reason"));
+    expect(at("cs_override_reason")).toBeLessThan(at("counselling_pct"));
+    expect(c.filter((k) => k === "cs_override_pct" || k === "cs_override_reason")).toHaveLength(2);
+  });
+  it("labels and cells: a plain %, the reason as written, empty when no override", () => {
+    expect(columnLabel("cs_override_pct")).toBe("Override % (special case)");
+    expect(columnLabel("cs_override_reason")).toBe("Reason for the override");
+    expect(formatValue("num", "cs_override_pct", 48)).toBe("48%");
+    expect(formatValue("num", "cs_override_pct", 0)).toBe("0%");
+    expect(formatValue("num", "cs_override_pct", null)).toBe("—");
+    expect(formatValue("text", "cs_override_reason", "Sibling at Vedam")).toBe("Sibling at Vedam");
+  });
+});

@@ -173,6 +173,8 @@ const ERRORS: Record<string, string> = {
   CAMPUS_ALREADY_SET: "The student already has a campus. Refresh the page to see it.",
   // counselling (0145)
   ALREADY_COUNSELLED: "This student's counselling is already saved.",
+  // counselling override (0217)
+  OVERRIDE_WITH_ADJUST: "Use the ±5 adjustment or the override, not both. Set the adjustment to 0 to override.",
   NO_COUNSELLING: "There's no counselling session booked for this student.",
   // offers (0144)
   NO_SCHOLARSHIP: "Save the counselling first: the offer needs the scholarship %.",
@@ -218,6 +220,8 @@ const FIELD_LABEL: Record<string, string> = {
   zoom_link: "Zoom link", date: "Date", mode: "Mode", feedback: "Counsellor feedback", parent_present: "Parent present",
   connected_students: "Already connected with existing students", heard_from: "Came to know about Vedam from",
   adjust_pct: "Adjustment", adjust_reason: "Reason for the adjustment",
+  // 0217
+  override_pct: "Override %", override_reason: "Reason for the override",
   // 0188
   arpu_target: "ARPU target", locked: "Lock",
   // 0189

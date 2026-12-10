@@ -20,8 +20,8 @@ import { NotesBox } from "./counselling-tools";
 import { STAGES_WITH_EMAIL, sendStageEmailsNow } from "@/lib/vsat/stage-notices-client";
 import { TRACKS } from "@/lib/vsat/tracks";
 import {
-  ADJUST_MAX, ADJUST_MIN, COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, HEARD_FROM_MAX, PARENT_LABEL, PARENT_PRESENT, REMARKS_MAX, awardedPct,
-  counsellingPayload, type CounsellingFormInput, type CounsellorFeedback, type ParentPresent,
+  ADJUST_MAX, ADJUST_MIN, COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, HEARD_FROM_MAX, OVERRIDE_MAX, OVERRIDE_MIN, OVERRIDE_REASON_MAX, PARENT_LABEL,
+  PARENT_PRESENT, REMARKS_MAX, counsellingPayload, finalPct, parseOverride, type CounsellingFormInput, type CounsellorFeedback, type ParentPresent,
 } from "@/lib/vsat/counselling-form";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
 import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
@@ -420,9 +420,12 @@ function CounsellingSection({ s, roles, team, onDone }: { s: Student; roles: Vsa
         ["Step", show(c.chosen_step, "%")], ["Calculated %", show(c.calculated_pct, "%")],
         // 0184: the counsellor's ±5 sits between the formula's % and the awarded one
         ...(c.submitted_at ? [["Counsellor adjustment", c.adjust_pct ? `${c.adjust_pct > 0 ? "+" : ""}${c.adjust_pct}%` : "None"] as [string, ReactNode]] : []),
+        // 0217: the counsellor's Override % (special cases) replaces the formula's %
+        ...(c.override_pct !== null && c.override_pct !== undefined ? [["Override", `${c.override_pct}%`] as [string, ReactNode]] : []),
         ["Final %", show(c.actual_pct ?? c.scholarship_pct, "%")],
       ]} />}
       {c?.actual_reason && <p className="text-xs text-vx-mut">Reason for the counsellor&apos;s adjustment: “{c.actual_reason}”</p>}
+      {c?.override_reason && <p className="text-xs text-vx-mut">Reason for the override: “{c.override_reason}”</p>}
       {/* 0184: the sheet's counsellor answers, once the form is saved */}
       {c?.submitted_at && <Grid items={[
         ["Counsellor feedback", show(c.counsellor_feedback ? FEEDBACK_LABEL[c.counsellor_feedback as CounsellorFeedback] ?? c.counsellor_feedback : null)],
@@ -509,7 +512,9 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
   const [supabase] = useState(() => createClient());
   const [pre, setPre] = useState<Preview | null>(null);
   // 0184: the "Selected for counselling" sheet's counsellor columns, and the counsellor's −5 … +5 on the formula's %
-  const [f, setF] = useState<CounsellingFormInput>({ feedback: "", parentPresent: "", connected: "", heardFrom: "", remarks: "", adjust: "0", adjustReason: "", offlineForm: "" });
+  // 0217: or an Override % for special cases (any whole % from 0 to 100, with a reason), never with the ±5
+  const [f, setF] = useState<CounsellingFormInput>({ feedback: "", parentPresent: "", connected: "", heardFrom: "", remarks: "", adjust: "0", adjustReason: "", offlineForm: "",
+    override: "", overrideReason: "" });
   const set = <K extends keyof CounsellingFormInput>(k: K, v: CounsellingFormInput[K]) => { setF((x) => ({ ...x, [k]: v })); setMsg(""); };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -530,7 +535,10 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
   })());
   const adjNum = Number(f.adjust.trim().replace(/^\+/, "") || "0");
   const adjOk = Number.isInteger(adjNum) && adjNum >= ADJUST_MIN && adjNum <= ADJUST_MAX;
-  const awarded = adjOk ? awardedPct(calc, adjNum) : null;
+  const ovrTyped = (f.override ?? "").trim() !== "";
+  const ovr = parseOverride(f.override);
+  const ovrNum = ovr === "bad" ? null : ovr;
+  const awarded = adjOk && ovr !== "bad" ? finalPct(calc, adjNum, ovrNum) : null;
   const fee = Number(pre?.programme_fee);
 
   async function submit() {
@@ -541,9 +549,9 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
     const { data, error } = await supabase.rpc("vsat_submit_counselling", { p: chk.payload });
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
-    const d = data as { actual_pct: number };
+    const d = data as { actual_pct: number; override_pct?: number | null };
     // 0166: saving does not move the stage (admissions moves it by hand)
-    setMsg(`Saved ✓ Scholarship ${d.actual_pct}%`);
+    setMsg(`Saved ✓ Scholarship ${d.actual_pct}%${d.override_pct !== null && d.override_pct !== undefined ? " (override)" : ""}`);
     onDone();
   }
 
@@ -597,15 +605,29 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
       <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
         <label className="block text-xs text-vx-faint">Adjustment (−5 to +5)
           <input className={cx(input, "mt-1 tabular-nums")} type="number" step={1} min={ADJUST_MIN} max={ADJUST_MAX} inputMode="numeric"
-            value={f.adjust} onChange={(e) => set("adjust", e.target.value)} />
+            value={f.adjust} onChange={(e) => set("adjust", e.target.value)} disabled={ovrTyped} />
         </label>
         <label className="block text-xs text-vx-faint">Why (needed if the adjustment is not 0)
           <input className={cx(input, "mt-1")} maxLength={500} value={f.adjustReason} onChange={(e) => set("adjustReason", e.target.value)} disabled={adjOk && adjNum === 0} />
         </label>
       </div>
+      {/* 0217: the Override % for special cases: replaces the formula's %, never together with the ±5 */}
+      <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+        <label className="block text-xs text-vx-faint">Override % (special case)
+          <input className={cx(input, "mt-1 tabular-nums")} type="number" step={1} min={OVERRIDE_MIN} max={OVERRIDE_MAX} inputMode="numeric"
+            value={f.override ?? ""} onChange={(e) => set("override", e.target.value)} disabled={adjOk && adjNum !== 0} />
+        </label>
+        <label className="block text-xs text-vx-faint">Why (needed for an override)
+          <input className={cx(input, "mt-1")} maxLength={OVERRIDE_REASON_MAX} value={f.overrideReason ?? ""} onChange={(e) => set("overrideReason", e.target.value)} disabled={!ovrTyped} />
+        </label>
+      </div>
+      <p className="text-xs text-vx-faint">
+        {adjOk && adjNum !== 0 ? "To override, set the adjustment to 0 first." : "Leave the override empty to use the formula (± the adjustment)."}
+      </p>
       <p className="text-sm text-vx-ink tabular-nums">
         Scholarship awarded: <b className="font-semibold">{awarded === null ? "—" : `${awarded}%`}</b>
-        {awarded !== null && adjNum !== 0 && <span className="text-xs text-vx-faint"> (formula {calc}% {adjNum > 0 ? "+" : "−"} {Math.abs(adjNum)})</span>}
+        {awarded !== null && ovrNum === null && adjNum !== 0 && <span className="text-xs text-vx-faint"> (formula {calc}% {adjNum > 0 ? "+" : "−"} {Math.abs(adjNum)})</span>}
+        {awarded !== null && ovrNum !== null && <span className="text-xs text-vx-faint"> (override; formula {calc === null ? "—" : `${calc}%`})</span>}
         {awarded !== null && Number.isFinite(fee) && fee > 0 && (
           <span className="block text-xs text-vx-faint">
             Scholarship ₹{Math.round(fee * awarded / 100).toLocaleString("en-IN")} · 1st year ₹{Math.round(fee * awarded / 100 / 4).toLocaleString("en-IN")} · fee after scholarship ₹{Math.round(fee - fee * awarded / 100).toLocaleString("en-IN")}
