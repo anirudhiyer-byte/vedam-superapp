@@ -4,7 +4,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as RKeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import {
-  anyFilter, cellText, filterRows, fmtInt, FUNNEL_KEYS, isDraggable, isSystem, kpis, nextSort, NO_FILTERS, optionsOf, serialsOf,
+  anyFilter, cellText, COUPON_KEYS, filterRows, fmtInt, FUNNEL_KEYS, isDraggable, isSystem, kpis, nextSort, NO_FILTERS, optionsOf, serialsOf,
   sortRows, valueOf, type Filters, type ScColumn, type ScList, type ScRow, type Sort,
 } from "@/lib/growth/schoolconnect";
 import { call, type Client } from "./api";
@@ -14,7 +14,7 @@ import { Icon } from "../consultants/icons";
 /**
  * Growth → Marketing Channels → School Connect Channel → Listing. Admin only.
  * Rows, live attribution (the 5-step sign-up funnel, In Window + All Time) and the column list come from growth_sc_list
- * (migration 0144); every write goes through an admin-checked growth_sc_* RPC.
+ * (migration 0144) plus the coupon counts (0222); every write goes through an admin-checked growth_sc_* RPC.
  */
 
 type View = "active" | "trash";
@@ -156,7 +156,7 @@ export function SchoolConnectListing({ sb }: { sb: Client }) {
       <div className="vcn-filters vsc-filters" role="search">
         <div className="vcn-search">
           <Icon n="search" />
-          <input className="vcn-in" type="search" placeholder="Search channel, campaign, UTM, live link… (comma for multiple)" aria-label="Search channel, campaign, UTM, live link"
+          <input className="vcn-in" type="search" placeholder="Search channel, campaign, UTM, live link, coupon… (comma for multiple)" aria-label="Search channel, campaign, UTM, live link, coupon"
             value={f.q} onChange={(e) => setF((x) => ({ ...x, q: e.target.value }))} maxLength={500} />
         </div>
         {campaignOpts.length > 0 && (
@@ -486,6 +486,9 @@ function Cell({ c, r, serial }: { c: ScColumn; r: ScRow; serial?: number }): Rea
   const v = valueOf(r, c.key, serial);
   if (FUNNEL_KEYS.has(c.key)) {
     if (r.utm_link?.trim()) return <span className="vcn-via"><span className="vcn-num">{Number(v ?? 0).toLocaleString("en-IN")}</span><small>via UTM</small></span>;
+  }
+  if (COUPON_KEYS.has(c.key) && r.coupon_code?.trim()) {
+    return <span className="vcn-via"><span className="vcn-num">{Number(v ?? 0).toLocaleString("en-IN")}</span><small>via coupon</small></span>;
   }
   if (v === null || v === "") return <span className="vcn-dash">—</span>;
   if (c.key === "utm_link") return <span className="vcn-utm">{String(v)}</span>;
