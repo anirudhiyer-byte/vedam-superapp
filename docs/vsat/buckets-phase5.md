@@ -10,6 +10,26 @@ From the owner's review (24 Nov 2026, transcript) and decisions (25 Nov).
 - **Lock** a VSAT, so changes made later do not touch it.
 - **Tiles** for Pune ARPU, Gurugram ARPU and overall ARPU. They change as the buckets change, and only that campus's students are recalculated.
 
+## New slab for both campuses (0221, 10 Dec 2026)
+
+Sir's new slab ("Buckets Pune", columns J–O) is now the default for **both campuses**. The score ranges are unchanged; the awards and Gurugram's bucket counts changed:
+
+| Category | Score | Buckets | Award |
+|---|---|---|---|
+| 1 | 95–100 | 3 | 50–60% |
+| 2 | 90–95 | 3 | 40–50% |
+| 3 | 85–90 | 3 | 35–45% |
+| 4 | 80–85 | 2 | 30–35% |
+| 5 | 75–80 | 2 | 25–30% |
+| 6 | 70–75 | 2 | 20–25% |
+| 7 | 65–70 | 3 | 10–20% |
+| 8 | 0–65 | 2 | 5–10% |
+
+- Every category follows the 5-points rule, so the Pune category 5 problem below is gone.
+- Everyone not counselled yet gets the new slab. Saved counselling forms and sent offers keep their %. A VSAT with its own buckets keeps them.
+- The JEE floor (98.5+ → 70%, 97+ → 60%, 95+ → 50%, 93+ → 40%, 90+ → 30%) and the +10 achievements bonus did not change. A JEE floor can now be above the top category (60%).
+- The section below describes the old sheets (before 0221). Its tests now set up the old slab inside their own run.
+
 ## Checked against sir's sheet (0187)
 
 - 21 sample students from "Selected For Counselling Pune / GGN" were run through the engine. Score and category matched 21/21.
