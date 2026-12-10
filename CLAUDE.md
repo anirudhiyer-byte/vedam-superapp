@@ -25,6 +25,14 @@ pnpm build         # needs network for next/font (Google Fonts)
 
 DB tests: `supabase/tests/*.test.sql`. Paste into the **staging** SQL editor (or run through the Supabase MCP). Each file rolls itself back and returns one row per test (`test | pass | detail`).
 
+## Playbooks & working rules
+
+- Design / architecture work → read `docs/playbooks/saas-playbook.md`. DB / API / auth / payment work → read `docs/playbooks/test-security.md`. Read only the one the task needs, not both.
+- Before code: state the data structure / approach, why, and its time complexity.
+- After work, 2 lines: what was built + outcome (test results; anything unchecked = "verify nahi kiya"), and which files changed how.
+- Decide yourself inside the scope. Ask only before commit/push, for production, or when something is out of scope.
+- Find repo facts (patterns, file paths) yourself; don't ask the owner.
+
 ## PeerPath ("Talk to a Senior") — current rules
 
 - Pages are admin-only while `PEERPATH_LIVE = false` in `src/lib/peerpath/gate.ts`. Don't flip it without the owner.
