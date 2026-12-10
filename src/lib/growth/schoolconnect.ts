@@ -9,6 +9,8 @@
  *   • Campaign = the VSAT whose dates hold the Live Date (worked out by the database, never typed)
  *   • Serial No is a counter (1…N) in Live Date order, not a stored value
  *   • KPI cards follow the filtered rows with the Performance rule: distinct UTM links + all-time totals once per UTM
+ *   • Coupon (migration 0222): a typed Coupon Code and two worked-out counts, Applications (Coupon) and Enrollments
+ *     (Coupon) = students who paid the VSAT fee with that coupon and are not already counted by UTM (as Consultants)
  */
 import { tokenizeCsv } from "@/components/admin/communication/lib/csv-identifiers";
 import { CSV_MAX_ROWS, csvCell, fmtDate, splitTerms, type ConsColumn } from "./consultants";
@@ -23,11 +25,13 @@ export type ScRow = {
   extra: Record<string, string>; created_at: string; updated_at: string; deleted_at: string | null; utm_key: string | null;
   signups: number; leads: number; applications: number; payments: number; enrollments: number;
   signups_all: number; leads_all: number; applications_all: number; payments_all: number; enrollments_all: number;
+  /** 0222. Optional so the Performance helpers (which never read them) and older payloads still fit; missing = none / 0. */
+  coupon_code?: string | null; apps_coupon?: number; enr_coupon?: number;
 };
 export type ScList = { rows: ScRow[]; counts: { active: number; trash: number }; columns: ScColumn[] };
 
 /** Columns the team can type (row dialog, bulk update, CSV). Serial No, Campaign and the funnel counts are worked out. */
-export const EDITABLE_STD = ["channel", "live_link", "utm_link", "live_date", "notes"] as const;
+export const EDITABLE_STD = ["channel", "live_link", "utm_link", "live_date", "notes", "coupon_code"] as const;
 export const isSystem = (c: ScColumn) => c.standard;
 /** A column can be dragged unless it is worked out (Serial No, Campaign, the funnel counts) or hidden. */
 export const isDraggable = (c: ScColumn) => !c.hidden && c.type !== "computed";
@@ -37,6 +41,8 @@ export const FUNNEL_KEYS = new Set([
   "signups", "leads", "applications", "payments", "enrollments",
   "signups_all", "leads_all", "applications_all", "payments_all", "enrollments_all",
 ]);
+/** The coupon count columns (0222), each shown with a "via coupon" note when the row has a coupon. */
+export const COUPON_KEYS = new Set(["apps_coupon", "enr_coupon"]);
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -55,7 +61,8 @@ export function valueOf(r: ScRow, key: string, serial?: number): string | number
     case "signups": case "leads": case "applications": case "payments": case "enrollments":
     case "signups_all": case "leads_all": case "applications_all": case "payments_all": case "enrollments_all":
       return num(r[key]);
-    case "channel": case "live_link": case "utm_link": case "live_date": case "notes": return r[key] ?? null;
+    case "apps_coupon": case "enr_coupon": return num(r[key]);
+    case "channel": case "live_link": case "utm_link": case "live_date": case "notes": case "coupon_code": return r[key] ?? null;
     default: {
       const v = r.extra?.[key];
       return v === undefined || v === "" ? null : v;
@@ -69,14 +76,14 @@ export type Filters = { q: string; campaign: string; channel: string };
 export const NO_FILTERS: Filters = { q: "", campaign: "", channel: "" };
 export const anyFilter = (f: Filters) => !!(f.q || f.campaign || f.channel);
 
-/** Search fields: channel, campaign, UTM, live link. Comma = any of several terms. Campaign and Channel dropdowns narrow further. */
+/** Search fields: channel, campaign, UTM, live link, coupon. Comma = any of several terms. Campaign and Channel dropdowns narrow further. */
 export function filterRows(rows: ScRow[], f: Filters): ScRow[] {
   const terms = splitTerms(f.q);
   return rows.filter((r) => {
     if (f.campaign && r.campaign !== f.campaign) return false;
     if (f.channel && r.channel !== f.channel) return false;
     if (!terms.length) return true;
-    const hay = [r.channel, r.campaign, r.utm_link, r.live_link].map((v) => (v == null ? "" : String(v).toLowerCase()));
+    const hay = [r.channel, r.campaign, r.utm_link, r.live_link, r.coupon_code].map((v) => (v == null ? "" : String(v).toLowerCase()));
     return terms.some((t) => hay.some((h) => h.includes(t)));
   });
 }
@@ -156,6 +163,7 @@ const ALIASES: Record<string, string> = {
   "utm": "utm_link", "utm link": "utm_link", "utm url": "utm_link", "link": "utm_link", "url": "utm_link",
   "live date": "live_date", "date": "live_date", "event date": "live_date",
   "notes": "notes", "note": "notes", "remarks": "notes",
+  "coupon": "coupon_code", "coupon code": "coupon_code", "discount coupon": "coupon_code",
 };
 export type CsvParsed = { headers: string[]; records: string[][]; guess: string[] };
 export const importTargets = (columns: ScColumn[]) => columns.filter((c) => c.type !== "computed");
@@ -216,7 +224,7 @@ export function mappingErrors(mapping: string[], columns: ScColumn[], mode: "add
 // ───────────────────────────── errors ─────────────────────────────
 
 const FIELD: Record<string, string> = {
-  channel: "Channel", live_link: "Live Link", utm_link: "UTM Link", live_date: "Live Date", notes: "Notes", label: "Column name",
+  channel: "Channel", live_link: "Live Link", utm_link: "UTM Link", live_date: "Live Date", notes: "Notes", coupon_code: "Coupon Code", label: "Column name",
 };
 
 export function scError(raw: string | null | undefined, detail?: string | null, labelOf: (k: string) => string | undefined = () => undefined): string {
