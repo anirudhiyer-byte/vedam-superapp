@@ -2,13 +2,16 @@
  * VSAT profile analyser · the prompt (step 6).
  *
  * The text is the "Profile Analyzer" gen() prompt from the VSAT Student Details sheet, kept as it is,
- * with three changes:
+ * with four changes:
  *   - "Until May 2026" becomes the coming board-results year, so the rule stays right every season.
  *   - the student data sits between clear markers, and the model is told to treat it as data only
  *     (the student's own answers are free text and could contain instructions).
  *   - Phase 7 (sir's review, 24 Nov 2026): the summary is "not biased towards making it look positive, neither negative",
  *     a logical, rational, structured analysis. The sheet's "slightly conservative — avoid over-optimism" line is replaced
  *     by that; everything else stays as in the sheet.
+ *   - 0218 (10 Dec 2026): the sheet's fixed VSAT scales (Maths / 25, Reasoning / 15, CS / 10) are for the old 50-mark paper.
+ *     The current VSAT is in marks out of 200, so every score is judged against the maximum sent with it, and the old
+ *     scales apply only to an old 50-mark paper (an AI briefing called a real 101 / 200 "101 out of 50, impossible").
  * Fields come from the database (vsat_profile_start, migration 0085) as [label, value] pairs.
  */
 
@@ -61,9 +64,8 @@ Important evaluation rules:
 - If the gap between 10th and 12th graduation years is more than 2 years, explicitly highlight this as a gap year and assess its impact.
 - Until May ${y}, students may mark 12th-related scores (Score/Slabs, Math Score in XIIth) as 0 because boards are not completed. Do NOT treat these zeros as poor academic performance.
 - Guesstimate and Logical Reasoning scores are out of 5 — evaluate proportionally.
-- VSAT Maths: number of correct answers out of 25.
-- VSAT Logical & Verbal Reasoning: number of correct answers out of 15.
-- VSAT Learnability (CS): number of correct answers out of 10.
+- VSAT Score and VSAT section marks are given as "marks out of the maximum" (the current VSAT is out of 200). Judge each one against the maximum shown with it. A section shown without a maximum is judged only against the VSAT Score and the VSAT Percentage, never against a fixed scale.
+- Only for an older 50-mark VSAT paper (VSAT Score out of 50), these scales apply: VSAT Maths: number of correct answers out of 25. VSAT Logical & Verbal Reasoning: number of correct answers out of 15. VSAT Learnability (CS): number of correct answers out of 10.
 - VPS Score is out of 10 and is a weighted representation of VSAT performance — interpret it critically, not generously.
 
 Every parameter listed in the student data must be considered in the evaluation. The final profile should feel like a real admissions counsellor's internal assessment — fair, grounded, and decision-oriented, not aspirational.
