@@ -86,6 +86,13 @@ export const NUMBER_QUESTIONS = [
 ] as const;
 export type NumberKey = (typeof NUMBER_QUESTIONS)[number]["key"];
 
+/**
+ * JEE results the scholarship formula reads. 0 is not a JEE result: a student who has not taken JEE is N/A (0215; the
+ * database also reads a 0 as "not taken").
+ */
+export const JEE_RESULT_KEYS: readonly NumberKey[] = ["jee_pct", "jee_maths_pct"];
+export const JEE_ZERO_HINT = "0 is not a JEE result. Tick N/A if the student has not taken JEE";
+
 export const FINANCIAL_TITLE = "Financial Capability";
 export const FINANCIAL_HELP =
   "Choose the option that best describes the student's ability to afford Vedam's ₹18L tuition over 4 years. Consider income, profession, financial conversations during the interview, and interest in loans/scholarships.";
@@ -191,6 +198,7 @@ export function buildInterviewRequest(applicationId: string, f: InterviewFormSta
       const v = Number(t);
       if (!t) errors.push(`${noNa(q.title)}: enter a number or tick N/A`);
       else if (!/^\d{1,3}(\.\d{1,2})?$/.test(t) || !Number.isFinite(v) || v < 0 || v > 100) errors.push(`${noNa(q.title)}: a number from 0 to 100`);
+      else if (v === 0 && JEE_RESULT_KEYS.includes(q.key)) errors.push(`${noNa(q.title)}: ${JEE_ZERO_HINT}`);
       else p[q.key] = v;
     }
   }
