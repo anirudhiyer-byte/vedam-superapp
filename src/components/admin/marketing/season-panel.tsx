@@ -8,6 +8,7 @@ import {
   type Counts, type DrillKind, type DrillResult, type SortState,
 } from "@/lib/growth/season";
 import { SOURCE_FILTER_COL } from "@/lib/growth/season-sources";
+import { conversionPct, costPer, fmtInr, fmtPct, parseSpend, type SeasonSpend } from "@/lib/growth/season-spend";
 import { CSS, rpc } from "./shared";
 import { SeasonSources } from "./season-sources";
 import { SeasonPaid } from "./season-paid";
@@ -17,9 +18,12 @@ type Preset = { value: string; label: string };
 
 /**
  * Growth → Overview → Season Dashboard.
- * Three cards (Total Leads / Paid Applications / Enrolments) and the list behind each one.
+ * Three cards (Total Leads / Paid Applications / Enrolments) and the list behind each one, then a Total Spend card.
  * Numbers and lists come from growth_season_counts / growth_season_drill (migration 0108): admin only, checked in the
  * database, one shared definition so a card and its list cannot disagree. The browser never touches the tables.
+ * Total Spend comes from growth_season_spend (0225): the five marketing channels added up for the same window.
+ * CPL / CPP / CPE (under Leads / Paid / Enrolments) and the Leads → Paid and Paid → Enrolments percentages are
+ * worked out here from those two answers (src/lib/growth/season-spend.ts).
  * Layout, card effects and the list popup follow the CRM's Season Dashboard (colours stay on the staging palette).
  */
 
@@ -30,6 +34,7 @@ const Svg = ({ children, size = 16 }: { children: ReactNode; size?: number }) =>
 const IUsers = () => <Svg size={18}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></Svg>;
 const ICard = () => <Svg size={18}><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /></Svg>;
 const IGrad = () => <Svg size={18}><path d="M22 10v6M2 10l10-5 10 5-10 5z" /><path d="M6 12v5c3 3 9 3 12 0v-5" /></Svg>;
+const IRupee = () => <Svg size={18}><path d="M6 3h12" /><path d="M6 8h12" /><path d="m6 13 8.5 8" /><path d="M6 13h3" /><path d="M9 13c6.667 0 6.667-10 0-10" /></Svg>;
 const ICal = () => <Svg size={18}><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></Svg>;
 const ISearch = () => <Svg><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></Svg>;
 const IDown = () => <Svg><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></Svg>;
@@ -37,11 +42,18 @@ const IUp = () => <Svg size={13}><path d="m18 15-6-6-6 6" /></Svg>;
 const IChev = () => <Svg size={13}><path d="m6 9 6 6 6-6" /></Svg>;
 const ISpin = ({ size = 16 }: { size?: number }) => <span className="sd-spin" style={{ width: size, height: size }} aria-hidden="true" />;
 
-const CARDS: { kind: DrillKind; label: string; accent: string; icon: ReactNode }[] = [
-  { kind: "leads", label: "Total Leads", accent: "var(--violet)", icon: <IUsers /> },
-  { kind: "paid", label: "Paid Applications", accent: "#fb923c", icon: <ICard /> },
-  { kind: "enrolled", label: "Enrolments", accent: "var(--cyan)", icon: <IGrad /> },
+// cost = the cost-per line under the card's number (spend ÷ that card's count)
+const CARDS: { kind: DrillKind; label: string; accent: string; icon: ReactNode; cost: string; costFull: string }[] = [
+  { kind: "leads", label: "Total Leads", accent: "var(--violet)", icon: <IUsers />, cost: "CPL", costFull: "Cost per lead" },
+  { kind: "paid", label: "Paid Applications", accent: "#fb923c", icon: <ICard />, cost: "CPP", costFull: "Cost per paid application" },
+  { kind: "enrolled", label: "Enrolments", accent: "var(--cyan)", icon: <IGrad />, cost: "CPE", costFull: "Cost per enrolment" },
 ];
+const SPEND_ACCENT = "#34d399";
+// the percentage shown between two cards: this card's count ÷ the count of the card before it
+const CONV: Partial<Record<DrillKind, { of: DrillKind; label: string }>> = {
+  paid: { of: "leads", label: "Leads to Paid" },
+  enrolled: { of: "paid", label: "Paid to Enrolments" },
+};
 const META = Object.fromEntries(CARDS.map((c) => [c.kind, c])) as Record<DrillKind, (typeof CARDS)[number]>;
 
 const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -74,7 +86,11 @@ export function SeasonPanel() {
   const [open, setOpen] = useState<DrillKind | null>(null);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [hover, setHover] = useState<string | null>(null); // a source hovered in the donut or the paid bars (shared)
+  const [spend, setSpend] = useState<SeasonSpend | null>(null);
+  const [spendLoading, setSpendLoading] = useState(true);
+  const [spendErr, setSpendErr] = useState("");
   const seq = useRef(0);
+  const spendSeq = useRef(0);
 
   useEffect(() => {
     const t = setTimeout(() => { setFrom(dFrom); setTo(dTo); }, 250);
@@ -106,10 +122,29 @@ export function SeasonPanel() {
     });
   }, [sb, from, to, campaignId, rangeError, tick]);
 
+  // Total Spend for the same window (its own call: the three cards keep working if this one fails)
+  useEffect(() => {
+    if (rangeError) { setSpendLoading(false); setSpendErr(""); setSpend(null); return; }
+    const id = ++spendSeq.current;
+    setSpendLoading(true); setSpendErr("");
+    void rpc<unknown>(sb, "growth_season_spend", buildCountsPayload({ from, to, campaignId })).then((r) => {
+      if (id !== spendSeq.current) return; // an older answer arrived late
+      setSpendLoading(false);
+      if (r.error) { setSpendErr(seasonError(r.code)); setSpend(null); return; }
+      const v = parseSpend(r.data);
+      if (!v) { setSpendErr("Something went wrong. Please try again."); setSpend(null); return; }
+      setSpend(v);
+    });
+  }, [sb, from, to, campaignId, rangeError, tick]);
+
   const locked = !!campaignId && !!counts?.locked;
   const ready = !!counts && !loading && !err && !rangeError;
   const campName = campaigns.find((c) => c.id === campaignId)?.name ?? counts?.campaign ?? "";
   const num = (k: DrillKind) => (k === "leads" ? counts?.leads : k === "paid" ? counts?.paid : counts?.enrolled) ?? 0;
+  // spend and counts must both be on screen (and for the same window) before a cost-per number is shown
+  const spendReady = ready && !!spend && !spendLoading && !spendErr;
+  const costText = (k: DrillKind) => (spendReady ? fmtInr(costPer(spend?.spend, num(k))) : loading || spendLoading ? "…" : "—");
+  const convText = (k: DrillKind, of: DrillKind) => (ready ? fmtPct(conversionPct(num(k), num(of))) : loading ? "…" : "—");
 
   return (
     <div className="mk-wrap">
@@ -118,7 +153,7 @@ export function SeasonPanel() {
       <div className="mk-page sd-page">
         <div className="sd-head">
           <h1 className="sd-title">Season Dashboard</h1>
-          <p className="sd-sub">3 metrics · click any card to drill into rows</p>
+          <p className="sd-sub">4 metrics · click Leads, Paid or Enrolments to drill into rows</p>
         </div>
 
         <div className="sd-bar" role="group" aria-label="Season filters">
@@ -162,15 +197,40 @@ export function SeasonPanel() {
         )}
 
         <div className="sd-cards" aria-busy={loading}>
-          {CARDS.map((c) => (
-            <button key={c.kind} type="button" className="sd-card" style={{ ["--sd-a" as string]: c.accent }} disabled={!ready}
-              onClick={() => { setPreset(null); setOpen(c.kind); }} aria-label={ready ? `${c.label}: ${fmt(num(c.kind))}. Open the list.` : `${c.label}: not available`}>
+          {CARDS.map((c) => {
+            const conv = CONV[c.kind];
+            return (
+              <div key={c.kind} className="sd-cw">
+                {conv && (
+                  <span className="sd-conv" title={`${conv.label}: ${META[c.kind].label} ÷ ${META[conv.of].label}`} aria-label={`${conv.label}: ${convText(c.kind, conv.of)}`}>
+                    <i aria-hidden="true">→</i>{convText(c.kind, conv.of)}
+                  </span>
+                )}
+                <button type="button" className="sd-card" style={{ ["--sd-a" as string]: c.accent }} disabled={!ready}
+                  onClick={() => { setPreset(null); setOpen(c.kind); }}
+                  aria-label={ready ? `${c.label}: ${fmt(num(c.kind))}. ${c.costFull}: ${costText(c.kind)}. Open the list.` : `${c.label}: not available`}>
+                  <span className="sd-line" aria-hidden="true" />
+                  <span className="sd-chead"><span className="sd-cl">{c.label}</span><span className="sd-ci">{c.icon}</span></span>
+                  <span className="sd-cv">{loading ? "…" : counts ? fmt(num(c.kind)) : "—"}</span>
+                  <span className="sd-cost" title={`${c.costFull} = Total Spend ÷ ${c.label}`}><b>{c.cost}</b>{costText(c.kind)}</span>
+                  <span className="sd-chint">Click to drill into rows →</span>
+                </button>
+              </div>
+            );
+          })}
+          <div className="sd-cw sd-cw-spend">
+            <div className="sd-card sd-static" style={{ ["--sd-a" as string]: SPEND_ACCENT }} role="group" aria-busy={spendLoading}
+              aria-label={spend && !spendLoading && !spendErr ? `Total Spend: ${fmtInr(spend.spend)}` : "Total Spend: not available"}>
               <span className="sd-line" aria-hidden="true" />
-              <span className="sd-chead"><span className="sd-cl">{c.label}</span><span className="sd-ci">{c.icon}</span></span>
-              <span className="sd-cv">{loading ? "…" : counts ? fmt(num(c.kind)) : "—"}</span>
-              <span className="sd-chint">Click to drill into rows →</span>
-            </button>
-          ))}
+              <span className="sd-chead"><span className="sd-cl">Total Spend</span><span className="sd-ci"><IRupee /></span></span>
+              <span className="sd-cv">{rangeError ? "—" : spendLoading ? "…" : spend && !spendErr ? fmtInr(spend.spend) : "—"}</span>
+              {spendErr ? (
+                <span className="sd-serr" role="alert">{spendErr} <button type="button" className="sd-retry" onClick={() => setTick((t) => t + 1)}>Try again</button></span>
+              ) : (
+                <span className="sd-cost sd-note">Ads + Influencers + Telegram + Vedantu + Consultants</span>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="sd-src2">
@@ -401,14 +461,25 @@ const SD_CSS = `
 .sd-camp{min-width:200px;max-width:100%;font-size:13px;font-weight:700;min-height:35px;padding:8px 12px;border-color:rgba(251,146,60,.3);border-radius:10px;cursor:pointer;transition:none}
 .sd-camp:focus{border-color:rgba(251,146,60,.6)}
 .sd-cards{display:grid;grid-template-columns:1fr;gap:16px}
+.sd-cw{position:relative;display:flex;min-width:0}
+.sd-cw>.sd-card{flex:1;min-width:0}
+/* the percentage between two cards: on the gap above the card when stacked, on the gap to its left when side by side */
+.sd-conv{position:absolute;z-index:1;top:-8px;left:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;background:var(--bg2);border:1px solid rgba(130,150,255,.3);font-size:11px;font-weight:800;line-height:1.3;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;cursor:help}
+.sd-conv i{font-style:normal;color:var(--mut);transform:rotate(90deg)}
 .sd-card{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px;text-align:left;font-family:inherit;color:inherit;cursor:pointer;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:16px;padding:16px;transition:transform .15s cubic-bezier(.4,0,.2,1),border-color .15s cubic-bezier(.4,0,.2,1)}
-.sd-card:hover:not(:disabled){transform:translateY(-2px);border-color:rgba(130,150,255,.3)}
+.sd-card:hover:not(:disabled):not(.sd-static){transform:translateY(-2px);border-color:rgba(130,150,255,.3)}
 .sd-card:disabled{cursor:default;opacity:.7}
 .sd-line{position:absolute;inset:0 0 auto 0;height:2px;opacity:.75;background:linear-gradient(90deg,transparent,var(--sd-a),transparent)}
 .sd-chead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .sd-cl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .sd-ci{display:grid;color:var(--sd-a);opacity:.5}
 .sd-cv{font-family:var(--mk-head);font-weight:800;font-size:32px;line-height:1.1;letter-spacing:-.02em;color:var(--sd-a);font-variant-numeric:tabular-nums}
+.sd-cost{display:flex;align-items:baseline;gap:6px;font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;min-height:18px}
+.sd-cost b{font-size:10px;font-weight:700;letter-spacing:.12em;color:var(--mut)}
+.sd-note{font-size:11px;font-weight:600;color:var(--mut);line-height:1.4}
+.sd-static{cursor:default}
+.sd-serr{font-size:12px;font-weight:600;color:#ffd4dc;line-height:1.5}
+.sd-retry{font:inherit;font-weight:700;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
 .sd-chint{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);opacity:0;transition:opacity .15s;min-height:15px;line-height:15px}
 .sd-card:hover:not(:disabled) .sd-chint,.sd-card:focus-visible .sd-chint{opacity:1}
 .sd-err{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;cursor:default}
@@ -458,8 +529,15 @@ const SD_CSS = `
   .sd-dh{padding:24px 48px 16px 24px}
   .sd-tb{padding:12px 24px}.sd-foot{padding:12px 24px}
 }
-/* 3 cards from 1024 (the CRM goes to 3 at 768 and clips the numbers there) */
-@media (min-width:1024px){.sd-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* 3 cards from 1024 (the CRM goes to 3 at 768 and clips the numbers there); Total Spend takes the row below them */
+@media (min-width:1024px){
+  .sd-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sd-cw-spend{grid-column:1/-1}
+  .sd-conv{top:0;left:-8px}
+  .sd-conv i{transform:none}
+}
+/* all 4 in one row when there is room for the ₹ number */
+@media (min-width:1500px){.sd-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.sd-cw-spend{grid-column:auto}}
 /* "Leads by campaign source" donut + "Paid by application source" bars: side by side on wide screens, stacked below that */
 .sd-src2{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch}
 /* side by side, the donut card is half as wide: its list goes under the donut so the numbers are not cut off */
