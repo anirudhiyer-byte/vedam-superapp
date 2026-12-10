@@ -100,6 +100,9 @@ declare
   pub text[] := array['growth_cons_list', 'growth_cons_save', 'growth_cons_bulk_update', 'growth_cons_trash', 'growth_cons_purge',
                       'growth_cons_import', 'growth_cons_col_add', 'growth_cons_col_update', 'growth_cons_col_unhide_all',
                       'growth_cons_col_order', 'growth_cons_col_remove'];
+  -- the 7 private helpers of 0130, by name (0131 adds 4 more growth__cons_* helpers, checked in growth_consultants_performance)
+  prv text[] := array['growth__cons_attr', 'growth__cons_extra', 'growth__cons_ids', 'growth__cons_obj', 'growth__cons_purge_old',
+                      'growth__cons_save', 'growth__cons_utm_owner'];
 begin
   begin -- rolled back at the end (ZDONE)
     if coalesce((select value from public.app_flags where key = 'environment'), '') <> 'staging' then
@@ -128,10 +131,13 @@ begin
        and p.prosecdef and p.proconfig = array['search_path=""']
        and has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute');
     tn := tn || text 'A all 11 RPCs: SECURITY DEFINER, search_path empty, authenticated only'; td := td || n::text; tp := tp || (n = 11);
-    select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'growth\_\_cons\_%'
+    select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (prv)
        and p.proconfig = array['search_path=""']
        and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute');
     tn := tn || text 'A all 7 private helpers: search_path empty, no browser access'; td := td || n::text; tp := tp || (n = 7);
+    select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'growth\_\_cons\_%'
+       and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'));
+    tn := tn || text 'A no growth__cons_* helper (0130 or later) is callable from the browser'; td := td || n::text; tp := tp || (n = 0);
     select count(*) into n from pg_class c where c.oid in ('public.growth_cons_rows'::regclass, 'public.growth_cons_columns'::regclass)
        and c.relrowsecurity and not exists (select 1 from pg_policy pl where pl.polrelid = c.oid)
        and not has_table_privilege('anon', c.oid, 'select') and not has_table_privilege('authenticated', c.oid, 'select')
