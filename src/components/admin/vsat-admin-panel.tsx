@@ -116,6 +116,7 @@ const GROWTH: Group[] = [
     ] },
     { id: "schoolconnect", label: "School Connect", icon: ICON.schoolconnect, live: true, sub: [
       { label: "School Connect Listing", page: "listing" }, { label: "School Connect Performance", page: "perf" },
+      { label: "BDM Coupons", page: "bdm" },
     ] },
     { id: "cons", label: "Consultants Channel", icon: ICON.cons, live: true, sub: [
       { label: "Consultant Listing", page: "listing" }, { label: "Consultant Performance", page: "perf" },
@@ -215,7 +216,7 @@ export function VsatAdminPanel({ wheebox, staff, vsatRoles }: { wheebox: Wheebox
       }
       if (active.id === "tele") return <div className="vp-scroll"><TelegramPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
       if (active.id === "vedantu") return <div className="vp-scroll"><VedantuPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
-      if (active.id === "schoolconnect") return <div className="vp-scroll"><SchoolConnectPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
+      if (active.id === "schoolconnect") return <div className="vp-scroll"><SchoolConnectPanel key={active.page} page={active.page === "perf" || active.page === "bdm" ? active.page : "listing"} /></div>;
       if (active.id === "cons") return <div className="vp-scroll"><ConsultantsPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
       if (active.file) return <iframe title={active.title} src={`/growth/${active.file}#page=${active.page ?? ""}`} className="vp-frame" />;
       return <Placeholder title={active.title} kind="growth" />;
