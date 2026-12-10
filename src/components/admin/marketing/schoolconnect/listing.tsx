@@ -4,7 +4,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as RKeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import {
-  anyFilter, cellText, COUPON_KEYS, filterRows, fmtInt, FUNNEL_KEYS, isDraggable, isSystem, kpis, nextSort, NO_FILTERS, optionsOf, serialsOf,
+  anyFilter, cellText, couponOf, COUPON_KEYS, filterRows, fmtInt, FUNNEL_KEYS, isDraggable, isSystem, kpis, nextSort, NO_FILTERS, optionsOf, serialsOf,
   sortRows, valueOf, type Filters, type ScColumn, type ScList, type ScRow, type Sort,
 } from "@/lib/growth/schoolconnect";
 import { call, type Client } from "./api";
@@ -14,7 +14,7 @@ import { Icon } from "../consultants/icons";
 /**
  * Growth → Marketing Channels → School Connect Channel → Listing. Admin only.
  * Rows, live attribution (the 5-step sign-up funnel, In Window + All Time) and the column list come from growth_sc_list
- * (migration 0144) plus the coupon counts (0222); every write goes through an admin-checked growth_sc_* RPC.
+ * (migration 0144) plus the coupon counts (0222; the BDM coupon when none is typed, 0224); every write goes through an admin-checked growth_sc_* RPC.
  */
 
 type View = "active" | "trash";
@@ -487,8 +487,13 @@ function Cell({ c, r, serial }: { c: ScColumn; r: ScRow; serial?: number }): Rea
   if (FUNNEL_KEYS.has(c.key)) {
     if (r.utm_link?.trim()) return <span className="vcn-via"><span className="vcn-num">{Number(v ?? 0).toLocaleString("en-IN")}</span><small>via UTM</small></span>;
   }
-  if (COUPON_KEYS.has(c.key) && r.coupon_code?.trim()) {
+  if (COUPON_KEYS.has(c.key) && couponOf(r)) {
     return <span className="vcn-via"><span className="vcn-num">{Number(v ?? 0).toLocaleString("en-IN")}</span><small>via coupon</small></span>;
+  }
+  if (c.key === "coupon_code") {
+    const cp = couponOf(r);
+    if (!cp) return <span className="vcn-dash">—</span>;
+    return r.coupon_code?.trim() ? <span>{cp}</span> : <span title="BDM coupon from Exam Center → Coupons">{cp}</span>;
   }
   if (v === null || v === "") return <span className="vcn-dash">—</span>;
   if (c.key === "utm_link") return <span className="vcn-utm">{String(v)}</span>;
