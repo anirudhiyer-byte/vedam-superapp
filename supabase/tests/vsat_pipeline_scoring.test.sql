@@ -77,10 +77,24 @@ begin
     end if;
   end loop;
   t_name := t_name || text 'Scholarship score and category match VSAT-14 sheet for every counselled student'; t_pass := t_pass || (bad = 0 and n = 21); t_det := t_det || format('%s/%s %s', n - bad, n, left(bads, 400));
-  r := public.vsat_calc_scholarship('{"vsat_pct":100,"class10_pct":100,"interview_score":5,"cs_passion":5,"class10_maths_pct":100}', 'pune', null);
-  t_name := t_name || text 'Scholarship: perfect inputs → 100, category 1, steps 90/95/100 (Pune)'; t_pass := t_pass || ((r->>'score')::numeric = 100 and (r->>'category')::int = 1 and r->'award_steps' = '[90, 95, 100]'::jsonb); t_det := t_det || r::text;
-  r := public.vsat_calc_scholarship('{"vsat_pct":65,"class10_pct":65,"interview_score":3.25,"cs_passion":3.25,"class10_maths_pct":65}', 'gurugram', null);
-  t_name := t_name || text 'Scholarship: score exactly 65 → category 7 (lower edge included), steps 30/35/40 (Gurugram)'; t_pass := t_pass || ((r->>'score')::numeric = 65 and (r->>'category')::int = 7 and r->'award_steps' = '[30, 35, 40]'::jsonb); t_det := t_det || r::text;
+  begin -- the two checks below use sir's old slab (rolled back at the end, ZDONE)
+    -- 0221 changed the default slab (10 Dec 2026). This test checks numbers worked out on sir's old sheets, so it puts the
+    -- old default slab back for this run only (everything here is rolled back at the end).
+    update public.vsat_scholarship_bands sb0
+       set steps = oldslab.steps, min_award = oldslab.min_award, max_award = oldslab.max_award
+      from (values ('pune', 1, 3, 90, 100), ('pune', 2, 3, 75, 85), ('pune', 3, 3, 60, 70), ('pune', 4, 2, 50, 55),
+                   ('pune', 5, 2, 35, 45), ('pune', 6, 2, 30, 35), ('pune', 7, 3, 15, 25), ('pune', 8, 2, 5, 10),
+                   ('gurugram', 1, 2, 95, 100), ('gurugram', 2, 2, 85, 90), ('gurugram', 3, 2, 75, 80), ('gurugram', 4, 2, 65, 70),
+                   ('gurugram', 5, 2, 55, 60), ('gurugram', 6, 2, 45, 50), ('gurugram', 7, 3, 30, 40), ('gurugram', 8, 5, 5, 25))
+           oldslab(campus, category, steps, min_award, max_award)
+     where sb0.exam_date_id is null and sb0.campus = oldslab.campus and sb0.category = oldslab.category;
+    r := public.vsat_calc_scholarship('{"vsat_pct":100,"class10_pct":100,"interview_score":5,"cs_passion":5,"class10_maths_pct":100}', 'pune', null);
+    t_name := t_name || text 'Scholarship: perfect inputs → 100, category 1, steps 90/95/100 (Pune)'; t_pass := t_pass || ((r->>'score')::numeric = 100 and (r->>'category')::int = 1 and r->'award_steps' = '[90, 95, 100]'::jsonb); t_det := t_det || r::text;
+    r := public.vsat_calc_scholarship('{"vsat_pct":65,"class10_pct":65,"interview_score":3.25,"cs_passion":3.25,"class10_maths_pct":65}', 'gurugram', null);
+    t_name := t_name || text 'Scholarship: score exactly 65 → category 7 (lower edge included), steps 30/35/40 (Gurugram)'; t_pass := t_pass || ((r->>'score')::numeric = 65 and (r->>'category')::int = 7 and r->'award_steps' = '[30, 35, 40]'::jsonb); t_det := t_det || r::text;
+    raise exception using errcode = 'ZDONE';
+  exception when sqlstate 'ZDONE' then null;
+  end;
   r := public.vsat_calc_scholarship('{"vsat_pct":80,"class10_pct":90,"interview_score":3,"cs_passion":2,"class10_maths_pct":85,"jee_pct":93.5}', 'pune', null);
   t_name := t_name || text 'Scholarship: JEE only → case jee_only, JEE floor 40, missing JEE Maths flagged'; t_pass := t_pass || (r->>'case' = 'jee_only' and (r->>'jee_floor')::numeric = 40 and r->'missing' ? 'jee_maths_pct'); t_det := t_det || r::text;
   t_name := t_name || text 'Scholarship: JEE floor steps 89.99→none, 90→30, 97→60, 98.5→70';

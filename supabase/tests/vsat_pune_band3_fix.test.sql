@@ -7,12 +7,30 @@
 -- C. sir's sample students: score, category, bucket % and final % as in the sheet (Pune all 10; Gurugram the 6 that
 --    follow the bucket rule — the other 5 were typed by hand in the sheet, owner's decision 25 Nov: keep the rule + ±5)
 --
--- Read-only: nothing is written.
+-- Since 0221 (10 Dec 2026, the new slab) the live default slab is no longer the old sheets, so this test sets them up
+-- inside its own run: the old sheets with 0079's Pune category 3 (50–70 %), then 0187's statement (copied from the file),
+-- then A–C as before. Everything is rolled back at the end (private error code); nothing is kept.
 
 create or replace function pg_temp.run_vsat_pune_band3_tests()
 returns table (test text, pass boolean, detail text) language plpgsql as $$
 declare t_name text[] := '{}'; t_pass boolean[] := '{}'; t_det text[] := '{}'; s text; k text;
 begin
+  begin -- rolled back at the end (ZDONE)
+  -- the old sheets as 0079 left them (Pune category 3 = 50–70 %) …
+  update public.vsat_scholarship_bands sb0
+     set steps = oldslab.steps, min_award = oldslab.min_award, max_award = oldslab.max_award
+    from (values ('pune', 1, 3, 90, 100), ('pune', 2, 3, 75, 85), ('pune', 3, 3, 50, 70), ('pune', 4, 2, 50, 55),
+                 ('pune', 5, 2, 35, 45), ('pune', 6, 2, 30, 35), ('pune', 7, 3, 15, 25), ('pune', 8, 2, 5, 10),
+                 ('gurugram', 1, 2, 95, 100), ('gurugram', 2, 2, 85, 90), ('gurugram', 3, 2, 75, 80), ('gurugram', 4, 2, 65, 70),
+                 ('gurugram', 5, 2, 55, 60), ('gurugram', 6, 2, 45, 50), ('gurugram', 7, 3, 30, 40), ('gurugram', 8, 5, 5, 25))
+         oldslab(campus, category, steps, min_award, max_award)
+   where sb0.exam_date_id is null and sb0.campus = oldslab.campus and sb0.category = oldslab.category;
+  -- … then 0187's statement, as in supabase/migrations/0187_vsat_pune_band3_fix.sql
+  update public.vsat_scholarship_bands b
+     set min_award = 60
+   where b.exam_date_id is null and b.campus = 'pune' and b.category = 3
+     and b.min_score = 85 and b.max_score = 90 and b.steps = 3 and b.min_award = 50 and b.max_award = 70;
+
   -- A / B: category, min score, max score, buckets, min award, max award — as in the sheets
   for k in select 'A' union all select 'B' loop
     t_name := t_name || (case k when 'A' then 'A default Pune bands = sir''s "Buckets Pune" sheet' else 'B default Gurugram bands = sir''s "Buckets GGN" sheet' end)::text;
@@ -58,6 +76,9 @@ begin
       or (public.vsat_calc_final_scholarship((e->>'auto_step')::numeric, (e->>'jee_floor')::numeric, ach, campus)->>'pct')::numeric <> fin;
   t_det := t_det || coalesce('differs: ' || s, '16 of 16 match'); t_pass := t_pass || (s is null);
 
+    raise exception using errcode = 'ZDONE';
+  exception when sqlstate 'ZDONE' then null;
+  end;
   return query select x.n, x.p, x.d from unnest(t_name, t_pass, t_det) as x(n, p, d);
 end $$;
 
