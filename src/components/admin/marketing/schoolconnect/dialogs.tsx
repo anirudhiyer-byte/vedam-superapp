@@ -224,7 +224,7 @@ export function RowDialog({ sb, columns, rows, editing, onClose, onSaved }: {
                 placeholder={`Pick a ${c.label.toLowerCase()} or type a new one…`} invalid={!!err} describedBy={err ? `${id}-e` : undefined} autoFocus={i === 0} />;
             } else {
               input = <input {...common} className={cls} value={vals[c.key]} onChange={(e) => set(c.key, e.target.value)}
-                maxLength={c.key === "channel" ? 120 : c.key === "notes" ? 500 : c.standard ? 80 : 500} autoComplete="off" />;
+                maxLength={c.key === "channel" || c.key === "coupon_code" ? 120 : c.key === "notes" ? 500 : c.standard ? 80 : 500} autoComplete="off" />;
             }
             return (
               <div key={c.key}>
@@ -326,7 +326,7 @@ export function BulkUpdateDialog({ sb, columns, ids, onClose, onDone }: {
           <input id={`${dlId}-v`} className="vcn-bu-in" type="date" style={{ colorScheme: "dark" }} value={value} onChange={(e) => setValue(e.target.value)} />
         ) : (
           <input id={`${dlId}-v`} className="vcn-bu-in" type={col.type === "url" ? "url" : "text"} placeholder={col.type === "url" ? "https://…" : "Enter a value"}
-            value={value} onChange={(e) => setValue(e.target.value)} maxLength={500} />
+            value={value} onChange={(e) => setValue(e.target.value)} maxLength={col.key === "coupon_code" ? 120 : 500} />
         )}
         {!col.required && <p className="vcn-fh it" style={{ margin: "0 0 16px" }}>Leave blank to clear this column on all selected rows.</p>}
       </>}

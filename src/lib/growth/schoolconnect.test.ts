@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { kpis, type ScRow } from "./schoolconnect";
+import {
+  EDITABLE_STD, filterRows, kpis, mapRecords, NO_FILTERS, parseCsv, scError, serialsOf, toCsv, valueOf, type ScColumn, type ScRow,
+} from "./schoolconnect";
 import { perfKpis } from "./schoolconnect-perf";
 
 const row = (p: Partial<ScRow>): ScRow => ({
@@ -54,5 +56,61 @@ describe("Listing kpis", () => {
       touchpoints: p.touchpoints, signups: p.signupsAll, leads: p.leadsAll,
       applications: p.appsAll, payments: p.payAll, enrollments: p.enrollments,
     });
+  });
+});
+
+describe("Coupon (0222)", () => {
+  const col = (key: string, label: string, type: ScColumn["type"], standard = true): ScColumn =>
+    ({ key, label, type, required: false, standard, hidden: false });
+  const cols: ScColumn[] = [
+    col("channel", "Channel", "text"), col("utm_link", "UTM Link", "url"), col("coupon_code", "Coupon Code", "text"),
+    col("apps_coupon", "Applications (Coupon)", "computed"), col("enr_coupon", "Enrollments (Coupon)", "computed"),
+  ];
+
+  it("reads the coupon and its two counts; missing counts are 0, a missing coupon is empty", () => {
+    const r = row({ coupon_code: "SCHOOL50", apps_coupon: 4, enr_coupon: 1 });
+    expect(valueOf(r, "coupon_code")).toBe("SCHOOL50");
+    expect(valueOf(r, "apps_coupon")).toBe(4);
+    expect(valueOf(r, "enr_coupon")).toBe(1);
+    const old = row({});
+    expect(valueOf(old, "coupon_code")).toBeNull();
+    expect(valueOf(old, "apps_coupon")).toBe(0);
+    expect(valueOf(row({ enr_coupon: "x" as unknown as number }), "enr_coupon")).toBe(0);
+  });
+
+  it("is typed on the row (saved with the standard fields, not in extra)", () => {
+    expect(EDITABLE_STD).toContain("coupon_code");
+    const parsed = parseCsv("UTM Link,Coupon\r\nhttps://x.invalid/?a,  SCH10 \r\n", cols);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.data.guess).toEqual(["utm_link", "coupon_code"]);
+    expect(mapRecords(parsed.data, parsed.data.guess, cols)).toEqual([{ utm_link: "https://x.invalid/?a", coupon_code: "SCH10" }]);
+  });
+
+  it("finds a header named like the column label, and never maps a computed count", () => {
+    const parsed = parseCsv("UTM Link,Coupon Code,Applications (Coupon)\r\nhttps://x.invalid/?a,A1,7\r\n", cols);
+    expect(parsed.ok && parsed.data.guess).toEqual(["utm_link", "coupon_code", ""]);
+  });
+
+  it("is part of the search, case-insensitive, with commas for several terms", () => {
+    const rows = [
+      row({ id: "1", coupon_code: "SCHOOL50", channel: "DPS" }),
+      row({ id: "2", coupon_code: null, channel: "KV" }),
+      row({ id: "3", coupon_code: "ELITE10", channel: "Ryan" }),
+    ];
+    expect(filterRows(rows, { ...NO_FILTERS, q: "school50" }).map((r) => r.id)).toEqual(["1"]);
+    expect(filterRows(rows, { ...NO_FILTERS, q: "elite, school" }).map((r) => r.id)).toEqual(["1", "3"]);
+    expect(filterRows(rows, { ...NO_FILTERS, q: "nomatch" })).toEqual([]);
+  });
+
+  it("is exported with the two counts", () => {
+    const rows = [row({ id: "1", channel: "DPS", utm_link: "https://x.invalid/?a", coupon_code: "SCH10", apps_coupon: 3, enr_coupon: 2 })];
+    const csv = toCsv(rows, cols, serialsOf(rows)).split("\r\n");
+    expect(csv[0]).toBe("Channel,UTM Link,Coupon Code,Applications (Coupon),Enrollments (Coupon)");
+    expect(csv[1]).toBe("DPS,https://x.invalid/?a,SCH10,3,2");
+  });
+
+  it("names the field in a database error", () => {
+    expect(scError("BAD_VALUE: coupon_code")).toBe("Coupon Code has a value that is not allowed.");
   });
 });
