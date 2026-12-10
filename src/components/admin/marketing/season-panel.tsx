@@ -12,6 +12,7 @@ import { conversionPct, costPer, fmtInr, fmtPct, parseSpend, type SeasonSpend } 
 import { CSS, rpc } from "./shared";
 import { SeasonSources } from "./season-sources";
 import { SeasonPaid } from "./season-paid";
+import { SeasonModes } from "./season-modes";
 
 /** A source picked in a chart: the donut opens the Total Leads list, the paid bars the Paid Applications list, filtered to it. */
 type Preset = { value: string; label: string };
@@ -239,6 +240,7 @@ export function SeasonPanel() {
           <SeasonPaid sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} hover={hover} onHover={setHover}
             onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("paid"); }} />
         </div>
+        <SeasonModes sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} />
       </div>
 
       {open && counts && (
