@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  AD_PLATFORMS, INFL_PLATFORMS, adCards, parseAmount, fmtCompact, fmtDate, fmtDateTime, fmtInr, fmtInt, inRange, inflCards, isYouTube, matchesTerms,
+  AD_PLATFORMS, INFL_PLATFORMS, adCards, aliasesByRow, parseAmount, fmtCompact, fmtDate, fmtDateTime, fmtInr, fmtInt, inRange, inflCards, isYouTube, matchesTerms,
   shareBar, splitTerms, type AdRow, type Channel, type CustomColumn, type Meta, type PostRow,
 } from "@/lib/growth/marketing";
 import { AD_FIELDS, CampaignsDialog, ColumnsDialog, CsvDialog, INFL_FIELDS, RowDialog } from "./dialogs";
 import { Err, ExtLink, FunnelPanel, SearchSelect, colsOf, rpc, type Client } from "./shared";
+import { UnmatchedBox } from "./unmatched";
 
 /**
  * Ads Channel Listing + Influencer Listing (Growth → Marketing Channels). Admin only.
@@ -36,7 +37,7 @@ function useRows<T extends { id: string }>(sb: Client, channel: Channel, view: V
     return () => { on = false; };
   }, [sb, channel, view, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { rows, counts, err, setErr, reload, loading };
+  return { rows, counts, err, setErr, reload, loading, tick };
 }
 
 function sortRows<T>(rows: T[], s: Sort | null, get: (r: T, k: string) => unknown): T[] {
@@ -78,6 +79,12 @@ function Pager({ page, setPage, total }: { page: number; setPage: (n: number) =>
 
 function AttrCell({ iw, all }: { iw: number | null; all: number }) {
   return <span className="mk-pair"><b style={{ color: "var(--ink)", fontWeight: 600 }}>{iw === null ? "—" : iw.toLocaleString("en-IN")}</b><small>all-time {all.toLocaleString("en-IN")}</small></span>;
+}
+
+/** "+1 extra key" under a UTM link: leads on these keys also count for the row (migration 0216). */
+function AliasTag({ keys }: { keys: string[] | undefined }) {
+  if (!keys?.length) return null;
+  return <div><span className="mk-tag" style={{ fontSize: 11, padding: "1px 8px" }} title={`Also counts leads on:\n${keys.join("\n")}`}>+{keys.length} extra UTM key{keys.length === 1 ? "" : "s"}</span></div>;
 }
 
 function customCell(c: CustomColumn, v: string | undefined): ReactNode {
@@ -139,7 +146,8 @@ function BulkBar({ n, view, onTrash, onClear, busy }: { n: number; view: View; o
 
 export function AdsListing({ sb, meta, reloadMeta }: { sb: Client; meta: Meta; reloadMeta: () => void }) {
   const [view, setView] = useState<View>("active");
-  const { rows, counts, err, setErr, reload, loading } = useRows<AdRow>(sb, "ads", view);
+  const { rows, counts, err, setErr, reload, loading, tick } = useRows<AdRow>(sb, "ads", view);
+  const [aliases, setAliases] = useState<Map<string, string[]>>(new Map());
   const custom = colsOf(meta, "ads");
   const [q, setQ] = useState("");
   const [camp, setCamp] = useState("");
@@ -226,6 +234,8 @@ export function AdsListing({ sb, meta, reloadMeta }: { sb: Client; meta: Meta; r
       <Err msg={err} onClose={() => setErr("")} />
       {ok && <div className="mk-ok" onClick={() => setOk("")}>{ok}</div>}
 
+      <UnmatchedBox sb={sb} channel="ads" campaigns={meta.campaigns} tick={tick} onLinked={reload} onAliases={(l) => setAliases(aliasesByRow(l))} />
+
       <FunnelPanel aria="Spend and attribution" spendLabel="Total spend" spend={fmtInr(cards.spend)}
         meta={[{ label: "Unique ads", title: "Ads counted once per UTM link", value: fmtInt(cards.uniqueAds) }, { label: "Running", value: fmtInt(cards.running) }, { label: "Paused", value: fmtInt(cards.paused) }]}
         steps={([["Leads", "ld", "l"], ["Payments", "py", "p"], ["Enrollments", "en", "e"]] as const).map(([label, tone, k]) => ({
@@ -296,7 +306,7 @@ export function AdsListing({ sb, meta, reloadMeta }: { sb: Client; meta: Meta; r
                 </td>
                 <td>{fmtDate(r.live_date)}</td>
                 <td className="r">{fmtInr(r.spend)}</td>
-                <td><ExtLink href={r.utm_link}><span className="mk-trunc" title={r.utm_link ?? ""}>{r.utm_link ?? "—"}</span></ExtLink></td>
+                <td><ExtLink href={r.utm_link}><span className="mk-trunc" title={r.utm_link ?? ""}>{r.utm_link ?? "—"}</span></ExtLink><AliasTag keys={aliases.get(r.id)} /></td>
                 <td className="r"><AttrCell iw={r.leads} all={r.leads_all} /></td>
                 <td className="r"><AttrCell iw={r.payments} all={r.payments_all} /></td>
                 <td className="r"><AttrCell iw={r.enrollments} all={r.enrollments_all} /></td>
@@ -313,7 +323,7 @@ export function AdsListing({ sb, meta, reloadMeta }: { sb: Client; meta: Meta; r
       <Pager page={page} setPage={setPage} total={filtered.length} />
       <p className="mk-note">Leads, payments and enrollments: first-touch UTM of the lead. The big number is in-window (the lead arrived between the campaign&apos;s start and end); &quot;all-time&quot; is every lead from that UTM. Cards count each UTM once.</p>
 
-      {dlg?.kind === "row" && <RowDialog sb={sb} channel="ads" meta={meta} initial={dlg.initial} onClose={() => setDlg(null)} reloadMeta={reloadMeta}
+      {dlg?.kind === "row" && <RowDialog sb={sb} channel="ads" meta={meta} initial={dlg.initial} aliases={dlg.initial.id ? aliases.get(dlg.initial.id) : undefined} onClose={() => setDlg(null)} reloadMeta={reloadMeta}
         openCampaigns={() => setCamps(true)} onSaved={() => { setDlg(null); setOk("Saved."); reload(); }} />}
       {dlg?.kind === "cols" && <ColumnsDialog sb={sb} channel="ads" columns={custom} onClose={() => setDlg(null)} onChanged={() => { reloadMeta(); reload(); }} />}
       {dlg?.kind === "csv" && <CsvDialog sb={sb} channel="ads" columns={custom} onClose={() => setDlg(null)} onImported={(n) => { setDlg(null); setOk(`${n} rows imported.`); reload(); }} />}
@@ -326,7 +336,8 @@ export function AdsListing({ sb, meta, reloadMeta }: { sb: Client; meta: Meta; r
 
 export function InfluencerListing({ sb, meta, reloadMeta }: { sb: Client; meta: Meta; reloadMeta: () => void }) {
   const [view, setView] = useState<View>("active");
-  const { rows, counts, err, setErr, reload, loading } = useRows<PostRow>(sb, "influencers", view);
+  const { rows, counts, err, setErr, reload, loading, tick } = useRows<PostRow>(sb, "influencers", view);
+  const [aliases, setAliases] = useState<Map<string, string[]>>(new Map());
   const custom = colsOf(meta, "influencers");
   const [q, setQ] = useState("");
   const [infl, setInfl] = useState("");
@@ -417,6 +428,8 @@ export function InfluencerListing({ sb, meta, reloadMeta }: { sb: Client; meta: 
       <Err msg={err} onClose={() => setErr("")} />
       {ok && <div className="mk-ok" onClick={() => setOk("")}>{ok}</div>}
 
+      <UnmatchedBox sb={sb} channel="influencers" campaigns={meta.campaigns} tick={tick} onLinked={reload} onAliases={(l) => setAliases(aliasesByRow(l))} />
+
       <FunnelPanel aria="Spend, posts and views" spendLabel="Total spend" spend={fmtInr(cards.spend)}
         meta={[{ label: "Unique channels", value: fmtInt(cards.channels) }]}
         steps={[
@@ -470,7 +483,7 @@ export function InfluencerListing({ sb, meta, reloadMeta }: { sb: Client; meta: 
                   <td>{r.platform}</td>
                   <td>{fmtDate(r.live_date)}</td>
                   <td><ExtLink href={r.live_link}><span className="mk-trunc" title={r.live_link ?? ""}>{r.live_link ?? "—"}</span></ExtLink></td>
-                  <td><ExtLink href={r.utm_link}><span className="mk-trunc" title={r.utm_link ?? ""}>{r.utm_link ?? "—"}</span></ExtLink></td>
+                  <td><ExtLink href={r.utm_link}><span className="mk-trunc" title={r.utm_link ?? ""}>{r.utm_link ?? "—"}</span></ExtLink><AliasTag keys={aliases.get(r.id)} /></td>
                   <td className="r">{fmtInt(r.expected_views)}</td>
                   <td className="r">
                     <span className="mk-pair"><span>{fmtInt(r.actual_views)}</span>
@@ -501,7 +514,7 @@ export function InfluencerListing({ sb, meta, reloadMeta }: { sb: Client; meta: 
       <Pager page={page} setPage={setPage} total={filtered.length} />
       <p className="mk-note">Leads, payments and enrollments come from the post&apos;s UTM link (first-touch). The big number is in-window (inside the campaign dates); &quot;all-time&quot; is every lead from that UTM.</p>
 
-      {dlg?.kind === "row" && <RowDialog sb={sb} channel="influencers" meta={meta} initial={dlg.initial} onClose={() => setDlg(null)} reloadMeta={reloadMeta}
+      {dlg?.kind === "row" && <RowDialog sb={sb} channel="influencers" meta={meta} initial={dlg.initial} aliases={dlg.initial.id ? aliases.get(dlg.initial.id) : undefined} onClose={() => setDlg(null)} reloadMeta={reloadMeta}
         openCampaigns={() => setCamps(true)} onSaved={() => { setDlg(null); setOk("Saved."); reload(); }} />}
       {dlg?.kind === "cols" && <ColumnsDialog sb={sb} channel="influencers" columns={custom} onClose={() => setDlg(null)} onChanged={() => { reloadMeta(); reload(); }} />}
       {dlg?.kind === "csv" && <CsvDialog sb={sb} channel="influencers" columns={custom} onClose={() => setDlg(null)} onImported={(n) => { setDlg(null); setOk(`${n} rows imported.`); reloadMeta(); reload(); }} />}

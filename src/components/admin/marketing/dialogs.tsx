@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { checkCsvFile, decodeCsvBytes } from "@/components/admin/communication/lib/csv-identifiers";
 import {
-  AD_PLATFORMS, INFL_PLATFORMS, csvToRows, fmtDate, fmtInr, importErrors,
+  AD_PLATFORMS, INFL_PLATFORMS, MAX_ALIASES, csvToRows, fmtDate, fmtInr, importErrors, parseAliasInput,
   type Campaign, type Channel, type ColType, type CsvImport, type CustomColumn, type Influencer, type Meta,
 } from "@/lib/growth/marketing";
 import { Err, Field, Modal, rpc, type Client } from "./shared";
@@ -49,8 +49,8 @@ const inputType = (k: FieldSpec["kind"] | ColType) => (k === "number" ? "text" :
 
 // ───────────────────────────── add / edit row ─────────────────────────────
 
-export function RowDialog({ sb, channel, meta, initial, onClose, onSaved, reloadMeta, openCampaigns }: {
-  sb: Client; channel: Channel; meta: Meta; initial: Record<string, string> & { id?: string }; onClose: () => void; onSaved: () => void;
+export function RowDialog({ sb, channel, meta, initial, aliases = [], onClose, onSaved, reloadMeta, openCampaigns }: {
+  sb: Client; channel: Channel; meta: Meta; initial: Record<string, string> & { id?: string }; aliases?: string[]; onClose: () => void; onSaved: () => void;
   reloadMeta: () => void; openCampaigns: () => void;
 }) {
   const fields = channel === "ads" ? AD_FIELDS : INFL_FIELDS;
@@ -59,18 +59,30 @@ export function RowDialog({ sb, channel, meta, initial, onClose, onSaved, reload
   const [extra, setExtra] = useState<Record<string, string>>(() => Object.fromEntries(custom.map((c) => [c.key, initial[`x:${c.key}`] ?? ""])));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [aliasText, setAliasText] = useState(aliases.join("\n"));
+  const [savedId, setSavedId] = useState<string | undefined>(initial.id);   // a new row keeps its id if only the extra keys failed
   const labelOf = (k: string) => custom.find((c) => c.key === k)?.label ?? k;
 
   async function save() {
     for (const f of fields) if (f.required && !(v[f.key] ?? "").trim()) return setErr(`${f.label} is required.`);
     for (const c of custom) if (c.required && !(extra[c.key] ?? "").trim()) return setErr(`${c.label} is required.`);
+    const keys = parseAliasInput(aliasText);
+    if (keys.length > MAX_ALIASES) return setErr(`A row can have at most ${MAX_ALIASES} extra UTM keys.`);
+    if (keys.length && !(v.utm_link ?? "").trim()) return setErr("Add the UTM link first; extra UTM keys count their leads for this row's UTM.");
     setBusy(true); setErr("");
     const row: Record<string, unknown> = Object.fromEntries(fields.map((f) => [f.key, (v[f.key] ?? "").trim()]));
-    if (initial.id) row.id = initial.id;
+    if (savedId) row.id = savedId;
     if (custom.length) row.extra = Object.fromEntries(custom.map((c) => [c.key, (extra[c.key] ?? "").trim()]));
     const r = await rpc<{ id: string }>(sb, "growth_row_save", { channel, row }, labelOf);
+    if (r.error || !r.data) { setBusy(false); return setErr(r.error ?? "Could not save."); }
+    const id = r.data.id;
+    setSavedId(id);
+    const changed = keys.join("\n").toLowerCase() !== aliases.join("\n").toLowerCase();
+    if (changed) {
+      const a = await rpc<{ aliases: string[] }>(sb, "growth_row_aliases_save", { channel, row_id: id, keys });
+      if (a.error) { setBusy(false); return setErr(`The row is saved, but the extra UTM keys were not: ${a.error}`); }
+    }
     setBusy(false);
-    if (r.error) return setErr(r.error);
     onSaved();
   }
 
@@ -102,6 +114,12 @@ export function RowDialog({ sb, channel, meta, initial, onClose, onSaved, reload
             </Field>
           </div>
         ))}
+        <div className="mk-wide">
+          <Field label="Extra UTM keys" hint={`Optional, up to ${MAX_ALIASES}, one per line. Leads whose first-touch UTM is one of these also count for this row, e.g. "Google/VSAT_27_PMAX" when the live ad sends no utm_source. Paste the key as the leads sheet shows it, or a full link.`}>
+            <textarea className="mk-in" rows={2} value={aliasText} onChange={(e) => setAliasText(e.target.value)} maxLength={2000}
+              placeholder="Google/VSAT_27_PMAX" aria-label="Extra UTM keys" style={{ width: "100%", resize: "vertical", fontFamily: "var(--mk-code)" }} />
+          </Field>
+        </div>
         {custom.map((c) => (
           <div key={c.key}>
             <Field label={c.label} required={c.required}>
@@ -121,7 +139,7 @@ export function RowDialog({ sb, channel, meta, initial, onClose, onSaved, reload
       <div style={{ marginTop: 12 }}><Err msg={err} onClose={() => setErr("")} /></div>
       <div className="mk-foot">
         <button className="mk-btn" onClick={onClose}>Cancel</button>
-        <button className="mk-pri" disabled={busy} onClick={save}>{busy ? "Saving…" : initial.id ? "Save" : "Add row"}</button>
+        <button className="mk-pri" disabled={busy} onClick={save}>{busy ? "Saving…" : savedId ? "Save" : "Add row"}</button>
       </div>
     </Modal>
   );
