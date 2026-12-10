@@ -60,3 +60,17 @@ describe("profileErrorText", () => {
     expect(profileErrorText(undefined)).toBe("Something went wrong. Please try again.");
   });
 });
+
+describe("VSAT scales (0218): every score against the maximum sent with it", () => {
+  const p = profileInstructions(new Date("2026-12-10T00:00:00Z"));
+  it("judges the VSAT score and section marks against the maximum shown, never a fixed scale", () => {
+    expect(p).toContain('given as "marks out of the maximum" (the current VSAT is out of 200)');
+    expect(p).toContain("Judge each one against the maximum shown with it.");
+    expect(p).toContain("never against a fixed scale");
+  });
+  it("keeps the sheet's 25 / 15 / 10 scales only for an older 50-mark paper", () => {
+    expect(p).toContain("Only for an older 50-mark VSAT paper (VSAT Score out of 50), these scales apply: VSAT Maths: number of correct answers out of 25.");
+    expect(p).toContain("VSAT Learnability (CS): number of correct answers out of 10.");
+    expect(p).not.toMatch(/^- VSAT Maths: number of correct answers out of 25\.$/m);
+  });
+});
