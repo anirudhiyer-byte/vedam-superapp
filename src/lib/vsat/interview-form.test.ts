@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CAMPUS_OPTIONS, CHEATING_OPTIONS, INTERVIEW_ANSWER_FIELDS, NUMBER_QUESTIONS, PART_QUESTIONS, REMARK_MAX, TEXT_QUESTIONS, buildInterviewRequest, emptyInterviewForm,
-  interviewAnswerItems, interviewCampusKey,
+  JEE_RESULT_KEYS, JEE_ZERO_HINT, interviewAnswerItems, interviewCampusKey,
   type InterviewFormState,
 } from "./interview-form";
 
@@ -94,6 +94,21 @@ describe("buildInterviewRequest", () => {
       expect(r.ok, value).toBe(ok);
       if (!r.ok) expect(r.errors).toEqual(["Class 12th Percentage: a number from 0 to 100"]);
     }
+  });
+  it("JEE and JEE Maths: 0 is refused with the N/A hint (0215); other numbers may be 0", () => {
+    const f = filled(); f.numbers.jee_pct = { value: "0", na: false }; f.numbers.jee_maths_pct = { value: "0.00", na: false };
+    f.numbers.expected_jee_pct = { value: "0", na: false };
+    const r = buildInterviewRequest("APP-1", f);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toEqual([
+      `JEE Mains Percentile: ${JEE_ZERO_HINT}`,
+      `JEE Mains Maths Percentile: ${JEE_ZERO_HINT}`,
+    ]);
+    const g = filled(); g.numbers.jee_pct = { value: "", na: true }; g.numbers.jee_maths_pct = { value: "0.01", na: false };
+    const s = buildInterviewRequest("APP-1", g);
+    expect(s.ok).toBe(true);
+    if (s.ok) { expect(s.p.jee_pct).toBeUndefined(); expect(s.p.jee_maths_pct).toBe(0.01); }
+    expect(JEE_RESULT_KEYS).toEqual(["jee_pct", "jee_maths_pct"]);
   });
   it("marks must be whole numbers from 1 to 5", () => {
     for (const v of [0, 6, 2.5]) {
