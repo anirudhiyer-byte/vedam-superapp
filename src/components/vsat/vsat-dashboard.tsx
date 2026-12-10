@@ -6,9 +6,10 @@ import { createClient } from "@/lib/supabase/client";
 import { track } from "@/lib/analytics/track";
 import { VsatFormFill } from "@/components/vsat/vsat-form-fill";
 import { HelpBox } from "@/components/vsat/help-box";
+import { VsatEmailOverlay } from "@/components/vsat/vsat-email-overlay";
 import { InterviewCard } from "@/components/vsat/interview-card";
 import { offerPayable, type EnrollApp } from "@/lib/payments/enroll-fee";
-import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
+import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, MailCheck, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
 import { LaunchMessages, MockCard, SlotCard, StartExamButton, ui, useExamDates, useExamLaunch, useNow } from "@/components/vsat/vsat-exam-block";
 import { examWindow, istParts, timeLeft } from "@/lib/vsat/exam-window";
 
@@ -98,6 +99,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const [supabase] = useState(() => createClient());
   const [app, setApp] = useState<App>(initialApp);
   const [lead, setLead] = useState<Lead>(initialLead);
+  // Account panel "Verify email" (Dec 2026, moved off /apply): verified comes from the server (/api/vsat/me).
+  const [emailState, setEmailState] = useState<{ email: string | null; verified: boolean } | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [quote, setQuote] = useState<Quote>(null);
   const [coupon, setCoupon] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | undefined>(undefined);
@@ -156,7 +160,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       fetch("/api/payments/vsat-quote", opts),
     ]);
     try {
-      if (meR.status === "fulfilled") { const j = await meR.value.json(); if (j.ok) { setApp(j.app); setLead(j.lead); setSecondEligible(j.secondAttemptEligible === true); setPipe(j.pipeline ?? null);setExamFlags(j.examFlags ?? { mock: false, exam: true }); } }
+      if (meR.status === "fulfilled") { const j = await meR.value.json(); if (j.ok) { setApp(j.app); setLead(j.lead); setSecondEligible(j.secondAttemptEligible === true); setPipe(j.pipeline ?? null);setExamFlags(j.examFlags ?? { mock: false, exam: true }); setEmailState(j.emailStatus ?? null); } }
     } catch { /* ignore */ }
     try {
       if (qR.status === "fulfilled") { const qj = await qR.value.json(); if (qj.ok) setQuote({ base: qj.base, discount: qj.discount, net: qj.net, within24h: qj.within24h, windowEndsAt: qj.windowEndsAt, earlyReg: qj.earlyReg, earlyRegDiscount: qj.earlyRegDiscount, autoDiscount: qj.autoDiscount }); }
@@ -252,6 +256,20 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return;
     window.open(`/api/vsat/application-pdf?token=${encodeURIComponent(session.access_token)}`, "_blank", "noopener");
+  }
+
+  // After the popup confirms the code: the server copies the VERIFIED login email onto the profile,
+  // lead and application (nothing typed is trusted), then the dashboard reloads to show "Email verified".
+  async function onEmailVerified() {
+    setEmailOpen(false);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return;
+    try {
+      const r = await fetch("/api/vsat/email-verified", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: session.access_token }) });
+      const j = await r.json().catch(() => ({ ok: false }));
+      setNote(j.ok ? "Email verified." : "Your email was confirmed, but we couldn't update your application. Please refresh the page.");
+    } catch { setNote("Your email was confirmed, but we couldn't update your application. Please refresh the page."); }
+    void load();
   }
 
   async function startEnrollment() {
@@ -389,6 +407,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       offerActive ? { label: "Offer letter", icon: Award, href: "/api/vsat/offer-letter" } : { label: "Offer letter", icon: Lock, locked: true, aside: "After counselling" },
     ] },
     { group: "Account", items: [
+      ...(!emailState ? [] : emailState.verified
+        ? [{ label: "Email verified", icon: MailCheck, badge: "Done" } as Res]
+        : [{ label: "Verify email", icon: MailCheck, onClick: () => setEmailOpen(true), aside: "Not verified" } as Res]),
       { label: "My payments", icon: Receipt, href: "/apply/dashboard/payments" },
       { label: "My communications", icon: Mail, href: "/apply/dashboard/communications" },
     ] },
@@ -810,6 +831,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
           </aside>
         </div>
       </div>
+      {emailOpen && (
+        <VsatEmailOverlay initialEmail={emailState?.email ?? ""} onClose={() => setEmailOpen(false)} onVerified={() => { void onEmailVerified(); }} />
+      )}
     </div>
   );
 }

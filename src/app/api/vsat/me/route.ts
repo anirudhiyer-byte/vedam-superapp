@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { isTerminalFail } from "@/lib/vsat/pipeline";
 import { studentSafeApp } from "@/lib/vsat/student-safe-app";
+import { emailStatus } from "@/lib/vsat/email-status";
 export const dynamic = "force-dynamic"; export const runtime = "nodejs";
 export async function POST(req: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, svc = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -44,5 +45,7 @@ export async function POST(req: Request) {
   // would otherwise be readable in the network response). Admin views read them separately.
   // (one list for both places that send the row: here and the dashboard page — lib/vsat/student-safe-app)
   const appSafe = studentSafeApp(app as Record<string, unknown> | null);
-  return Response.json({ ok: true, app: appSafe, lead, dates: dates ?? [], pipeline, secondAttemptEligible, examFlags });
+  // Account panel "Verify email" (Dec 2026): verified comes from the login record, never a browser flag.
+  const emailState = emailStatus(user, (app as { registered_email?: string | null } | null)?.registered_email);
+  return Response.json({ ok: true, app: appSafe, lead, dates: dates ?? [], pipeline, secondAttemptEligible, examFlags, emailStatus: emailState });
 }
