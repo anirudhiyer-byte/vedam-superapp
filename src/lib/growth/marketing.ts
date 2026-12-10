@@ -337,6 +337,54 @@ export function shortPlatform(p: string): string {
   return p.replace(/^YouTube - /, "YT ");
 }
 
+// ───────────────────────────── extra UTM keys + unmatched leads (migration 0216) ─────────────────────────────
+
+/** A first-touch UTM key with leads that match no row (growth_unmatched_utms), with up to 3 rows to link it to. */
+export type UnmatchedKey = {
+  key: string; leads: number; payments: number; enrollments: number; first_date: string | null; last_date: string | null;
+  suggest: { row_id: string; label: string; campaign: string | null }[];
+};
+export type RowAlias = { row_id: string; alias_key: string };
+export type Unmatched = { keys: UnmatchedKey[]; aliases: RowAlias[]; from: string | null; to: string | null };
+
+/** Most extra UTM keys a row can have (the database checks it too). */
+export const MAX_ALIASES = 5;
+
+/** row id → its extra UTM keys, in the order they were added. */
+export function aliasesByRow(list: RowAlias[] | null | undefined): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const a of list ?? []) {
+    if (!a || typeof a.row_id !== "string" || typeof a.alias_key !== "string") continue;
+    m.set(a.row_id, [...(m.get(a.row_id) ?? []), a.alias_key]);
+  }
+  return m;
+}
+
+/** The "Extra UTM keys" box → the list sent to the database: one per line (or comma), trimmed, blanks and repeats dropped. */
+export function parseAliasInput(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(/[\n,]/)) {
+    const t = part.trim();
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+  }
+  return out;
+}
+
+/** Totals for the warning line. */
+export function unmatchedTotals(keys: UnmatchedKey[]): { keys: number; leads: number; payments: number; enrollments: number } {
+  return keys.reduce((a, k) => ({ keys: a.keys + 1, leads: a.leads + n0(k.leads), payments: a.payments + n0(k.payments), enrollments: a.enrollments + n0(k.enrollments) }),
+    { keys: 0, leads: 0, payments: 0, enrollments: 0 });
+}
+
+/** Last `days` days up to today (IST), as YYYY-MM-DD bounds for growth_unmatched_utms. */
+export function lastDays(days: number, now: Date = new Date()): { from: string; to: string } {
+  const ist = (d: Date) => new Date(d.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  return { from: ist(new Date(now.getTime() - (days - 1) * 86400 * 1000)), to: ist(now) };
+}
+
 // ───────────────────────────── CSV import ─────────────────────────────
 
 const STD_HEADERS: Record<Channel, Record<string, string>> = {
@@ -434,7 +482,7 @@ const FIELD: Record<string, string> = {
   name: "Name", campaign_start: "Campaign start", campaign_end: "Campaign end", exam_date: "Exam date", budget: "Budget",
   application_target: "Application target", last_date_to_apply: "Last date to apply", planned_l2p: "Planned L2P (0–100)",
   planned_cpp: "Planned CPP", metadata: "Custom fields", label: "Column name", type: "Column type", options: "Options", channel_link: "Channel link",
-  from: "From date", to: "To date", campaign_ids: "Campaign", ids: "Selection", rows: "File",
+  from: "From date", to: "To date", campaign_ids: "Campaign", ids: "Selection", rows: "File", keys: "Extra UTM keys", row_id: "Row",
 };
 
 /** Database error code → one plain sentence. Unknown text is never shown as-is (it could be anything). */
@@ -464,6 +512,10 @@ export function errorText(raw: string | null | undefined, labelOf: (key: string)
     case "TOO_MANY_COLUMNS": return "A table can have at most 30 added columns.";
     case "IMPORT_FAILED": return "Nothing was imported because some rows have errors.";
     case "BAD_REQUEST": return "The request was not valid.";
+    case "ALIAS_OWN_KEY": return "An extra UTM key is the same as this row's own UTM link. Remove it; the row already counts those leads.";
+    case "ALIAS_IS_ROW_KEY": return "An extra UTM key is the UTM link of another row, so it would take that row's leads. Use a different key.";
+    case "ALIAS_TAKEN": return "An extra UTM key is already added to another row. A key can belong to one row only.";
+    case "ALIAS_TOO_MANY": return `A row can have at most ${MAX_ALIASES} extra UTM keys.`;
     default: return "Something went wrong. Please try again.";
   }
 }
