@@ -11,9 +11,10 @@ import type { Preview, Student, StudentComm, StudentExtras, TeamMember } from ".
 import { profileErrorText } from "@/lib/vsat/profile-prompt";
 import { examSectionRows, toExamDetail, type ExamDetail } from "@/lib/vsat/exam-detail";
 import {
-  CAMPUS_MISSING_ERROR, CAMPUS_OPTIONS, CAMPUS_QUESTION_HELP, CAMPUS_QUESTION_TITLE, interviewAnswerItems, interviewCampusKey,
-  type InterviewCampus,
+  CAMPUS_MISSING_ERROR, CAMPUS_OPTIONS, CAMPUS_QUESTION_HELP, CAMPUS_QUESTION_TITLE, JEE_ZERO_ERROR, interviewAnswerItems, interviewCampusKey,
+  isJeeZero, type InterviewCampus,
 } from "@/lib/vsat/interview-form";
+import { OVERRIDE_LABEL, OVERRIDE_REASON_LABEL, OVERRIDE_REASON_MAX, overrideDiffers, overrideFields, savedText } from "@/lib/vsat/counselling-override";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
 import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
 
@@ -452,7 +453,12 @@ function InterviewFormBox({ applicationId, campus, onDone }: { applicationId: st
     if (Object.keys(rem).length) p.remarks = rem;
     for (const k of ["previous_jee", "other_exams", "financial_reason", "why_accept"]) if (extra[k]?.trim()) p[k] = extra[k].trim();
     for (const k of ["jee_pct", "jee_maths_pct", "expected_jee_pct", "class10_pct", "class11_pct", "class12_pct"]) {
-      if (extra[k]?.trim()) { const n = Number(extra[k]); if (!Number.isFinite(n) || n < 0 || n > 100) return setMsg("Percentages must be between 0 and 100."); p[k] = n; }
+      if (extra[k]?.trim()) {
+        const n = Number(extra[k]);
+        if (!Number.isFinite(n) || n < 0 || n > 100) return setMsg("Percentages must be between 0 and 100.");
+        if (isJeeZero(k, n)) return setMsg(JEE_ZERO_ERROR);  // 0215: 0 is not a JEE result
+        p[k] = n;
+      }
     }
     for (const k of ["coding_talent", "cert_asked", "drop_year"]) if (extra[k] === "yes" || extra[k] === "no") p[k] = extra[k] === "yes";
     if (extra.financial_capability) p.financial_capability = extra.financial_capability;
@@ -520,7 +526,7 @@ function InterviewFormBox({ applicationId, campus, onDone }: { applicationId: st
         </label>
         {yn("coding_talent", "Possible coding talent")}{yn("cert_asked", "National-level certificate asked for")}{yn("drop_year", "Drop year")}
         {text("previous_jee", "Previous JEE (if drop year)", 200)}
-        {pct("jee_pct", "JEE percentile")}{pct("jee_maths_pct", "JEE Maths percentile")}{pct("expected_jee_pct", "Expected JEE percentile")}
+        {pct("jee_pct", "JEE percentile (leave empty if not taken)")}{pct("jee_maths_pct", "JEE Maths percentile (leave empty if not taken)")}{pct("expected_jee_pct", "Expected JEE percentile")}
         {text("other_exams", "Other exams")}
         {pct("class10_pct", "Class 10 %")}{pct("class11_pct", "Class 11 %")}{pct("class12_pct", "Class 12 %")}
         <label className="block text-xs text-vx-faint">Financial capability
@@ -623,6 +629,8 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
   const [supabase] = useState(() => createClient());
   const [pre, setPre] = useState<Preview | null>(null);
   const [remarks, setRemarks] = useState("");
+  const [given, setGiven] = useState("");  // 0215: the % to give, empty = the system's %
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -643,16 +651,18 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
 
   async function submit() {
     if (step === null) return setMsg(errorText("NO_BAND"));
+    const o = overrideFields(calc, given, reason);
+    if (!o.ok) return setMsg(o.error);
     setBusy(true); setMsg("");
-    const p: Record<string, unknown> = { application_id: applicationId };
+    const p: Record<string, unknown> = { application_id: applicationId, ...o.fields };
     if (remarks.trim()) p.remarks = remarks.trim();
     const { data, error } = await supabase.rpc("vsat_submit_counselling", { p });
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
-    const d = data as { actual_pct: number };
-    setMsg(`Saved ✓ Scholarship ${d.actual_pct}% → Counselled ✓`);
+    setMsg(savedText(data as { actual_pct: number; calculated_pct: number | null; overridden?: boolean }));
     onDone();
   }
+  const differs = overrideDiffers(calc, given);
 
   if (!pre) return <Msg text={msg} />;
   return (
@@ -664,11 +674,19 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
         ["Step (from the score)", step === null ? "—" : `${step}%`],
         ["JEE floor", pre.jee_floor === null ? "—" : `${pre.jee_floor}% (${pre.jee_floor_enabled ? "on" : "off for this campus"})`],
         ["Achievements (interview)", pre.special_rating === null ? "—" : `${pre.special_rating}/5${pre.special_rating === 5 ? " · +10% if 30% or less" : ""}`],
-        ["Final scholarship", calc === null ? "—" : `${calc}%`],
+        ["Final scholarship (system)", calc === null ? "—" : `${calc}%`],
         ["Programme fee", `₹${Number(pre.programme_fee).toLocaleString("en-IN")}`],
       ]} />
       {pre.missing.length > 0 && <p className="text-xs text-vx-orange-t">Missing (counted as 0, like the sheet): {pre.missing.join(", ").replace(/_/g, " ")}</p>}
       {step === null && <p className="text-xs text-vx-orange-t">{errorText("NO_BAND")}</p>}
+      <label className="block text-xs text-vx-faint">{OVERRIDE_LABEL}: leave empty to give the system&apos;s {calc === null ? "%" : `${calc}%`}
+        <input className={cx(input, "max-w-[10rem]")} type="text" inputMode="numeric" placeholder={calc === null ? "0–100" : String(calc)}
+          value={given} onChange={(e) => setGiven(e.target.value)} aria-label={OVERRIDE_LABEL} />
+      </label>
+      {differs && (
+        <textarea className={input} rows={2} maxLength={OVERRIDE_REASON_MAX} placeholder={OVERRIDE_REASON_LABEL} value={reason}
+          onChange={(e) => setReason(e.target.value)} aria-label={OVERRIDE_REASON_LABEL} />
+      )}
       <textarea className={input} rows={2} maxLength={2000} placeholder="Counsellor remarks (optional)" value={remarks} onChange={(e) => setRemarks(e.target.value)} aria-label="Counsellor remarks" />
       <button className={primary} disabled={busy || step === null} onClick={submit}>{busy ? "Saving…" : "Save counselling"}</button>
       <Msg text={msg} />

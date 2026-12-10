@@ -49,6 +49,16 @@ export const CAMPUS_OPTIONS: { value: InterviewCampus; label: string }[] = [
 ];
 export const CAMPUS_MISSING_ERROR = "Campus: pick Pune or Gurugram";
 
+/**
+ * JEE results the scholarship formula reads (0215). 0 is not a JEE result: for a student who has not taken JEE the field
+ * stays empty (the database also reads a 0 as "not taken").
+ */
+export const JEE_RESULT_KEYS: readonly string[] = ["jee_pct", "jee_maths_pct"];
+export const JEE_ZERO_ERROR = "JEE percentile: 0 is not a JEE result. Leave it empty if the student has not taken JEE.";
+export function isJeeZero(key: string, n: number): boolean {
+  return n === 0 && JEE_RESULT_KEYS.includes(key);
+}
+
 /** The database's rule (vsat__campus_key): the text contains "pune" or "gurugram", in any case. Anything else = no campus. */
 export function interviewCampusKey(v: string | null | undefined): InterviewCampus | null {
   const s = String(v ?? "").toLowerCase();
