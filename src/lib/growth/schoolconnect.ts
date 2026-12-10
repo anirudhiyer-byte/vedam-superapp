@@ -11,6 +11,9 @@
  *   • KPI cards follow the filtered rows with the Performance rule: distinct UTM links + all-time totals once per UTM
  *   • Coupon (migration 0222): a typed Coupon Code and two worked-out counts, Applications (Coupon) and Enrollments
  *     (Coupon) = students who paid the VSAT fee with that coupon and are not already counted by UTM (as Consultants)
+ *   • BDM coupon (migration 0224): a row with no typed coupon shows its BDM's codes from Exam Center → Coupons
+ *     (coupon_auto, worked out by the database from the row's UTM campaign); the two counts are then the students of
+ *     this row's UTM link who paid with one of those codes. The typed coupon, when there is one, wins.
  */
 import { tokenizeCsv } from "@/components/admin/communication/lib/csv-identifiers";
 import { CSV_MAX_ROWS, csvCell, fmtDate, splitTerms, type ConsColumn } from "./consultants";
@@ -27,6 +30,8 @@ export type ScRow = {
   signups_all: number; leads_all: number; applications_all: number; payments_all: number; enrollments_all: number;
   /** 0222. Optional so the Performance helpers (which never read them) and older payloads still fit; missing = none / 0. */
   coupon_code?: string | null; apps_coupon?: number; enr_coupon?: number;
+  /** 0224. The row's BDM coupon codes ("A500, A750"), only when no coupon is typed; missing = none. */
+  coupon_auto?: string | null;
 };
 export type ScList = { rows: ScRow[]; counts: { active: number; trash: number }; columns: ScColumn[] };
 
@@ -45,6 +50,14 @@ export const FUNNEL_KEYS = new Set([
 export const COUPON_KEYS = new Set(["apps_coupon", "enr_coupon"]);
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/** The coupon a row shows: the typed one, else its BDM's codes (0224); null when neither. */
+export function couponOf(r: ScRow): string | null {
+  const typed = r.coupon_code?.trim();
+  if (typed) return r.coupon_code ?? null;
+  const auto = r.coupon_auto?.trim();
+  return auto ? auto : null;
+}
 
 /** Serial No: a counter in Live Date order, oldest first (ties keep the list order). Not affected by sorts or filters. */
 export function serialsOf(rows: ScRow[]): Map<string, number> {
@@ -83,7 +96,7 @@ export function filterRows(rows: ScRow[], f: Filters): ScRow[] {
     if (f.campaign && r.campaign !== f.campaign) return false;
     if (f.channel && r.channel !== f.channel) return false;
     if (!terms.length) return true;
-    const hay = [r.channel, r.campaign, r.utm_link, r.live_link, r.coupon_code].map((v) => (v == null ? "" : String(v).toLowerCase()));
+    const hay = [r.channel, r.campaign, r.utm_link, r.live_link, couponOf(r)].map((v) => (v == null ? "" : String(v).toLowerCase()));
     return terms.some((t) => hay.some((h) => h.includes(t)));
   });
 }
@@ -105,7 +118,8 @@ export function sortRows(rows: ScRow[], s: Sort, serials: Map<string, number>): 
   if (!s) return rows;
   const d = s.dir === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
-    const x = valueOf(a, s.key, serials.get(a.id)), y = valueOf(b, s.key, serials.get(b.id));
+    const x = s.key === "coupon_code" ? couponOf(a) : valueOf(a, s.key, serials.get(a.id));
+    const y = s.key === "coupon_code" ? couponOf(b) : valueOf(b, s.key, serials.get(b.id));
     if (x == null && y == null) return 0;
     if (x == null) return 1;
     if (y == null) return -1;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  EDITABLE_STD, filterRows, kpis, mapRecords, NO_FILTERS, parseCsv, scError, serialsOf, toCsv, valueOf, type ScColumn, type ScRow,
+  couponOf, EDITABLE_STD, filterRows, kpis, mapRecords, NO_FILTERS, parseCsv, scError, serialsOf, sortRows, toCsv, valueOf,
+  type ScColumn, type ScRow,
 } from "./schoolconnect";
 import { perfKpis } from "./schoolconnect-perf";
 
@@ -112,5 +113,37 @@ describe("Coupon (0222)", () => {
 
   it("names the field in a database error", () => {
     expect(scError("BAD_VALUE: coupon_code")).toBe("Coupon Code has a value that is not allowed.");
+  });
+});
+
+describe("BDM coupon (0224)", () => {
+  const col = (key: string, label: string, type: ScColumn["type"]): ScColumn =>
+    ({ key, label, type, required: false, standard: true, hidden: false });
+
+  it("shows the typed coupon first, else the BDM's codes, else nothing", () => {
+    expect(couponOf(row({ coupon_code: "TYPED10", coupon_auto: "SRBDM500, SRBDM750" }))).toBe("TYPED10");
+    expect(couponOf(row({ coupon_code: "  ", coupon_auto: "SRBDM500, SRBDM750" }))).toBe("SRBDM500, SRBDM750");
+    expect(couponOf(row({ coupon_code: null, coupon_auto: " " }))).toBeNull();
+    expect(couponOf(row({}))).toBeNull();
+  });
+
+  it("search finds a row by its BDM code", () => {
+    const rows = [row({ id: "a", coupon_auto: "SRBDM500, SRBDM750" }), row({ id: "b", coupon_auto: "YKBDM750" })];
+    expect(filterRows(rows, { ...NO_FILTERS, q: "srbdm750" }).map((r) => r.id)).toEqual(["a"]);
+    expect(filterRows(rows, { ...NO_FILTERS, q: "ykbdm" }).map((r) => r.id)).toEqual(["b"]);
+  });
+
+  it("sorting by Coupon Code uses the shown coupon; rows with none go last", () => {
+    const rows = [row({ id: "n" }), row({ id: "y", coupon_auto: "YKBDM750" }), row({ id: "s", coupon_auto: "SRBDM500, SRBDM750" })];
+    expect(sortRows(rows, { key: "coupon_code", dir: "asc" }, new Map()).map((r) => r.id)).toEqual(["s", "y", "n"]);
+  });
+
+  it("the BDM code is never saved as a typed coupon: the value, the CSV and the editable fields keep the typed one only", () => {
+    const r = row({ coupon_auto: "SRBDM500, SRBDM750", apps_coupon: 1 });
+    expect(valueOf(r, "coupon_code")).toBeNull();
+    expect(valueOf(r, "apps_coupon")).toBe(1);
+    const csv = toCsv([r], [col("utm_link", "UTM Link", "url"), col("coupon_code", "Coupon Code", "text")], new Map());
+    expect(csv).not.toContain("SRBDM");
+    expect(EDITABLE_STD).not.toContain("coupon_auto");
   });
 });
