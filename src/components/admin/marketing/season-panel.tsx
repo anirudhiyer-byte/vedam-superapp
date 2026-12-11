@@ -13,6 +13,7 @@ import { CSS, rpc } from "./shared";
 import { SeasonSources } from "./season-sources";
 import { SeasonPaid } from "./season-paid";
 import { SeasonModes } from "./season-modes";
+import { SeasonFunnel } from "./season-funnel";
 
 /** A source picked in a chart: the donut opens the Total Leads list, the paid bars the Paid Applications list, filtered to it. */
 type Preset = { value: string; label: string };
@@ -241,6 +242,7 @@ export function SeasonPanel() {
             onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("paid"); }} />
         </div>
         <SeasonModes sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} />
+        <SeasonFunnel sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} />
       </div>
 
       {open && counts && (
