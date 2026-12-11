@@ -309,7 +309,8 @@ export const DEFAULT_COLUMNS: Record<PanelKey, string[]> = {
   // 0144 — the offer deadline next to the scholarship; 0158 — the Meet state next to the slot; 0166 — status + reschedule count
   // 0179 — the student's Online / Offline choice right after the slot + Meet
   // 0184 — the owner's review (24 Nov): the "Selected for counselling" sheet's columns, in its order, after the booking ones
-  couns: [...COUNSELLING_SHEET_COLUMNS],
+  // 11 Dec 2026 (owner, as on production #436): "Scholarship category" is not on by default (still in Columns)
+  couns: COUNSELLING_SHEET_COLUMNS.filter((k) => k !== "counselling_category"),
 };
 
 /** Columns the request must carry for the shown ones to render (the override markers, the app no. under the name). */
