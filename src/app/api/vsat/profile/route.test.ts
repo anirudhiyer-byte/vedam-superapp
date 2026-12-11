@@ -113,4 +113,22 @@ describe("POST /api/vsat/profile", () => {
     expect(await res.json()).toEqual({ ok: false, code: "SERVER" });
     expect(m.adminRpc).toHaveBeenCalledWith("vsat_profile_fail", { p_run_id: RUN, p_code: "SAVE_FAILED" });
   });
+
+  it("asks for enough room, and a briefing cut off at the token limit is never saved (AI_INCOMPLETE)", async () => {
+    m.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ content: [{ type: "text", text: "• **Strengths** – …\n• **Fit for Vedam**" }], stop_reason: "max_tokens" }), { status: 200 }));
+    const res = await POST(req({ application_id: APP }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ ok: false, code: "AI_INCOMPLETE" });
+    const sent = JSON.parse(String((m.fetch.mock.calls[0] as [string, RequestInit])[1].body)) as { max_tokens: number };
+    expect(sent.max_tokens).toBe(4096);
+    expect(m.adminRpc).toHaveBeenCalledWith("vsat_profile_fail", { p_run_id: RUN, p_code: "AI_INCOMPLETE" });
+    expect(m.adminRpc).not.toHaveBeenCalledWith("vsat_profile_save", expect.anything());
+  });
+
+  it("a finished answer (stop_reason end_turn) is saved as before", async () => {
+    m.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ content: [{ type: "text", text: "• **Fit for Vedam** – strong" }], stop_reason: "end_turn" }), { status: 200 }));
+    const res = await POST(req({ application_id: APP }));
+    expect(res.status).toBe(200);
+    expect(m.adminRpc).toHaveBeenCalledWith("vsat_profile_save", { p_run_id: RUN, p_text: "• **Fit for Vedam** – strong", p_model: "claude-sonnet-5-5" });
+  });
 });

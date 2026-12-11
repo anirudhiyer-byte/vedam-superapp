@@ -74,3 +74,11 @@ describe("VSAT scales (0218): every score against the maximum sent with it", () 
     expect(p).not.toMatch(/^- VSAT Maths: number of correct answers out of 25\.$/m);
   });
 });
+
+describe("cut-off answers (11 Dec 2026)", async () => {
+  const { profileErrorText, PROFILE_MAX_TOKENS } = await import("./profile-prompt");
+  it("has room for the whole briefing and a plain message when the answer was cut off", () => {
+    expect(PROFILE_MAX_TOKENS).toBeGreaterThanOrEqual(4096);
+    expect(profileErrorText("AI_INCOMPLETE")).toMatch(/cut off/);
+  });
+});
