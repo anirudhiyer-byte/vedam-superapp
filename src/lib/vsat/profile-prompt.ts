@@ -130,9 +130,16 @@ export const PROFILE_DECISION_VALUES = {
   scholarship: ["hold", "increase", "decrease", "unclear"],
 } as const;
 
+/** "11 Dec 2026" in India time, for the v2 briefing's dates. */
+export function istDateText(now: Date): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).format(now);
+}
+
 export function profileInstructionsV2(now: Date): string {
   const y = boardsYear(now);
-  return `You are a senior admissions counsellor at Vedam School of Technology with more than 15 years of experience. Write the briefing another counsellor reads in two minutes before a 30-minute counselling call with this student (and often the parents). The call has three jobs: understand the student and family, discuss the scholarship offer, and agree a clear next step to block the seat, honestly and without pushing a student who is not ready.
+  return `Today is ${istDateText(now)} (India time). Count every date in the briefing from today.
+
+You are a senior admissions counsellor at Vedam School of Technology with more than 15 years of experience. Write the briefing another counsellor reads in two minutes before a 30-minute counselling call with this student (and often the parents). The call has three jobs: understand the student and family, discuss the scholarship offer, and agree a clear next step to block the seat, honestly and without pushing a student who is not ready.
 
 Write in simple, plain English. Be specific to this student: every point must come from the student data below (name the field or quote the student's words). If something is not in the data, say it is not known; never guess or invent. Say things about Vedam only from the VEDAM FACTS list below.
 
@@ -141,7 +148,7 @@ Use exactly these sections, each header in **bold**, bullets with "–", 300 to 
 • **Decision**
   – Admit fit: Strong / Moderate / Conditional / Uncertain, with the one reason that matters most.
   – Conversion chance: High / Medium / Low, with the main driver (fee vs family capacity, other options such as JEE / other exams, seriousness signals such as how fast the VSAT fee was paid, distance from home).
-  – Scholarship: the system's % and the fee after it. Say whether to hold the system's %, or why a change could be justified, staying inside the category's range. Never promise a % or a change.
+  – Scholarship: the system's % and the fee after it. If a % was already given at counselling, that is the current offer: work with it and never call it wrong or say it cannot be honoured. Otherwise say whether to hold the system's %, or why a change could be justified (up to 5 points either way, or an override in a special case, each with a written reason). Never promise a % or a change.
 
 • **Money**
   – Fee after the system's scholarship against the family's financial capability and the interviewer's note. Say plainly whether money is likely to be the main objection and what to ask about it.
