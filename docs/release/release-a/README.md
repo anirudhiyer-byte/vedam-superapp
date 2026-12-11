@@ -3,6 +3,9 @@
 Plan and decisions: the Claude Doc "Release A production plan (VSAT Phases 1-3)" (decided 10 Dec 2026: all phases
 together, Phase 4–7 emails off, release only after the rehearsal on a copy of production passes; date in the plan).
 
+**Status: released to production on 11 Dec 2026, about 23:30 IST (database) and 23:37 IST (code, #455).** What ran and
+what was checked: "Release result" at the end of this file.
+
 | File | When | What |
 |---|---|---|
 | `precheck.sql` | production, before the migrations (read only) | P1–P8: nothing of Release A ran yet, the earlier production migrations are there, the patched functions are as on 10 Dec, pg_cron, Offer sent students (D6), upcoming interviews (D2), admin roles (D5), live email steps, overrides 0217 will move |
@@ -113,3 +116,80 @@ staging as `postgres`), the real pg_cron / pg_net / Google calls, and real stude
   aishani.chatterjee@ (keeps the VSAT panel as interviewer) and the shared connect@ lose the admin pages.
 - **Vercel Production `ADMISSIONS_*`:** may be added after the release, but then production needs a Redeploy; until then
   bookings get no Meet link or invite (the sync skips with `google_not_configured` and picks them up after).
+
+## Release result (11–12 Dec 2026)
+
+Owner's go: 11 Dec 2026, 23:14 IST. Done in this order.
+
+| Step | When (IST) | Result |
+|---|---|---|
+| `precheck.sql` on production | 23:17 | P1–P5 ok; P6 as decided (D5); P7 four live steps; P8 three overrides |
+| Admin role for subhesh@vedam.org (D5) | 23:18 | added |
+| The 31 migrations (Part A) | about 23:30 | applied in one transaction; 31 history rows |
+| Post-check values (Q3–Q7), read from production | 23:31 | ok: Percentile rounded, offer jobs scheduled, PeerPath admin by role, no Release A email step live, 3 override rows |
+| 0228, then 0103 (Part B) | about 23:33 | applied in one transaction; 2 history rows |
+| Production compared with the rehearsal copy | 23:34 | identical: 712 functions (bodies and grants), every structure group (tables, constraints, indexes, triggers, RLS, policies, grants), 13 cron jobs, 208 history names |
+| #455 merged into `main` (squash, `8688f36`) | 23:37 | Vercel production deploy ok; CI Build green on the second run (the known `next/font` download flake) |
+| Smoke test | 23:40 | home, dashboard and `/apply` load, no console errors; 0 errors and 0 warnings in the production runtime logs (30 minutes) |
+| Test booking (below) | 23:46–00:10 | passed |
+| Interview email steps (6) | 23:52 | on (live) |
+| Test data removed | 00:14 | removed with `vsat_admin_delete_lead` |
+| AI profile v2 (owner had sir's OK) | 00:24 | `app_flags.vsat_profile_version` = `v2` |
+
+### How the migrations were applied
+
+The Supabase connector cannot carry about 1 MB of SQL safely, so the migrations were joined into two files, each one
+transaction with a guard at the top (stops unless it is production, run as `postgres`, before Release A / after Part A):
+
+- **Part A** = the 31 migration files, byte for byte, in the order above, then one history row per migration.
+- **Part B** = 0228 and 0103, then their two history rows.
+
+Both files were first run on the copy of production the same way the SQL Editor runs them (one query): post-check all
+ok, and the result was identical to the file-by-file rehearsal. On production each file was loaded into the Supabase
+SQL Editor from disk, the editor's content was checked against the file's SHA-256, and it was run as `postgres`
+("Run without RLS" on the editor's warning: the migrations enable RLS themselves, and the comparison above confirms it).
+Part B ran after the post-check values were read. The comparison with the rehearsal copy stands in for `postcheck.sql`
+Q1 and Q2 (it covers every function, not only the 164).
+
+### What the release changed in the data
+
+- **D7:** 10 students (not 8: two more were marked absent in the evening) moved from status "absent" at Interview
+  scheduled to "PI not appeared". None is a partner-credited Elevate lead; no Elevate event was sent.
+- **0217:** 3 saved overrides moved into the Override columns (final % unchanged).
+- **D5:** gaurav.kayat@, aishani.chatterjee@ and connect@ no longer open the admin pages (Aishani keeps the VSAT panel
+  as interviewer).
+
+### Test booking (production, the owner's own test account)
+
+A test application was started from `/apply` with the owner's personal account, moved to VSAT cleared and booked for an
+interview with the owner's admin account as interviewer (added to the team for the test, now inactive).
+
+| Step | Result |
+|---|---|
+| Book (Google Meet) | the 23:50 cron made the Calendar event and the Meet link (`meet_sync` ok) |
+| Email steps on, then reschedule | the 00:00 cron moved the event; "interview moved" emails sent to the student and the interviewer |
+| Cancel | the 00:10 cron deleted the event; "cancelled" emails sent to both |
+| Inbox | the owner confirmed the Calendar invite and the emails arrived |
+
+This confirms on production: the `ADMISSIONS_*` values, live invite mode, the `vsat-interviews` cron and the interview
+emails. The admin steps were run through the app's own functions as the owner's admin account (no admin login was
+available in the browser). The test application, its booking and the test lead were then removed; the login stays.
+
+### State after the release
+
+- Live email steps: `application_started`, `first_half`, `payment_confirmed`, `payment_reminder_24h` and the six
+  interview steps. Counselling, PI cleared and offer steps stay off until their wording is final.
+- AI profile: v2 for new runs (older saved profiles keep their v1 text). Back to v1 without a deploy:
+  `update public.app_flags set value = 'v1', updated_at = now(), updated_by = '<name>' where key = 'vsat_profile_version';`
+- Rollback, if ever needed: `prod-rollback-1-backup.sql` → the down files of 0103, 0228 and the 31 (reverse order) and
+  delete their history rows → `prod-rollback-3-restore.sql`. Data entered with the new features after the release
+  (bookings, forms, offers) would be lost by it, so from now on prefer a fix forward.
+
+### Not checked yet / still to do
+
+- The admin panel was not opened on production after the release (no admin login in the browser used): open each
+  VSAT panel once and report anything odd.
+- One real AI profile in v2 on production (the database returns v2 data; the AI run itself was not triggered).
+- Real Zoom links of the counsellors and real offline counselling dates (panel settings).
+- `VSAT_SENDER_EMAIL`, once admissions@vedam.org is verified on SMTP2GO.
+- VSAT WhatsApp messages fail often (about 4 in 5, before the release too): to look into separately.
