@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createClient as createSvc } from "@supabase/supabase-js";
 import { VsatApplyFrame, type VsatPrefill } from "@/components/vsat/vsat-apply-frame";
 import { readVsatGate } from "@/lib/vsat/public-gate";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "VSAT Registration — Vedam School of Technology" };
@@ -21,8 +22,6 @@ export default async function Page() {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
 
-  const email = (user?.email ?? "").toLowerCase();
-  const emailAdmin = !!user && email.endsWith("@vedam.org") && !!user.email_confirmed_at;
   const svcUrl = process.env.NEXT_PUBLIC_SUPABASE_URL, svcKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const svc = user && svcUrl && svcKey ? createSvc(svcUrl, svcKey) : null;
 
@@ -30,13 +29,13 @@ export default async function Page() {
   // (was ~5 sequential DB round-trips on every landing load).
   const [gate, isAdminRpc, appRow, leadRow, prof] = await Promise.all([
     readVsatGate(),
-    user && !emailAdmin ? sb.rpc("is_admin").then((r) => !!r.data) : Promise.resolve(false),
+    user ? isAdminUser(sb) : Promise.resolve(false),
     svc ? svc.from("application_manager").select("application_id").eq("lead_id", user!.id).maybeSingle().then((r) => r.data) : Promise.resolve(null),
     svc ? svc.from("lead_manager").select("lead_id").eq("lead_id", user!.id).maybeSingle().then((r) => r.data) : Promise.resolve(null),
     user ? sb.from("profiles").select("full_name,email,phone,grad_year,stream,state,city").eq("id", user.id).maybeSingle().then((r) => r.data) : Promise.resolve(null),
   ]);
 
-  const isAdmin = emailAdmin || isAdminRpc;
+  const isAdmin = isAdminRpc;
   const { applyPublic, legacyPublic } = gate;
   if (!applyPublic && !isAdmin) redirect(legacyPublic ? "/vsat" : "/");
 

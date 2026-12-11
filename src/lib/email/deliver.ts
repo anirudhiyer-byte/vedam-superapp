@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { injectTracking } from "@/lib/email/tracking";
+import { respectsOptOut } from "@/lib/email/optout-policy";
 import { smtp2goConfigured, smtp2goSend } from "@/lib/email/smtp2go";
 import { gmailAccessToken, buildRawHtml, buildRawWithIcs, gmailSend } from "@/lib/email/gmail";
 
@@ -29,16 +30,21 @@ export async function deliverEmail(opts: {
   refName?: string | null;
   campaignId?: string | null;
   fromName?: string;
+  /** From-address for this email (SMTP2GO only; the Gmail fallback always sends as its own account). VSAT: lib/vsat/sender.ts */
+  fromEmail?: string;
   attachments?: { filename: string; content: string; mimetype: string }[]; // content = base64
 }): Promise<DeliverResult> {
   const svc = svcClient();
   if (!svc) return { ok: false, error: "service_role_key_missing" };
 
-  // never mail an opted-out address
-  try {
-    const { data: skip } = await svc.rpc("is_opted_out", { p_email: opts.to, p_phone: null, p_channel: "email" });
-    if (skip) return { ok: true, skipped: true };
-  } catch { /* if the check itself errors, continue — better to send than to drop */ }
+  // an unsubscribe stops marketing / update mail only; process emails (VSAT steps, receipts, passes,
+  // certificates …) always go — see lib/email/optout-policy.ts
+  if (respectsOptOut(opts.kind)) {
+    try {
+      const { data: skip } = await svc.rpc("is_opted_out", { p_email: opts.to, p_phone: null, p_channel: "email" });
+      if (skip) return { ok: true, skipped: true };
+    } catch { /* if the check itself errors, continue — better to send than to drop */ }
+  }
 
   // 1) per-recipient row (source of truth for tracking) + inject the tracking pixel/links
   let eid: string | null = null;
@@ -65,7 +71,7 @@ export async function deliverEmail(opts: {
   let provider: "smtp2go" | "gmail";
   if (smtp2goConfigured()) {
     provider = "smtp2go";
-    sent = await smtp2goSend({ to: opts.to, subject: opts.subject, html, ics: opts.ics, attachments: opts.attachments, fromName: opts.fromName });
+    sent = await smtp2goSend({ to: opts.to, subject: opts.subject, html, ics: opts.ics, attachments: opts.attachments, fromName: opts.fromName, fromEmail: opts.fromEmail });
   } else {
     provider = "gmail";
     const creds = await gmailAccessToken();

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { CollegePredictor } from "@/components/predict/college-predictor";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "JEE Main 2026 College Predictor — Vedam", description: "AI-based JEE Main 2026 college predictor. Predict your college & branch from your rank, free." };
@@ -14,9 +15,7 @@ async function guardAdmin() {
   const { data: { user } } = await sb.auth.getUser();
   let isAdmin = false;
   if (user) {
-    const email = (user.email ?? "").toLowerCase();
-    isAdmin = email.endsWith("@vedam.org") && !!user.email_confirmed_at;
-    if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+    isAdmin = await isAdminUser(sb);
   }
   if (!isAdmin) redirect("/");
 }

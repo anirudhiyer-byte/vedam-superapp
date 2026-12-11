@@ -1,22 +1,32 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
 import { PageHead } from "@/components/admin/ui/page-head";
 import {
-  NEEDS_ASSIGNMENT, PANEL_STAGES, STAGES, STAGE_LABEL, STATUSES, STATUS_LABEL, canManage, errorText, isStage, isStatus, needsReason,
+  PANEL_STAGES, STAGES, STAGE_LABEL, STATUSES, STATUS_LABEL, canManage, errorText, isStage, isStatus, needsReason,
   type PanelKey, type Stage, type Status, type VsatRoles,
 } from "@/lib/vsat/pipeline";
 import {
-  DEFAULT_COLUMNS, FILTER_OPS, FORM_STAGES, FORM_STAGE_LABEL, GROUP_ORDER, PAYMENT_STAGES, PAYMENT_STAGE_LABEL, VALUE_CHOICES,
-  columnLabel, describeClause, filterInputType, formatValue, isFilterable, opArity, panelScope, parseSearchValues, requestColumns, sanitizeColumns, toCsv,
+  DEFAULT_COLUMNS, FILTER_OPS, FORM_STAGES, FORM_STAGE_LABEL, GROUP_ORDER, NO_COUNSELLOR, NO_INTERVIEWER, PAYMENT_STAGES, PAYMENT_STAGE_LABEL, VALUE_CHOICES,
+  columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, parseSearchValues, peopleOptions, requestColumns,
+  sanitizeColumns, toCsv,
   type FilterClause, type GridColumn, type GridColumnsResult, type GridResult, type GridRow, type GridSearch,
 } from "@/lib/vsat/grid";
 import { CommsBroadcast } from "@/components/admin/comms-broadcast";
 import { StudentDrawer } from "./student-drawer";
 import { BulkImportDialog } from "@/components/admin/vsat-app-admin-tools";
 import { FacetPick, type Opt } from "./facet-pick";
-import { ExamAnalysisCard, ProctoringBar, VpsEditDialog, type VpsTarget } from "./exam-tools";
+import { ProctoringBar, VpsEditDialog, type VpsTarget } from "./exam-tools";
+import { MeetBadge } from "./interview-tools";
+import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
+import { PlanBar, PlanDate, PlanInterviewer, PlanStatus, PlanTime, useInterviewPlan, type PlanMessage } from "./interview-planner";
+import { OfferBar, type OfferMessage } from "./offer-tools";
+import { CounsellingSetup, ModeBar } from "./counselling-tools";
+import { STAGES_WITH_EMAIL, sendStageEmailsNow } from "@/lib/vsat/stage-notices-client";
+import { TRACKS, type Track, type TrackKey } from "@/lib/vsat/tracks";
+import { ATTENDANCE_LABEL, STATUS_CHOICES, isMeetState, type SessionStatus } from "@/lib/vsat/interviews";
+import { inTrackWords } from "@/lib/vsat/tracks";
 import type { Batch } from "./types";
 
 /**
@@ -31,6 +41,10 @@ import type { Batch } from "./types";
  * assignment and column rules on every call. Stage moves use the same engine as before.
  * VSAT Exam panel (0135): results columns by default, paid students by default for managers, the results
  * analysis for the chosen VSAT(s), Select for PI (admins), proctoring verdicts and a VPS edit (admins).
+ * Interview panel (0140, 0143): an Interviewer dropdown for managers, and booking from the rows like the old
+ * sheet — Interviewer / Date / Time cells on each row, select rows, one Send (interview-planner.tsx).
+ * Counselling panel (0144, 0145): the same row booking with Counsellor / Date / Time, and Release offer for
+ * students whose counselling is Done (offer-tools.tsx, 0189).
  */
 
 const PAGE = 50;
@@ -38,17 +52,32 @@ const input = vx.field;
 const ghost = cx(vx.btn, vx.secondary);
 const TITLE: Record<PanelKey, string> = { apps: "VSAT Applications", exam: "VSAT Exam", intv: "Interview", couns: "Counselling" };
 const STICKY_BG = "bg-[#100d2a]";
+// Interview panel, managers: these columns become the editable row cells (Interviewer / Date / Time / Invite)
+// the grid columns the row cells replace, per track (0143 interviews, 0145 counselling)
+const PLANNER_REPLACES: Record<TrackKey, Set<string>> = {
+  interview: new Set(["interviewer", "interview_slot"]), counselling: new Set(["counsellor", "counselling_slot"]),
+};
+const plannerHeads = (t: Track) => [t.Host, "Date (IST)", "Time (IST)", "Invite"];
 
 export const STATUS_TONE: Record<Status, string> = {
   active: "border-vx-green/30 bg-vx-green/10 text-vx-green",
-  not_selected: "border-vx-red/30 bg-vx-red/10 text-vx-red",
-  absent: "border-vx-orange/30 bg-vx-orange/10 text-vx-orange-t",
   on_hold: "border-vx-teal/30 bg-vx-teal/10 text-vx-teal-t",
 };
 
+/**
+ * 0177: a negative outcome is a stage now (with status Active), so the badge colour follows the stage and keeps
+ * the colours "not selected" (red) and "absent" (orange) had — never green for a rejected student.
+ */
+export function stageTone(stage: Stage, status: Status): string {
+  if (stage === "vsat_not_cleared" || stage === "pi_not_cleared") return "border-vx-red/30 bg-vx-red/10 text-vx-red";
+  if (stage === "vsat_not_appeared" || stage === "pi_not_appeared" || stage === "counselling_not_appeared")
+    return "border-vx-orange/30 bg-vx-orange/10 text-vx-orange-t";
+  return STATUS_TONE[status];
+}
+
 export function StageBadge({ stage, status }: { stage: Stage; status: Status }) {
   return (
-    <span className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-0.5 text-[12.5px] font-medium", STATUS_TONE[status])}>
+    <span className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-0.5 text-[12.5px] font-medium", stageTone(stage, status))}>
       {STAGE_LABEL[stage]}{status !== "active" && <span className="opacity-80">· {STATUS_LABEL[status]}</span>}
     </span>
   );
@@ -66,14 +95,20 @@ const IconChat = () => <Svg><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.5L3 21l2-5.4A
 const IconClose = () => <Svg><path d="M18 6 6 18M6 6l12 12" /></Svg>;
 const IconPencil = () => <Svg className="h-3.5 w-3.5"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></Svg>;
 
-// 11 Dec 2026: "v1c" for the Counselling panel so everyone opens once on the new default (Calculated % added, Scholarship
-// category off); other panels keep v1
-const colsKey = (panel: PanelKey) => `vsat-grid-cols:${panel === "couns" ? "v1c" : "v1"}:${panel}`;
+// v2 for the Exam panel (0172): the owner asked for every sheet column on the table, so a column choice saved before it
+// is set aside once and everyone opens on the new default; they can change it again from Columns.
+// v2: the VSAT Exam (0172), Interview (0173) and Counselling (0184) tables got the sheet's columns, so an older saved choice is not reused
+// couns v3 (0186): everyone sees the new "Offline form filled" default column once
+// couns v4 (0189): everyone sees sir's offer-letter columns (OL sending / last date, date increase, seat block, reminders, cancelled) once
+// couns v7 (0217): everyone sees the counsellor's Override % and its reason (next to the ±5) once
+// couns v8 (11 Dec 2026): everyone opens once on the default without "Scholarship category" (still in Columns)
+const colsKey = (panel: PanelKey) => `vsat-grid-cols:${panel === "couns" ? "v8" : panel === "exam" || panel === "intv" ? "v2" : "v1"}:${panel}`;
 // per-viewer convenience only; storage may be empty or throw (private window), so every touch is guarded
 function loadCols(panel: PanelKey): unknown { try { const s = localStorage.getItem(colsKey(panel)); return s ? JSON.parse(s) : null; } catch { return null; } }
 function saveCols(panel: PanelKey, cols: string[]) { try { localStorage.setItem(colsKey(panel), JSON.stringify(cols)); } catch { /* ignore */ } }
 
-export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRoles }) {
+/** onOpenEvaluation (VSAT Exam / Interview panels): opens the Exam / Interview Evaluation page in the VSAT admin shell. */
+export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: PanelKey; roles: VsatRoles; onOpenEvaluation?: () => void }) {
   const [supabase] = useState(() => createClient());
   const scope = useMemo(() => panelScope(panel), [panel]);
   const manager = canManage(roles);
@@ -86,6 +121,14 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
   const [vsatIds, setVsatIds] = useState<string[]>([]);
   const [campuses, setCampuses] = useState<string[]>([]);
   const [formStages, setFormStages] = useState<string[]>([]);
+  const [ivIds, setIvIds] = useState<string[]>([]);
+  const ivPanel = panel === "intv" && manager;
+  const [csIds, setCsIds] = useState<string[]>([]);
+  const csPanel = panel === "couns" && manager;   // 0158: Counsellor dropdown on the Counselling panel
+  // booking from the rows: interviews (0143) on the Interview panel, counselling (0145) on the Counselling panel
+  const planTrack: Track | null = !manager ? null : panel === "intv" ? TRACKS.interview : panel === "couns" ? TRACKS.counselling : null;
+  const planOn = !!planTrack;
+  const offerPanel = panel === "couns" && manager;   // 0144: release offers from the selection
   // Exam panel: managers start on paid students only (0135); "Clear filters" still shows everyone
   const [payStages, setPayStages] = useState<string[]>(() => (manager && panel === "exam" ? ["payment_approved"] : []));
   const [filterClauses, setFilterClauses] = useState<FilterClause[]>([]);
@@ -97,6 +140,8 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<GridResult | null>(null);
   const [loading, setLoading] = useState(true);
+  // Refresh button: blur + sweep of light over the cards until the new data is in (keeps the old rows on screen meanwhile)
+  const shimmer = useRefreshShimmer(loading);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
@@ -108,6 +153,8 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
   const [notice, setNotice] = useState("");
   const [vpsEdit, setVpsEdit] = useState<VpsTarget | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [planMsg, setPlanMsg] = useState<PlanMessage | null>(null);
+  const [offerMsg, setOfferMsg] = useState<OfferMessage | null>(null);
 
   // catalogue (what this person may show) + VSAT list; saved column choice is checked against the catalogue
   useEffect(() => {
@@ -145,10 +192,12 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
     if (campuses.length) p.campuses = campuses;
     if (formStages.length) p.form_stages = formStages;
     if (manager && payStages.length) p.payment_stages = payStages;
+    if (ivPanel && ivIds.length) p.interviewer_ids = ivIds;
+    if (csPanel && csIds.length) p.counsellor_ids = csIds;
     if (filterClauses.length) p.filters = filterClauses;
     if (search) p.search = search;
     return p;
-  }, [scope, stages, statuses, vsatIds, campuses, formStages, payStages, filterClauses, manager, search]);
+  }, [scope, stages, statuses, vsatIds, campuses, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
 
   const load = useCallback(async () => {
     if (!catalog.length) return;
@@ -178,7 +227,18 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const facets = data?.facets ?? null;
-  const anyFilter = stages.length > 0 || statuses.length > 0 || vsatIds.length > 0 || campuses.length > 0 || formStages.length > 0 || payStages.length > 0 || filterClauses.length > 0 || !!search;
+  // Interview panel, managers: book from the rows (0143)
+  const rowIds = useMemo(() => (loading ? [] : rows.map((r) => r.application_id)), [rows, loading]);
+  // during a Refresh the old rows stay (blurred) instead of a "Loading…" line
+  const keepRows = shimmer.on && rows.length > 0;
+  const planner = useInterviewPlan(rowIds, planOn, planTrack ?? TRACKS.interview);
+  const tableCols = useMemo(() => (planTrack ? shownCols.filter((c) => !PLANNER_REPLACES[planTrack.key].has(c.key)) : shownCols), [planTrack, shownCols]);
+  const selInOrder = useMemo(() => rows.map((r) => r.application_id).filter((id) => sel.has(id)), [rows, sel]);
+  const replanRows = planner.replan;
+  const afterBooking = useCallback(() => { setReload((n) => n + 1); void replanRows(); }, [replanRows]);
+  const colCount = tableCols.length + (manager ? 1 : 0) + (planTrack ? plannerHeads(planTrack).length : 0);
+  const anyFilter = stages.length > 0 || statuses.length > 0 || vsatIds.length > 0 || campuses.length > 0 || formStages.length > 0 || payStages.length > 0
+    || ivIds.length > 0 || csIds.length > 0 || filterClauses.length > 0 || !!search;
   const allOnPage = rows.length > 0 && rows.every((r) => sel.has(r.application_id));
   // the stage every selected row is at — the bulk move checks the database still agrees
   const selStage = useMemo<Stage | null>(() => {
@@ -195,12 +255,17 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
   ];
   const formOpts: Opt[] = FORM_STAGES.map((v) => ({ value: v, label: FORM_STAGE_LABEL[v], count: facets ? facets.form_stage?.[v] ?? 0 : null }));
   const payOpts: Opt[] = PAYMENT_STAGES.map((v) => ({ value: v, label: PAYMENT_STAGE_LABEL[v], count: facets ? facets.payment_stage?.[v] ?? 0 : null }));
+  // interviewers / counsellors in this panel's scope (names from the database), A–Z, then "No …"; a chosen one stays listed even at 0
+  const ivOpts: Opt[] = useMemo(() => peopleOptions(facets?.interviewer_name, facets?.interviewer, ivIds,
+    { none: NO_INTERVIEWER, noneLabel: "No interviewer", fallback: "Interviewer", loaded: !!facets }), [facets, ivIds]);
+  const csOpts: Opt[] = useMemo(() => peopleOptions(facets?.counsellor_name, facets?.counsellor, csIds,
+    { none: NO_COUNSELLOR, noneLabel: "No counsellor", fallback: "Counsellor", loaded: !!facets }), [facets, csIds]);
   const searchable = useMemo(() => catalog.filter((c) => !c.virtual && ["text", "num", "date", "ts"].includes(c.type))
     .sort((a, b) => columnLabel(a.key).localeCompare(columnLabel(b.key))), [catalog]);
 
   const filterable = useMemo(() => catalog.filter(isFilterable)
     .sort((a, b) => columnLabel(a.key).localeCompare(columnLabel(b.key))), [catalog]);
-  function clearFilters() { setStages([]); setStatuses([]); setVsatIds([]); setCampuses([]); setFormStages([]); setPayStages([]); setFilterClauses([]); setSearchText(""); setOffset(0); }
+  function clearFilters() { setStages([]); setStatuses([]); setVsatIds([]); setCampuses([]); setFormStages([]); setPayStages([]); setIvIds([]); setCsIds([]); setFilterClauses([]); setSearchText(""); setOffset(0); }
   function toggle(id: string) { setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
   function setColumns(next: string[]) { setCols(next); saveCols(panel, next); setOffset(0); }
 
@@ -259,6 +324,8 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
         <FacetPick title="Campus" options={campusOpts} value={campuses} onChange={(v) => { setCampuses(v); setOffset(0); }} />
         <FacetPick title="Form" options={formOpts} value={formStages} onChange={(v) => { setFormStages(v); setOffset(0); }} />
         {manager && <FacetPick title="Payment" options={payOpts} value={payStages} onChange={(v) => { setPayStages(v); setOffset(0); }} />}
+        {ivPanel && <FacetPick title="Interviewer" options={ivOpts} value={ivIds} onChange={(v) => { setIvIds(v); setOffset(0); }} />}
+        {csPanel && <FacetPick title="Counsellor" options={csOpts} value={csIds} onChange={(v) => { setCsIds(v); setOffset(0); }} />}
         <span className="flex-1" />
         <button className={`${ghost} inline-flex items-center gap-2 ${filterClauses.length ? "border-vx-violet/50 text-vx-ink" : ""}`} onClick={() => setShowFilters(true)} disabled={!catalog.length}>
           <IconFilter /> Filters{filterClauses.length > 0 && <span className="rounded-full bg-vx-violet/20 px-1.5 text-[11px] tabular-nums text-vx-violet-t">{filterClauses.length}</span>}
@@ -271,7 +338,7 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
             <IconDownload /> {busy === "csv" ? "Exporting…" : sel.size ? `Export ${sel.size}` : "Export CSV"}
           </button>
         )}
-        <button className={ghost} onClick={() => setReload((n) => n + 1)}>Refresh</button>
+        <button className={ghost} onClick={() => { shimmer.start(); setReload((n) => n + 1); }}>Refresh</button>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-vx-mut">
@@ -293,14 +360,29 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
         </div>
       )}
 
-      {/* ── VSAT Exam: results analysis for the chosen VSAT(s) ── */}
-      {examPanel && manager && vsatIds.length > 0 && (
-        <ExamAnalysisCard vsatIds={vsatIds} vsatLabels={vsatIds.map((id) => vsats.find((b) => b.id === id)?.label ?? "VSAT")}
-          canSelect={roles.admin} reloadKey={reload} onApplied={() => setReload((n) => n + 1)} />
+      {/* ── VSAT Exam: the results analysis lives on its own page now (0172, owner's review) ── */}
+      {examPanel && manager && onOpenEvaluation && (
+        <p className="text-[13px] text-vx-faint">
+          Results analysis, cut-off and Select for PI are in{" "}
+          <button type="button" onClick={onOpenEvaluation} className={vx.link}>Exam Evaluation</button>.
+        </p>
       )}
-      {examPanel && manager && vsatIds.length === 0 && (
-        <p className="text-[13px] text-vx-faint">Pick a VSAT above to see its results analysis{roles.admin ? " and select students for PI" : ""}.</p>
+      {/* ── Interview: scores, verdict scores and the verdict per VSAT (0173, owner's review) ── */}
+      {panel === "intv" && manager && onOpenEvaluation && (
+        <p className="text-[13px] text-vx-faint">
+          Weighted scores, the Selected / Maybe scores and the verdict are in{" "}
+          <button type="button" onClick={onOpenEvaluation} className={vx.link}>Interview Evaluation</button>. Filter Verdict = Selected here to move students to PI cleared.
+        </p>
       )}
+
+      {/* ── Counselling (0184, owner's review): the analysis per VSAT, the Zoom links and the offline dates ── */}
+      {panel === "couns" && manager && onOpenEvaluation && (
+        <p className="text-[13px] text-vx-faint">
+          Mode, booked sessions, feedback, scholarship and ARPU per VSAT are in{" "}
+          <button type="button" onClick={onOpenEvaluation} className={vx.link}>Counselling Evaluation</button>. Online students get an invite on their counsellor&apos;s Zoom link. For offline students, set the counsellor and the offline date and time the same way: it is recorded, with no invite or email.
+        </p>
+      )}
+      {panel === "couns" && manager && <CounsellingSetup admin={roles.admin} />}
 
       {/* ── selection bar ─────────────────────────── */}
       {manager && sel.size > 0 && (
@@ -312,6 +394,10 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
             <button className={`${ghost} inline-flex items-center gap-1.5`} onClick={exportCsv} disabled={busy !== ""}><IconDownload /> Export</button>
             <button className={ghost} onClick={() => setSel(new Set())}>Clear</button>
           </div>
+          {planOn && <PlanBar ids={selInOrder} planner={planner} onDone={afterBooking} onSent={setPlanMsg} />}
+          {planTrack && <StatusBar ids={selInOrder} track={planTrack} onDone={() => setReload((n) => n + 1)} />}
+          {offerPanel && <OfferBar ids={selInOrder} onDone={() => setReload((n) => n + 1)} onReleased={setOfferMsg} />}
+          {panel === "couns" && manager && <ModeBar ids={selInOrder} onDone={() => setReload((n) => n + 1)} />}
           <BulkBar ids={[...sel]} current={selStage} panel={panel} onDone={() => setReload((n) => n + 1)} />
           {examPanel && <div className="border-t border-vx-violet/20 pt-2"><ProctoringBar ids={[...sel]} onDone={() => setReload((n) => n + 1)} /></div>}
         </div>
@@ -324,37 +410,74 @@ export function PipelinePanel({ panel, roles }: { panel: PanelKey; roles: VsatRo
       )}
 
       {err && <p role="alert" className={vx.error}>{err}</p>}
+      {planTrack && planner.loadErr && <p role="alert" className={vx.error}>Couldn&apos;t load the {planTrack.noun} times: {planner.loadErr}</p>}
+      {planOn && planMsg && (
+        <div role="status" className={cx(planMsg.ok ? vx.ok : vx.info, "flex items-start justify-between gap-3")}>
+          <span>{planMsg.text}</span>
+          <button type="button" aria-label="Dismiss" className="text-vx-faint hover:text-vx-ink" onClick={() => setPlanMsg(null)}>×</button>
+        </div>
+      )}
+      {offerPanel && offerMsg && (
+        <div role="status" className={cx(offerMsg.ok ? vx.ok : vx.info, "flex items-start justify-between gap-3")}>
+          <span>{offerMsg.text}</span>
+          <button type="button" aria-label="Dismiss" className="text-vx-faint hover:text-vx-ink" onClick={() => setOfferMsg(null)}>×</button>
+        </div>
+      )}
+      {planTrack && sel.size === 0 && total > 0 && !loading && (
+        <p className="text-xs text-vx-faint">To book: fill {planTrack.Host}, Date and Time on the rows (saved as you type, not sent), select them, then press Send. Sending doesn&apos;t change the stage: move it with “Move to”.{offerPanel ? " To release offers: select students whose counselling is Done and press Release offer." : ""}</p>
+      )}
 
       {/* ── table ─────────────────────────────────── */}
+      <RefreshShimmer on={shimmer.on} delayMs={examPanel && manager && vsatIds.length > 0 ? 80 : 0} className="rounded-[18px]">
       <div className="overflow-auto rounded-[18px] border border-vx-line bg-white/[0.015] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 z-10 text-[12.5px] text-vx-faint">
             <tr>
               {manager && <th className={`sticky left-0 z-20 w-8 border-b border-vx-line px-3 py-3 ${STICKY_BG}`}><input type="checkbox" className={vx.check} aria-label="Select all on this page" checked={allOnPage}
                 onChange={() => setSel(allOnPage ? new Set() : new Set(rows.map((r) => r.application_id)))} /></th>}
-              {shownCols.map((c, i) => (
-                <th key={c.key} className={`whitespace-nowrap border-b border-vx-line px-4 py-3 font-medium ${i === 0 ? `sticky z-20 ${STICKY_BG} ${manager ? "left-[44px]" : "left-0"}` : STICKY_BG} ${c.restricted ? "text-vx-orange-t/70" : ""}`}
-                  title={c.restricted ? "Admin / admissions only" : c.group}>{columnLabel(c.key)}</th>
+              {tableCols.map((c, i) => (
+                <Fragment key={c.key}>
+                  <th className={`whitespace-nowrap border-b border-vx-line px-4 py-3 font-medium ${i === 0 ? `sticky z-20 ${STICKY_BG} ${manager ? "left-[44px]" : "left-0"}` : STICKY_BG} ${c.restricted ? "text-vx-orange-t/70" : ""}`}
+                    title={c.restricted ? "Admin / admissions only" : c.group}>{columnLabel(c.key)}</th>
+                  {planTrack && i === 0 && plannerHeads(planTrack).map((h) => (
+                    <th key={h} className={`whitespace-nowrap border-b border-vx-line px-3 py-3 font-medium ${STICKY_BG}`}>{h}</th>
+                  ))}
+                </Fragment>
               ))}
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={shownCols.length + 1} className="px-4 py-10 text-center text-vx-faint">Loading…</td></tr>}
-            {!loading && rows.length === 0 && <tr><td colSpan={shownCols.length + 1} className="px-4 py-10 text-center text-vx-faint">{anyFilter ? "No students match these filters." : "No students here."}</td></tr>}
-            {!loading && rows.map((r) => (
-              <tr key={r.application_id} className={`group cursor-pointer border-t border-vx-line-soft transition-colors hover:bg-white/[0.03] ${sel.has(r.application_id) ? "bg-vx-violet/[0.08]" : ""}`} onClick={() => setOpenId(r.application_id)}>
-                {manager && <td className={`sticky left-0 z-[1] px-3 py-3 ${STICKY_BG}`} onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" className={vx.check} aria-label={`Select ${String(r.registered_name ?? r.application_id)}`} checked={sel.has(r.application_id)} onChange={() => toggle(r.application_id)} /></td>}
-                {shownCols.map((c, i) => (
-                  <td key={c.key} className={`whitespace-nowrap px-4 py-3 ${i === 0 ? `sticky z-[1] ${STICKY_BG} ${manager ? "left-[44px]" : "left-0"}` : ""}`}>
-                    <Cell col={c} row={r} onEditVps={roles.admin ? (t) => setVpsEdit(t) : undefined} />
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {loading && !keepRows && <tr><td colSpan={colCount} className="px-4 py-10 text-center text-vx-faint">Loading…</td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={colCount} className="px-4 py-10 text-center text-vx-faint">{anyFilter ? "No students match these filters." : "No students here."}</td></tr>}
+            {(!loading || keepRows) && rows.map((r) => {
+              const name = String(r.registered_name ?? r.application_id);
+              return (
+                <tr key={r.application_id} className={`group cursor-pointer border-t border-vx-line-soft transition-colors hover:bg-white/[0.03] ${sel.has(r.application_id) ? "bg-vx-violet/[0.08]" : ""}`} onClick={() => setOpenId(r.application_id)}>
+                  {manager && <td className={`sticky left-0 z-[1] px-3 py-3 ${STICKY_BG}`} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" className={vx.check} aria-label={`Select ${name}`} checked={sel.has(r.application_id)} onChange={() => toggle(r.application_id)} /></td>}
+                  {tableCols.map((c, i) => (
+                    <Fragment key={c.key}>
+                      <td className={`whitespace-nowrap px-4 py-3 ${i === 0 ? `sticky z-[1] ${STICKY_BG} ${manager ? "left-[44px]" : "left-0"}` : ""}`}>
+                        <Cell col={c} row={r} onEditVps={roles.admin ? (t) => setVpsEdit(t) : undefined} />
+                      </td>
+                      {planOn && i === 0 && (
+                        <>
+                          {/* editing a cell never opens the student page */}
+                          <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}><PlanInterviewer app={r.application_id} name={name} planner={planner} stage={r.stage} status={r.status} /></td>
+                          <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}><PlanDate app={r.application_id} name={name} planner={planner} stage={r.stage} status={r.status} /></td>
+                          <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}><PlanTime app={r.application_id} name={name} planner={planner} stage={r.stage} status={r.status} /></td>
+                          <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}><PlanStatus app={r.application_id} planner={planner} stage={r.stage} status={r.status} /></td>
+                        </>
+                      )}
+                    </Fragment>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      </RefreshShimmer>
 
       {data && data.total > PAGE && (
         <div className="flex items-center gap-3 text-sm text-vx-mut">
@@ -431,6 +554,28 @@ function Cell({ col, row, onEditVps }: { col: GridColumn; row: GridRow; onEditVp
     if (v === "disqualified") return <span className={cx(vx.badge, vx.tone.red)}>Disqualified</span>;
     if (v === "cleared") return <span className={cx(vx.badge, vx.tone.green)}>Cleared</span>;
     return <span className="text-vx-faint">—</span>;
+  }
+  if (col.key === "interview_meet" || col.key === "counselling_meet") {
+    // 0165: the link comes only for staff who may join this meeting; Join opens it in a new tab, never the student page
+    const link = meetLink(row, col.key);
+    // 0184: counselling on the counsellor's own Zoom link
+    const badge = v === "zoom" ? <span className={cx(vx.badge, vx.tone.violet)}>Zoom</span>
+      : v === "offline" ? <span className={cx(vx.badge, vx.tone.teal)}>Offline</span>  // 0186: recorded, no invite
+      : isMeetState(v) ? <MeetBadge state={v} /> : null;
+    if (!link) return badge ?? <span className="text-vx-faint">—</span>;
+    const what = col.key === "interview_meet" ? "interview" : "session";
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          {badge}
+          <a href={link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+            className={cx(vx.btn, vx.primary, vx.sm)} aria-label={`Join ${what}: ${String(row.registered_name ?? row.application_id)}`}>
+            Join {what}<IconExternal />
+          </a>
+        </div>
+        <span className="max-w-[260px] truncate text-xs text-vx-faint" title={link}>{linkText(link)}</span>
+      </div>
+    );
   }
   if (col.key === "campus") return <span className="capitalize">{formatValue(col.type, col.key, v)}</span>;
   if (col.type === "ts" || col.type === "date") return <span className="text-xs text-vx-mut">{formatValue(col.type, col.key, v)}</span>;
@@ -581,10 +726,57 @@ function FilterDrawer({ filterable, value, onChange, onClose }:
 }
 
 /** Bulk move (admin / admissions). Each student is checked on its own by the database; skipped ones are listed. */
+const IconExternal = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden>
+    <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </svg>
+);
+
+/**
+ * 0166: one status (Done / No-show / Rescheduled) for the selected interview / counselling rows. Every row goes
+ * through the same database checks as one student; rows that can't take it are listed with the reason.
+ */
+function StatusBar({ ids, track, onDone }: { ids: string[]; track: Track; onDone: () => void }) {
+  const [supabase] = useState(() => createClient());
+  const [v, setV] = useState<SessionStatus>("done");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  async function apply() {
+    if (ids.length > 100) return setMsg("Select at most 100 students at a time.");
+    setBusy(true); setMsg("");
+    const p: Record<string, unknown> = { track: track.key, application_ids: ids, attendance: v };
+    if (reason.trim()) p.reason = reason.trim();
+    const { data, error } = await supabase.rpc("vsat_set_attendance_bulk", { p });
+    setBusy(false);
+    if (error) return setMsg(inTrackWords(errorText(error.message), track));
+    const d = data as { updated: string[]; skipped: { application_id: string; code: string }[] };
+    const why = d.skipped.slice(0, 5).map((x) => `${x.application_id} (${inTrackWords(errorText(x.code), track).replace(/\.$/, "")})`).join("; ");
+    setMsg(`${ATTENDANCE_LABEL[v]}: ${d.updated.length} updated${d.skipped.length ? `, ${d.skipped.length} not changed: ${why}${d.skipped.length > 5 ? " …" : ""}` : ""}.`);
+    if (d.updated.length) { setReason(""); onDone(); }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-vx-violet/20 pt-2 text-sm">
+      <span className="text-vx-mut">{track.Noun.split(" ")[0]} status</span>
+      <select className={input} value={v} onChange={(e) => setV(e.target.value as SessionStatus)} aria-label={`${track.Noun} status`}>
+        {STATUS_CHOICES.map((s) => <option key={s} value={s}>{ATTENDANCE_LABEL[s]}</option>)}
+      </select>
+      <input className={`${input} w-64`} placeholder="Reason (needed to change a status already set)" value={reason}
+        onChange={(e) => setReason(e.target.value)} maxLength={450} aria-label="Status reason" />
+      <button className={cx(vx.btn, vx.secondary)} disabled={busy} onClick={apply}>{busy ? "Saving…" : "Set status"}</button>
+      <span className="text-xs text-vx-faint">Done and No-show once the {track.noun} has started; Rescheduled any time. The stage doesn&apos;t change.</span>
+      {msg && <p className="w-full text-vx-ink" role="status">{msg}</p>}
+    </div>
+  );
+}
+
 function BulkBar({ ids, current, panel, onDone }: { ids: string[]; current: Stage | null; panel: PanelKey; onDone: () => void }) {
   const [supabase] = useState(() => createClient());
-  const targets = STAGES.filter((s) => !NEEDS_ASSIGNMENT[s]);
-  const [to, setTo] = useState<Stage>(current && !NEEDS_ASSIGNMENT[current] ? current : PANEL_STAGES[panel][0]);
+  // 0166: every stage is set by hand, the scheduled ones too (the database refuses them until the booking is sent)
+  const targets = STAGES;
+  const [to, setTo] = useState<Stage>(current ?? PANEL_STAGES[panel][0]);
   const [st, setSt] = useState<Status>("active");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -601,6 +793,8 @@ function BulkBar({ ids, current, panel, onDone }: { ids: string[]; current: Stag
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
     const d = data as { moved: number; unchanged: number; skipped: { application_id: string; code: string }[] };
+    // PI cleared (0173) emails the student: send the queued emails now instead of waiting for the cron (best effort)
+    if (d.moved > 0 && st === "active" && STAGES_WITH_EMAIL.includes(to)) void sendStageEmailsNow(ids);
     setMsg(`Moved ${d.moved}${d.unchanged ? `, ${d.unchanged} already there` : ""}${d.skipped.length ? `, ${d.skipped.length} skipped: ${d.skipped.slice(0, 5).map((s) => `${s.application_id} (${errorText(s.code)})`).join("; ")}${d.skipped.length > 5 ? " …" : ""}` : ""}.`);
     setReason(""); onDone();
   }
@@ -617,7 +811,7 @@ function BulkBar({ ids, current, panel, onDone }: { ids: string[]; current: Stag
       <input className={`${input} w-64`} placeholder={reasonNeeded ? "Reason (required)" : "Reason (optional)"} value={reason}
         onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="Reason" />
       <button className={cx(vx.btn, vx.primary)} disabled={busy} onClick={apply}>{busy ? "Moving…" : "Move"}</button>
-      <span className="text-xs text-vx-faint">Scheduling an interview or counselling is done from the student page (it needs a person and a slot).{current ? "" : " Mixed stages selected: a reason is required."}</span>
+      <span className="text-xs text-vx-faint">{panel === "intv" ? "Booking (Send above) doesn't change the stage; move it here. " : panel === "couns" ? "Booking (Send above) doesn't change the stage; move it here. " : ""}{current ? "" : "Mixed stages selected: a reason is required."}</span>
       {msg && <p className="w-full text-vx-ink">{msg}</p>}
     </div>
   );

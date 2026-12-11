@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PremiumDark } from "@/components/premium-dark";
+import { EMAIL_VIEW_SANDBOX, emailHtmlForViewer } from "@/lib/email/view-html";
 
 type Standing = { points: number; national_rank?: number; national_total?: number; state?: string | null; state_rank?: number };
 type Prof = { full_name: string; email: string; phone: string; public_id: string; state: string | null; city: string | null; grad_year: number | null; stream: string | null; created_at: string };
@@ -117,7 +118,9 @@ export function ProfilePage() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.75)" }} onClick={() => setOpenComm(null)}>
           <div className="relative max-h-[85vh] w-full max-w-lg overflow-auto rounded-2xl bg-white" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => setOpenComm(null)} className="absolute right-3 top-3 z-10 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white">✕</button>
-            <div dangerouslySetInnerHTML={{ __html: openComm.html_snapshot }} />
+            {/* Saved email HTML is untrusted: show it in a sandboxed frame (no scripts, no access to this page or its login),
+                the same way the VSAT communications page does. */}
+            <iframe title="Email" sandbox={EMAIL_VIEW_SANDBOX} srcDoc={emailHtmlForViewer(openComm.html_snapshot)} className="block h-[75vh] w-full border-0 bg-white" />
           </div>
         </div>
       )}

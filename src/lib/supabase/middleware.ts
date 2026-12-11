@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeNext } from "@/lib/safe-next";
 import { hasVsatRole, isVsatTeamPath } from "@/lib/vsat/pipeline";
 import { isProfileStep } from "@/lib/funnel/profile-step";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 type CookieToSet = { name: string; value: string; options?: CookieOptions };
 
@@ -72,18 +73,11 @@ export async function updateSession(request: NextRequest) {
     return redirectWithCookies(url, supabaseResponse);
   }
 
-  // admin route -> must actually be an admin.
-  // Fast path: verified @vedam.org staff are admins by domain (matches is_admin()),
-  // so we skip the network RPC — this also avoids a cold-load race that could
-  // transiently return false and bounce a real admin home.
+  // admin route -> must actually be an admin: an admin row in user_roles (is_admin()).
+  // A @vedam.org email alone is not enough (security finding H3, 9 Dec 2026).
+  // retryOnFalse: a cold session can briefly answer false; one retry avoids bouncing a real admin home.
   if (user && isAdminPath) {
-    const email = (user.email ?? "").toLowerCase();
-    const isStaffDomain = email.endsWith("@vedam.org") && !!user.email_confirmed_at;
-    let isAdmin = isStaffDomain;
-    if (!isAdmin) {
-      const { data } = await supabase.rpc("is_admin");
-      isAdmin = !!data;
-    }
+    let isAdmin = await isAdminUser(supabase, { retryOnFalse: true });
     // VSAT pipeline: active VSAT team members (e.g. an outside interviewer or counsellor) may open
     // exactly /admin/vsat — the page shows them only their panels and every call is checked in the DB.
     if (!isAdmin && isVsatTeamPath(path)) {

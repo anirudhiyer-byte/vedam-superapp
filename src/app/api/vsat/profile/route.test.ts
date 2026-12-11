@@ -132,3 +132,30 @@ describe("POST /api/vsat/profile", () => {
     expect(m.adminRpc).toHaveBeenCalledWith("vsat_profile_save", { p_run_id: RUN, p_text: "• **Fit for Vedam** – strong", p_model: "claude-sonnet-5-5" });
   });
 });
+
+describe("POST /api/vsat/profile · v2 (0228)", () => {
+  it("version v2 from the database → v2 prompt, decision line taken off, saved with vsat_profile_save_v2", async () => {
+    m.rpc.mockResolvedValueOnce({ data: { run_id: RUN, version: "v2", fields: [["Scholarship % by the system", "40"]] }, error: null });
+    m.fetch.mockResolvedValueOnce(new Response(JSON.stringify({
+      content: [{ type: "text", text: '• **Decision**\n  – Admit fit: Moderate\n<decision>{"fit":"moderate","conversion":"low","scholarship":"hold"}</decision>' }],
+      stop_reason: "end_turn" }), { status: 200 }));
+    const res = await POST(req({ application_id: APP }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).text).toBe("• **Decision**\n  – Admit fit: Moderate");
+    const sent = JSON.parse(String((m.fetch.mock.calls[0] as [string, RequestInit])[1].body)) as { messages: { content: string }[] };
+    expect(sent.messages[0].content).toContain("VEDAM FACTS");
+    expect(sent.messages[0].content).toContain("Scholarship % by the system: 40");
+    expect(m.adminRpc).toHaveBeenCalledWith("vsat_profile_save_v2", { p_run_id: RUN, p_text: "• **Decision**\n  – Admit fit: Moderate",
+      p_model: "claude-sonnet-5-5", p_version: "v2", p_decision: { fit: "moderate", conversion: "low", scholarship: "hold" } });
+    expect(m.adminRpc).not.toHaveBeenCalledWith("vsat_profile_save", expect.anything());
+  });
+
+  it("no version (older database) or v1 → the v1 prompt and vsat_profile_save, exactly as before", async () => {
+    m.rpc.mockResolvedValueOnce({ data: { run_id: RUN, version: "v1", fields: [["City", "Pune"]] }, error: null });
+    await POST(req({ application_id: APP }));
+    const sent = JSON.parse(String((m.fetch.mock.calls[0] as [string, RequestInit])[1].body)) as { messages: { content: string }[] };
+    expect(sent.messages[0].content).toContain("• **High-impact summary line**");
+    expect(sent.messages[0].content).not.toContain("VEDAM FACTS");
+    expect(m.adminRpc).toHaveBeenCalledWith("vsat_profile_save", expect.anything());
+  });
+});

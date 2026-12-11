@@ -48,6 +48,7 @@ export const Timer = make("Timer", <><circle cx="12" cy="13.5" r="7.5" /><path d
 
 /* things */
 export const Mail = make("Mail", <><rect x="3" y="5.5" width="18" height="13" rx="2.2" /><path d="m3.6 7 8.4 6 8.4-6" /></>);
+export const MailCheck = make("MailCheck", <><path d="M21 12.5V7.7a2.2 2.2 0 0 0-2.2-2.2H5.2A2.2 2.2 0 0 0 3 7.7v8.6a2.2 2.2 0 0 0 2.2 2.2H13" /><path d="m3.6 7 8.4 6 8.4-6" /><path d="m16 18 2 2 4-4" /></>);
 export const MessageCircle = make("MessageCircle", <path d="M20.5 11.7a8.3 8.3 0 0 1-12.2 7.3L3.5 20.5l1.6-4.6A8.3 8.3 0 1 1 20.5 11.7z" />);
 export const Phone = make("Phone", <path d="M5 3.5h3.3l1.6 4.2-2.1 1.3a11 11 0 0 0 5.2 5.2l1.3-2.1 4.2 1.6V17a2.2 2.2 0 0 1-2.2 2.2A15.7 15.7 0 0 1 2.8 5.7 2.2 2.2 0 0 1 5 3.5z" />);
 export const Receipt = make("Receipt", <><path d="M5.5 3h13v18l-2.2-1.5L14.1 21l-2.1-1.5L9.9 21l-2.2-1.5L5.5 21z" /><path d="M9 8h6" /><path d="M9 12h6" /><path d="M9 16h3.5" /></>);

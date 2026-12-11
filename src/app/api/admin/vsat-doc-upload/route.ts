@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,8 +36,7 @@ export async function POST(req: Request) {
   const asUser = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${token}` } } });
   const { data: u, error: uErr } = await asUser.auth.getUser(token);
   if (uErr || !u?.user?.id) return Response.json({ ok: false, error: "Invalid session" }, { status: 401 });
-  let isAdmin = (u.user.email ?? "").toLowerCase().endsWith("@vedam.org") && !!u.user.email_confirmed_at;
-  if (!isAdmin) { const { data } = await asUser.rpc("is_admin"); isAdmin = !!data; }
+  const isAdmin = await isAdminUser(asUser);
   if (!isAdmin) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
 
   const svc = createClient(url, svcKey);

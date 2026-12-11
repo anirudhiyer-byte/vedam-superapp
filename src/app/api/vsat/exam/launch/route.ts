@@ -22,6 +22,9 @@ import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-req
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
 import { registerCandidate, assignTest, getTestLink, authenticate, verifyTokenUrl, toWheeboxDate, type RegisterInput } from "@/lib/wheebox/api";
 import { extractLaunchUrl, extractAuthToken, isWheeboxOk } from "@/lib/wheebox/exam";
+import { wheeboxName } from "@/lib/wheebox/name";
+import { isAdminUser } from "@/lib/auth/is-admin";
+import { formSubmitted } from "@/lib/vsat/form-missing";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -49,12 +52,9 @@ export async function POST(req: Request) {
   const { data: authData } = token ? await sb.auth.getUser(token) : await sb.auth.getUser();
   const user = authData?.user;
   if (!user) return json({ ok: false, code: "NOT_LOGGED_IN" }, 401);
-  const isAdminEmail = (user.email ?? "").toLowerCase().endsWith("@vedam.org") && !!user.email_confirmed_at;
-
-  // admin = confirmed @vedam.org OR is_admin(); admins bypass the paid gate, the on/off flags,
+  // admin = is_admin() (an admin row in user_roles); admins bypass the paid gate, the on/off flags,
   // the once-only mock limit and the exam date window (they can open either test anytime).
-  let isAdmin = isAdminEmail;
-  if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+  const isAdmin = await isAdminUser(sb);
 
   const creds = wheeboxCreds();
   if (!creds) return json({ ok: false, code: "WHEEBOX_NOT_CONFIGURED" }, 503);
@@ -71,7 +71,7 @@ export async function POST(req: Request) {
   // ── application + eligibility ──────────────────────────────────────────────
   const { data: app } = await admin
     .from("application_manager")
-    .select("application_id, registered_name, registered_email, gender, state, city, country, wheebox_login_id, wheebox_registered, exam_date_id, application_stage_1, mock_given, mock_assigned")
+    .select("application_id, registered_name, registered_email, gender, state, city, country, wheebox_login_id, wheebox_registered, exam_date_id, application_stage_1, mock_given, mock_assigned, form_status, form_data")
     .eq("lead_id", user.id)
     .maybeSingle();
   if (!app?.application_id) return json({ ok: false, code: "NOT_AN_APPLICANT" }, 403);
@@ -115,6 +115,8 @@ export async function POST(req: Request) {
     // admins can open the real exam anytime; students only inside the window
     if (!isAdmin && now < openFrom) return json({ ok: false, code: "NOT_IN_WINDOW" }, 409);
     if (!isAdmin && now > closeAt) return json({ ok: false, code: "WINDOW_CLOSED" }, 409);
+    // the application form must be submitted before the main VSAT (admins skip it; the mock doesn't need it)
+    if (!isAdmin && !formSubmitted(app)) return json({ ok: false, code: "FORM_INCOMPLETE" }, 409);
     testId = String(date.wheebox_test_id);
     startAt = new Date(date.start_at).toISOString();
     endAt = new Date(date.end_at).toISOString();
@@ -125,12 +127,12 @@ export async function POST(req: Request) {
   try {
     // ── register once ────────────────────────────────────────────────────────
     if (!app.wheebox_registered) {
-      const name = (app.registered_name || "").trim();
-      const sp = name.indexOf(" ");
+      // Letters and spaces only — Wheebox rejects digits in names (lib/wheebox/name). Our record keeps the typed name.
+      const { firstName, lastName } = wheeboxName(app.registered_name);
       const input: RegisterInput = {
         loginId,
-        firstName: sp > 0 ? name.slice(0, sp) : name || app.application_id,
-        lastName: sp > 0 ? name.slice(sp + 1) : undefined,
+        firstName,
+        lastName,
         emailId: app.registered_email || undefined,
         state: app.state || undefined,
         city: app.city || undefined,

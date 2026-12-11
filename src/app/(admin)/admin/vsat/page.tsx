@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { VsatAdminPanel } from "@/components/admin/vsat-admin-panel";
 import type { WheeboxStatus } from "@/components/admin/vsat-exam-center";
 import type { VsatRoles } from "@/lib/vsat/pipeline";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "VSAT Admin Panel", robots: { index: false, follow: false } };
@@ -14,9 +15,7 @@ export default async function Page() {
   let isAdmin = false;
   let vsatRoles: VsatRoles = { admin: false, roles: [] };
   if (user) {
-    const email = (user.email ?? "").toLowerCase();
-    isAdmin = email.endsWith("@vedam.org") && !!user.email_confirmed_at;
-    if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+    isAdmin = await isAdminUser(sb);
     // VSAT pipeline roles (admin / admissions / interviewer / counsellor) come from the database
     const { data: r } = await sb.rpc("vsat_my_roles");
     if (r && typeof r === "object") {

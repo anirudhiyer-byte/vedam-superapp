@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { VsatForm } from "@/components/vsat/vsat-form";
 import { readVsatGate } from "@/lib/vsat/public-gate";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "VSAT Early Registration", robots: { index: false, follow: false } };
@@ -20,9 +21,7 @@ export default async function Page() {
   const { data: { user } } = await sb.auth.getUser();
   let isAdmin = false;
   if (user) {
-    const email = (user.email ?? "").toLowerCase();
-    isAdmin = email.endsWith("@vedam.org") && !!user.email_confirmed_at;
-    if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+    isAdmin = await isAdminUser(sb);
   }
   const { applyPublic, legacyPublic } = await readVsatGate();
   if (!legacyPublic && !isAdmin) redirect(applyPublic ? "/apply" : "/");

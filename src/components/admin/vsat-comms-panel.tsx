@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
+import { OFFER_EMAIL_VARS, OFFER_LAPSED_STEP, OFFER_REMINDER_1_STEP, OFFER_REMINDER_2_STEP, OFFER_STEP, OFFER_STEPS } from "@/lib/vsat/offers";
 
 const input = vx.input;
 const label = vx.label;
@@ -15,6 +16,31 @@ type Step = {
   wa_enabled: boolean; wa_template_id: string | null;
 };
 type Settings = { master: boolean; test_email: string; test_phone: string };
+
+/** Interview (0140) and counselling (0145) steps are sent by the meeting jobs, by email only, with their own placeholders. */
+const isInterviewStep = (key: string) => /^(interview(er)?|counselling|counsellor)_/.test(key);
+/** The offer steps (0144 offer, 0189 reminders 1 + 2, 0157 lapsed) are sent by the offer job, by email only, with the offer placeholders. */
+const isOfferStep = (key: string) => OFFER_STEPS.includes(key);
+/** When each offer step goes out (shown under its placeholders). */
+const OFFER_STEP_NOTE: Record<string, string> = {
+  [OFFER_STEP]: "Sent once when an offer is released (Counselling panel). The student's Acceptance Letter (PDF) is attached.",
+  [OFFER_REMINDER_1_STEP]: "Sent once at 10:00 am IST, 3 days before the offer's last date, only if the enrollment fee is not paid yet. Not sent for an offer released after that time (e.g. a 2-day offer).",
+  [OFFER_REMINDER_2_STEP]: "Sent once at 10:00 am IST, 1 day before the offer's last date, only if the enrollment fee is not paid yet.",
+  [OFFER_LAPSED_STEP]: "Sent once when the offer lapses (the deadline passed without payment). Not sent if the student paid after all.",
+};
+/** Stage emails (0173: PI cleared) are sent by the stage-email job when admissions moves a student, by email only. */
+const STAGE_EMAIL_STEPS: Record<string, string> = {
+  pi_cleared: "Sent once per VSAT attempt, when admissions moves the student to PI cleared.",
+};
+// 0184: offline_dates = the campus's coming offline counselling dates (set on the Counselling page)
+const STAGE_EMAIL_VARS = ["name", "application_no", "dashboard_link", "offline_dates"] as const;
+const isStageEmailStep = (key: string) => key in STAGE_EMAIL_STEPS;
+const isEmailOnly = (key: string) => isInterviewStep(key) || isOfferStep(key) || isStageEmailStep(key);
+const STAGE_VARS = ["name", "amount", "apply_link", "dashboard_link", "receipt_link"];
+const INTERVIEW_VARS = ["name", "student_name", "application_no", "date", "time", "old_date", "old_time", "join_link", "dashboard_link", "panel_link"];
+const stepVars = (key: string): readonly string[] =>
+  (isInterviewStep(key) ? INTERVIEW_VARS : isOfferStep(key) ? OFFER_EMAIL_VARS : isStageEmailStep(key) ? STAGE_EMAIL_VARS : STAGE_VARS);
+const varList = (vars: readonly string[]) => vars.map((v) => `{{${v}}}`).join(" ");
 
 function Toggle({ on, onClick, text }: { on: boolean; onClick: () => void; text: string }) {
   return (
@@ -139,10 +165,35 @@ export function VsatCommsPanel() {
                           <Toggle on={s.email_enabled} onClick={() => patch(i, { email_enabled: !s.email_enabled })} text="Email" />
                         </div>
                         <input className={`${input} mt-2`} value={s.email_subject} onChange={(e) => patch(i, { email_subject: e.target.value })} placeholder="Email subject" />
-                        <textarea className={`${input} mt-2 min-h-[120px] font-mono text-[12px]`} value={s.email_body} onChange={(e) => patch(i, { email_body: e.target.value })} placeholder="Email body (HTML). Placeholders: {{name}} {{amount}} {{apply_link}} {{dashboard_link}} {{receipt_link}}" />
+                        <textarea className={`${input} mt-2 min-h-[120px] font-mono text-[12px]`} value={s.email_body} onChange={(e) => patch(i, { email_body: e.target.value })}
+                          placeholder={`Email body (HTML). Placeholders: ${varList(stepVars(s.step_key))}`} />
+                        {isOfferStep(s.step_key) && (
+                          <p className="mt-1.5 text-[11px] text-vx-faint">
+                            Placeholders: {varList(OFFER_EMAIL_VARS)}. {OFFER_STEP_NOTE[s.step_key]} {"{{amount}}"} is the
+                            enrollment fee; {"{{deadline_date}}"} and {"{{deadline_time}}"} are the last day and time to pay (IST);
+                            {" {{offer_days}}"} is how many days the offer is valid.
+                          </p>
+                        )}
+                        {isStageEmailStep(s.step_key) && (
+                          <p className="mt-1.5 text-[11px] text-vx-faint">
+                            Placeholders: {varList(STAGE_EMAIL_VARS)}. {STAGE_EMAIL_STEPS[s.step_key]}
+                          </p>
+                        )}
+                        {isInterviewStep(s.step_key) && (
+                          <p className="mt-1.5 text-[11px] text-vx-faint">
+                            Placeholders: {varList(INTERVIEW_VARS)}. {"{{name}}"} is the person getting the email; {"{{join_link}}"} is the meeting link
+                            (or the dashboard / panel link until the Google Meet is ready); {"{{old_date}}"} and {"{{old_time}}"} are only in &ldquo;moved&rdquo; emails.
+                          </p>
+                        )}
                       </div>
 
-                      {/* ── WhatsApp channel (separate — copy comes from the approved template) ── */}
+                      {/* ── WhatsApp channel (separate — copy comes from the approved template). Interview steps: email only. ── */}
+                      {isEmailOnly(s.step_key) ? (
+                        <p className="mt-3 text-[11px] text-vx-faint">{isOfferStep(s.step_key)
+                          ? "Offer emails go by email only. There is no WhatsApp for this step."
+                          : isStageEmailStep(s.step_key) ? "This email goes by email only. There is no WhatsApp for this step."
+                          : `${/^counsell/.test(s.step_key) ? "Counselling" : "Interview"} messages go by email only (with the Google Calendar invite). There is no WhatsApp for this step.`}</p>
+                      ) : (
                       <div className="mt-3 rounded-lg border border-vx-line bg-white/[0.02] p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-vx-mut">💬 WhatsApp</span>
@@ -151,6 +202,7 @@ export function VsatCommsPanel() {
                         <input className={`${input} mt-2`} value={s.wa_template_id ?? ""} onChange={(e) => patch(i, { wa_template_id: e.target.value })} placeholder="WhatsApp template id (set after approval)" />
                         <p className="mt-1.5 text-[11px] text-vx-faint">WhatsApp copy is set by the approved template — kept separate from the email content above.</p>
                       </div>
+                      )}
 
                       <div className="mt-3"><button onClick={() => saveStep(s)} disabled={busy} className={btn}>Save step</button></div>
                     </div>
@@ -161,7 +213,7 @@ export function VsatCommsPanel() {
           </div>
 
           {msg && <p className="mt-4 text-sm text-vx-green">{msg}</p>}
-          <p className="mt-3 text-[11px] text-vx-faint">Placeholders: <code>{"{{name}}"}</code>, <code>{"{{amount}}"}</code>, <code>{"{{apply_link}}"}</code>, <code>{"{{dashboard_link}}"}</code>, <code>{"{{receipt_link}}"}</code>. WhatsApp copy is fixed by the approved template; the email is fully editable.</p>
+          <p className="mt-3 text-[11px] text-vx-faint">Placeholders: <code>{"{{name}}"}</code>, <code>{"{{amount}}"}</code>, <code>{"{{apply_link}}"}</code>, <code>{"{{dashboard_link}}"}</code>, <code>{"{{receipt_link}}"}</code> (interview steps have their own, listed in each step). WhatsApp copy is fixed by the approved template; the email is fully editable.</p>
         </>
       )}
     </section>
