@@ -12,7 +12,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { adminDb } from "@/lib/supabase/service";
 import { readJsonObject, sameOrigin } from "@/lib/peerpath/book-request";
-import { PROFILE_MAX_TOKENS, PROFILE_MODEL, buildProfilePrompt, cleanFields } from "@/lib/vsat/profile-prompt";
+import { PROFILE_MAX_TOKENS, PROFILE_MODEL, buildProfilePrompt, buildProfilePromptV2, cleanFields, splitDecision } from "@/lib/vsat/profile-prompt";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -51,7 +51,10 @@ export async function POST(req: Request) {
     return json({ ok: false, code: "AI_NOT_CONFIGURED" }, 503);
   }
 
-  const prompt = buildProfilePrompt(cleanFields((start as { fields?: unknown }).fields), new Date());
+  // 0228: app_flags.vsat_profile_version picks the briefing (v1 = the sheet's structure, unchanged; v2 = the call briefing)
+  const version = (start as { version?: unknown }).version === "v2" ? "v2" : "v1";
+  const fields = cleanFields((start as { fields?: unknown }).fields);
+  const prompt = version === "v2" ? buildProfilePromptV2(fields, new Date()) : buildProfilePrompt(fields, new Date());
   let text = "";
   let cutOff = false;
   try {
@@ -79,7 +82,19 @@ export async function POST(req: Request) {
     return json({ ok: false, code: "AI_INCOMPLETE" }, 502);
   }
 
-  const { data: saved, error: saveErr } = await admin.rpc("vsat_profile_save", { p_run_id: runId, p_text: text.slice(0, 20000), p_model: PROFILE_MODEL });
+  let decision = {};
+  if (version === "v2") {
+    const split = splitDecision(text);
+    text = split.text;
+    decision = split.decision;
+    if (!text) {
+      await fail("AI_ERROR");
+      return json({ ok: false, code: "AI_ERROR" }, 502);
+    }
+  }
+  const { data: saved, error: saveErr } = version === "v2"
+    ? await admin.rpc("vsat_profile_save_v2", { p_run_id: runId, p_text: text.slice(0, 20000), p_model: PROFILE_MODEL, p_version: "v2", p_decision: decision })
+    : await admin.rpc("vsat_profile_save", { p_run_id: runId, p_text: text.slice(0, 20000), p_model: PROFILE_MODEL });
   if (saveErr) {
     await fail("SAVE_FAILED");
     return json({ ok: false, code: "SERVER" }, 500);
