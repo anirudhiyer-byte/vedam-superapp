@@ -217,7 +217,7 @@ const FIELD_LABEL: Record<string, string> = {
   duration_min: "Length", interviewer_id: "Interviewer", interviewer_ids: "Interviewer", counsellor_id: "Counsellor", attendance: "Status", track: "Panel",
   start: "Start time", auto_meet: "Google Meet", reason: "Reason", dry_run: "Preview",
   // 0184
-  zoom_link: "Zoom link", date: "Date", mode: "Mode", feedback: "Counsellor feedback", parent_present: "Parent present",
+  zoom_link: "Zoom link", date: "Date", mode: "Mode", feedback: "Likeliness to pay", parent_present: "Parent present",
   connected_students: "Already connected with existing students", heard_from: "Came to know about Vedam from",
   adjust_pct: "Adjustment", adjust_reason: "Reason for the adjustment",
   // 0217

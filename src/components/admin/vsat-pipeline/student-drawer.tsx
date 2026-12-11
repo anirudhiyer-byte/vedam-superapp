@@ -20,7 +20,7 @@ import { NotesBox } from "./counselling-tools";
 import { STAGES_WITH_EMAIL, sendStageEmailsNow } from "@/lib/vsat/stage-notices-client";
 import { TRACKS } from "@/lib/vsat/tracks";
 import {
-  ADJUST_MAX, ADJUST_MIN, COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, HEARD_FROM_MAX, OVERRIDE_MAX, OVERRIDE_MIN, OVERRIDE_REASON_MAX, PARENT_LABEL,
+  ADJUST_MAX, ADJUST_MIN, COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing, HEARD_FROM_MAX, OVERRIDE_MAX, OVERRIDE_MIN, OVERRIDE_REASON_MAX, PARENT_LABEL,
   PARENT_PRESENT, REMARKS_MAX, counsellingPayload, finalPct, parseOverride, type CounsellingFormInput, type CounsellorFeedback, type ParentPresent,
 } from "@/lib/vsat/counselling-form";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
@@ -428,7 +428,7 @@ function CounsellingSection({ s, roles, team, onDone }: { s: Student; roles: Vsa
       {c?.override_reason && <p className="text-xs text-vx-mut">Reason for the override: “{c.override_reason}”</p>}
       {/* 0184: the sheet's counsellor answers, once the form is saved */}
       {c?.submitted_at && <Grid items={[
-        ["Counsellor feedback", show(c.counsellor_feedback ? FEEDBACK_LABEL[c.counsellor_feedback as CounsellorFeedback] ?? c.counsellor_feedback : null)],
+        [FEEDBACK_TITLE, show(c.counsellor_feedback ? FEEDBACK_LABEL[c.counsellor_feedback as CounsellorFeedback] ?? c.counsellor_feedback : null)],
         ["Parent present", show(c.parent_present ? PARENT_LABEL[c.parent_present as ParentPresent] ?? c.parent_present : null)],
         ["Already connected with existing students", c.connected_students == null ? "—" : c.connected_students ? "Yes" : "No"],
         ["Came to know about Vedam from", show(c.heard_from)],
@@ -543,6 +543,8 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
 
   async function submit() {
     if (step === null) return setMsg(errorText("NO_BAND"));
+    const missing = feedbackMissing(f.feedback);
+    if (missing) return setMsg(missing);
     const chk = counsellingPayload(applicationId, f);
     if (!chk.ok) return setMsg(chk.error);
     setBusy(true); setMsg("");
@@ -573,9 +575,9 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
 
       <p className="pt-1 text-xs font-semibold text-vx-violet-t">The counselling call</p>
       <div className="grid gap-2 sm:grid-cols-2">
-        <label className="block text-xs text-vx-faint">Counsellor feedback
-          <select className={cx(input, "mt-1")} value={f.feedback} onChange={(e) => set("feedback", e.target.value)}>
-            <option value="">Not given</option>
+        <label className="block text-xs text-vx-faint">{FEEDBACK_TITLE} <span className="text-vx-red">*</span>
+          <select className={cx(input, "mt-1")} value={f.feedback} onChange={(e) => set("feedback", e.target.value)} required aria-required="true">
+            <option value="" disabled>Choose</option>
             {COUNSELLOR_FEEDBACK.map((v) => <option key={v} value={v}>{FEEDBACK_LABEL[v]}</option>)}
           </select>
         </label>

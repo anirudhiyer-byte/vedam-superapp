@@ -253,7 +253,8 @@ describe("Counselling table: the 'Selected for counselling' sheet (0184)", () =>
     expect(formatValue("num", "cs_adjust_pct", 5)).toBe("+5%");
     expect(formatValue("num", "cs_adjust_pct", -2)).toBe("-2%");
     expect(formatValue("num", "cs_adjust_pct", 0)).toBe("0%");
-    expect(formatValue("text", "cs_feedback", "may_or_may_not")).toBe("May or may not");
+    expect(formatValue("text", "cs_feedback", "may_or_may_not")).toBe("Medium");
+    expect(columnLabel("cs_feedback")).toBe("Likeliness to pay");
     expect(formatValue("text", "cs_parent_present", "mother")).toBe("Yes (Mother)");
     expect(columnLabel("cs_heard_from")).toBe("Came to know about Vedam from");
   });

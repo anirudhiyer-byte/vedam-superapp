@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { awardedPct, counsellingPayload, type CounsellingFormInput } from "./counselling-form";
 import { adjustment, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share } from "./counselling-evaluation";
-import { finalPct, parseOverride } from "./counselling-form";
+import { COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing, finalPct, parseOverride } from "./counselling-form";
 
 const blank: CounsellingFormInput = { feedback: "", parentPresent: "", connected: "", heardFrom: "", remarks: "", adjust: "", adjustReason: "" };
 
@@ -68,7 +68,7 @@ describe("Counselling Evaluation formatting (0184)", () => {
   it("labels: mode and feedback, with the empty case named", () => {
     expect(modeLabel("online")).toBe("Online");
     expect(modeLabel(null)).toBe("Not chosen");
-    expect(feedbackLabel("may_or_may_not")).toBe("May or may not");
+    expect(feedbackLabel("may_or_may_not")).toBe("Medium");
     expect(feedbackLabel(null)).toBe("Not given");
   });
   it("the counsellor's adjustment shows as a signed difference", () => {
@@ -134,5 +134,28 @@ describe("the counsellor's Override % (0217)", () => {
     expect(finalPct(60, 3, null)).toBe(63);
     expect(finalPct(null, 0, 40)).toBe(40);
     expect(finalPct(null, 0, null)).toBeNull();
+  });
+});
+
+describe("Likeliness to pay (Dec 2026, was Counsellor feedback)", () => {
+  it("the question and its three answers; the stored values are unchanged", () => {
+    expect(FEEDBACK_TITLE).toBe("Likeliness to pay");
+    expect([...COUNSELLOR_FEEDBACK]).toEqual(["likely", "may_or_may_not", "unlikely"]);
+    expect(COUNSELLOR_FEEDBACK.map((v) => FEEDBACK_LABEL[v])).toEqual(["High", "Medium", "Low"]);
+  });
+  it("answers saved before the rename show under the new names", () => {
+    expect(feedbackLabel("likely")).toBe("High");
+    expect(feedbackLabel("unlikely")).toBe("Low");
+    expect(feedbackLabel(null)).toBe("Not given");
+  });
+  it("is required on the form: blank is refused, any listed answer passes", () => {
+    expect(feedbackMissing("")).toMatch(/likeliness to pay/i);
+    expect(feedbackMissing("   ")).not.toBeNull();
+    for (const v of COUNSELLOR_FEEDBACK) expect(feedbackMissing(v)).toBeNull();
+  });
+  it("a value outside the list is still refused by the payload check", () => {
+    const r = counsellingPayload("A", { ...blank, feedback: "high" });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toMatch(/likeliness to pay/i);
   });
 });
