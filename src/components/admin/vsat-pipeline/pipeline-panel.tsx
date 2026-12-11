@@ -66,7 +66,8 @@ const IconChat = () => <Svg><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.5L3 21l2-5.4A
 const IconClose = () => <Svg><path d="M18 6 6 18M6 6l12 12" /></Svg>;
 const IconPencil = () => <Svg className="h-3.5 w-3.5"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></Svg>;
 
-const colsKey = (panel: PanelKey) => `vsat-grid-cols:v1:${panel}`;
+// 11 Dec 2026: "v1b" for the Counselling panel so everyone opens once on the new default (Calculated % added); other panels keep v1
+const colsKey = (panel: PanelKey) => `vsat-grid-cols:${panel === "couns" ? "v1b" : "v1"}:${panel}`;
 // per-viewer convenience only; storage may be empty or throw (private window), so every touch is guarded
 function loadCols(panel: PanelKey): unknown { try { const s = localStorage.getItem(colsKey(panel)); return s ? JSON.parse(s) : null; } catch { return null; } }
 function saveCols(panel: PanelKey, cols: string[]) { try { localStorage.setItem(colsKey(panel), JSON.stringify(cols)); } catch { /* ignore */ } }

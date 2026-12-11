@@ -137,3 +137,13 @@ describe("VSAT Exam results (0135)", () => {
     expect(VALUE_CHOICES.proctoring.map((c) => c.value)).toEqual(["disqualified", "cleared"]);
   });
 });
+
+describe("Counselling panel default columns (11 Dec 2026)", () => {
+  it("Calculated % (the system's %) comes right before Scholarship % (the counsellor's %)", async () => {
+    const { DEFAULT_COLUMNS } = await import("./grid");
+    const c = DEFAULT_COLUMNS.couns;
+    expect(c.indexOf("counselling_calculated_pct")).toBeGreaterThan(-1);
+    expect(c.indexOf("counselling_calculated_pct") + 1).toBe(c.indexOf("counselling_pct"));
+    expect(columnLabel("counselling_calculated_pct")).toBe("Calculated %");
+  });
+});
