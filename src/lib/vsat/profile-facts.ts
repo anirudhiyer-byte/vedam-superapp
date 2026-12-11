@@ -12,7 +12,7 @@ export const VEDAM_FACTS: readonly string[] = [
   "Vedam's first batch graduates in 2029, so there is no Vedam placement record yet. Hiring partners shown on the website belong to the group company Elevate, not to Vedam. Never promise jobs, packages or placement numbers.",
   "Student clubs: Competitive Coding, ICPC, Open Source, Entrepreneurship and Cultural.",
   "Vedam does not give students a laptop or MacBook.",
-  "The scholarship comes from a fixed formula (VSAT, academics, interview, and JEE if taken). The counsellor may change it only within the rules, and any change needs a written reason. Never promise more than the system's % or a % outside the category's range.",
+  "The scholarship comes from a fixed formula (VSAT, academics, interview, and JEE if taken). The counsellor can move it by up to 5 points either way, or in special cases give a different % (an override); both need a written reason. A % already given at counselling is the student's current offer. Never promise a % that has not been given.",
   "An offer stays open for the number of days given in the student data; the seat is blocked by paying the enrollment amount stated in the offer.",
   "For anything not in this list (hostel, loans, fee instalments, exact dates), the counsellor should say the admissions team will confirm; never guess.",
 ];

@@ -52,4 +52,17 @@ describe("profile analysis v2 (0228): the counselling-call briefing", () => {
     // a decision line that is not at the end stays in the text (never cut the briefing)
     expect(splitDecision('<decision>{"fit":"strong"}</decision>\nmore text').text).toContain("more text");
   });
+
+  it("v2 knows today's date (India time) so the dates in Close the call are right", async () => {
+    const { istDateText } = await import("./profile-prompt");
+    expect(istDateText(new Date("2026-12-11T20:00:00Z"))).toBe("12 Dec 2026");
+    expect(profileInstructionsV2(NOW).startsWith("Today is 11 Dec 2026 (India time).")).toBe(true);
+  });
+
+  it("v2 treats a % already given at counselling as the current offer (the override exists)", () => {
+    const v2 = profileInstructionsV2(NOW);
+    expect(v2).toContain("that is the current offer");
+    expect(v2).toContain("never call it wrong");
+    expect(VEDAM_FACTS.join(" ")).toMatch(/override/);
+  });
 });
