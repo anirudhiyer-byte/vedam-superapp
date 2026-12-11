@@ -16,6 +16,7 @@ import {
 } from "@/lib/vsat/interview-form";
 import { OVERRIDE_LABEL, OVERRIDE_REASON_LABEL, OVERRIDE_REASON_MAX, overrideDiffers, overrideFields, savedText } from "@/lib/vsat/counselling-override";
 import { COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing } from "@/lib/vsat/counselling-form";
+import { savedCounsellingAnswers } from "@/lib/vsat/counselling-saved";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
 import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
 
@@ -563,6 +564,8 @@ function CounsellingSection({ s, roles, team, onDone }: { s: Student; roles: Vsa
         ["Step", show(c.chosen_step, "%")], ["Calculated %", show(c.calculated_pct, "%")], ["Final %", show(c.actual_pct ?? c.scholarship_pct, "%")],
       ]} />}
       {c?.actual_reason && <p className="text-xs text-vx-mut">Reason for actual %: “{c.actual_reason}”</p>}
+      {/* 11 Dec 2026: the counsellor's saved answers (Release A's drawer shows the same) */}
+      {c?.submitted_at ? <Grid items={savedCounsellingAnswers(c)} /> : null}
       {c && <ProfileBox applicationId={s.profile.application_id} {...savedProfile(c.profile_analysis)} canGenerate={s.can_manage || isCounsellor} />}
       {canAssign && <AssignForm kind="counsellor" team={team} applicationId={s.profile.application_id} onDone={onDone} />}
       {canForm && c && <CounsellingFormBox applicationId={s.profile.application_id} onDone={onDone} />}
