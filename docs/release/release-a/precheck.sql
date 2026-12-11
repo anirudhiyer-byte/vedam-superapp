@@ -28,7 +28,7 @@ declare
     ['public.vsat_select_for_pi(jsonb)',                    '23c41963f1a89744c1d671420f9ecd14', '0195 patches it (0203 body)'],
     ['public.vsat__grid(jsonb, integer, boolean, boolean)', '3ee3977925d244ca6a30ef3a2b519b1a', 'after 0204 (7 Dec)'],
     ['public.vsat__scholarship_inputs(text)',               '69a6f30d3d1157ddbaf1c0ee2d6d73a6', 'after 0215 (10 Dec)'],
-    ['public.vsat_submit_counselling(jsonb)',               '2defe8883e0fe848ba4a5e74f2d1c818', 'after 0215 (10 Dec)'],
+    ['public.vsat_submit_counselling(jsonb)',               'c2bec6b520317705b1944e389af797d8', 'after 0227 (11 Dec; was 2defe888… after 0215)'],
     ['public.vsat_profile_start(text)',                     'd3ba685dee08cbc38c1287cf93f890b5', 'after 0218 (10 Dec)']];
   steps text[] := array[
     'interview_invite', 'interview_rescheduled', 'interview_cancelled', 'interviewer_invite',

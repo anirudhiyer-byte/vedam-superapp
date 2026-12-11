@@ -319,3 +319,7 @@ Google account. Before booking online counselling on production:
 - Same names in the grid column, its filter, the student drawer and Counselling Evaluation.
 - No database change: `vsat_submit_counselling` still accepts the same values and still treats the answer as optional.
   "Required" is checked by the form only.
+- Production before Release A (0227, 11 Dec 2026): production's counsellor form (the 0215 one: Scholarship to give + reason +
+  remarks) gets the same "Likeliness to pay" dropdown, and there the database refuses a save without it
+  (`FEEDBACK_REQUIRED`). 0227 adds `counselling_assignments.counsellor_feedback` + its check the same way 0184 does, so
+  Release A takes the saved answers over unchanged. On staging 0227 changes nothing.
