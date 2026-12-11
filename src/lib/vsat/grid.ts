@@ -154,8 +154,9 @@ export const DEFAULT_COLUMNS: Record<PanelKey, string[]> = {
   exam: ["registered_name", "campus", "gender", "vsat", "stage", "exam_percentage", "exam_percentile", "exam_section_maths", "exam_section_lr",
          "exam_section_cs", "vps_effective", "eligible_effective", "proctoring"],
   intv: ["registered_name", "campus", "vsat", "stage", "interviewer", "interview_slot", "interview_score", "interview_calc_verdict", "interviewer_verdict", "stage_changed_at"],
-  // 11 Dec 2026 (owner): the system's % ("Calculated %") right before the % the counsellor gave ("Scholarship %")
-  couns: ["registered_name", "campus", "vsat", "stage", "counsellor", "counselling_slot", "counselling_category", "counselling_calculated_pct",
+  // 11 Dec 2026 (owner): the system's % ("Calculated %") right before the % the counsellor gave ("Scholarship %");
+  // "Scholarship category" is no longer on by default (still in Columns)
+  couns: ["registered_name", "campus", "vsat", "stage", "counsellor", "counselling_slot", "counselling_calculated_pct",
           "counselling_pct", "stage_changed_at"],
 };
 
