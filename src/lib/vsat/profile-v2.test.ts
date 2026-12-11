@@ -65,4 +65,11 @@ describe("profile analysis v2 (0228): the counselling-call briefing", () => {
     expect(v2).toContain("never call it wrong");
     expect(VEDAM_FACTS.join(" ")).toMatch(/override/);
   });
+
+  it("v2 rules from the second staging run: normal 2-year gap, stage first, no gender guess", () => {
+    const v2 = profileInstructionsV2(NOW);
+    expect(v2).toContain("flag a gap only when it is more than 2 years");
+    expect(v2).toContain("already blocked the seat or enrolled");
+    expect(v2).toContain("Gender is not given");
+  });
 });
