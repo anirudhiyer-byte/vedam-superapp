@@ -81,7 +81,7 @@ one campus.
 | Numbers | reached counselling (PI cleared and after), chose online, chose offline, booked, counselled (form saved), ARPU |
 | Online or offline | online / offline / not chosen, with the share |
 | Booked sessions | Status: Done / No-show / Rescheduled / not marked yet |
-| Counsellor feedback | likely to pay / may or may not / unlikely to pay / not given, of the counselled students |
+| Likeliness to pay (was "Counsellor feedback") | High / Medium / Low / not given, of the counselled students |
 | Scholarship and ARPU | average formula % and awarded %, highest and lowest; per campus: programme fee, students, counselled, average awarded, **ARPU**; all |
 | Students | name, campus, mode, counsellor, slot, status, feedback, formula %, awarded % (with the adjustment), fee after scholarship, stage |
 
@@ -94,7 +94,7 @@ The student drawer → **The counselling call**:
 
 | Field | Values |
 |---|---|
-| Counsellor feedback | Likely to pay · May or may not · Unlikely to pay |
+| Likeliness to pay (was "Counsellor feedback") | High · Medium · Low (required on the form since Dec 2026) |
 | Parent present? | No · Yes (Mother / Father / both parents / Guardian / Sibling / someone else) |
 | Already connected with existing students? | Yes · No |
 | Came to know about Vedam from? | text (up to 300 characters) |
@@ -309,3 +309,13 @@ Google account. Before booking online counselling on production:
 2. admissions add the offline dates per campus;
 3. check the programme fee per campus (Scholarship & Scoring);
 4. turn on the PI-cleared email when sir's wording is final (VSAT → Comms, off test mode).
+
+## Dec 2026: "Counsellor feedback" became "Likeliness to pay"
+
+- The counsellor's question is now **Likeliness to pay**, a dropdown with **High / Medium / Low**, and it is required
+  on the form (Save counselling is refused until it is picked).
+- Only the names changed. The stored values in `counselling_assignments.counsellor_feedback` are the same, so answers
+  saved earlier show under the new names: `likely` = High, `may_or_may_not` = Medium, `unlikely` = Low.
+- Same names in the grid column, its filter, the student drawer and Counselling Evaluation.
+- No database change: `vsat_submit_counselling` still accepts the same values and still treats the answer as optional.
+  "Required" is checked by the form only.

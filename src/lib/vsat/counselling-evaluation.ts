@@ -1,6 +1,6 @@
 /**
  * VSAT Counselling Evaluation (0184, owner's review 24 Nov 2026): one VSAT at a time, what happened in counselling —
- * Online / Offline choice, booked sessions and their Status, the counsellor's "likely to pay" feedback, the scholarship
+ * Online / Offline choice, booked sessions and their Status, the counsellor's "Likeliness to pay" (High / Medium / Low), the scholarship
  * given (formula % and awarded % after the counsellor's ±5) and the ARPU, i.e. the average fee a counselled student pays
  * after the scholarship, per campus and overall. Every number comes from vsat_counselling_analysis; this only names
  * and formats them.

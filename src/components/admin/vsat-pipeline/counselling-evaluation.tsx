@@ -6,6 +6,7 @@ import { STAGE_LABEL, canManage, errorText, fmtIst, type Stage, type VsatRoles }
 import { defaultVsat } from "@/lib/vsat/exam-evaluation";
 import { ATTENDANCE_LABEL } from "@/lib/vsat/interviews";
 import { campusLabel } from "@/lib/vsat/leads-grid";
+import { FEEDBACK_LABEL, FEEDBACK_TITLE } from "@/lib/vsat/counselling-form";
 import {
   LIST_CAP, adjustment, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share, type CounsellingAnalysis,
 } from "@/lib/vsat/counselling-evaluation";
@@ -14,7 +15,7 @@ import type { Batch } from "./types";
 
 /**
  * Counselling Evaluation (0184, owner's review 24 Nov 2026) — one VSAT at a time: who reached counselling and chose
- * Online / Offline, the booked sessions and their Status, the counsellor's "likely to pay" feedback, the scholarship
+ * Online / Offline, the booked sessions and their Status, the counsellor's "Likeliness to pay" (High / Medium / Low), the scholarship
  * given (the formula's % and the awarded % after the counsellor's ±5) and the ARPU — the average fee a counselled
  * student pays after the scholarship — per campus and overall. Read only: every number comes from
  * vsat_counselling_analysis (campus scope of the admissions member applies there).
@@ -176,12 +177,12 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                   </ul>
                 </section></RefreshShimmer>
                 <RefreshShimmer on={shimmer.on} delayMs={180} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ce-feedback">
-                  <h2 id="ce-feedback" className={cx(vx.h2, "mb-1")}>Counsellor feedback</h2>
+                  <h2 id="ce-feedback" className={cx(vx.h2, "mb-1")}>{FEEDBACK_TITLE}</h2>
                   <p className={cx(vx.note, "mb-2")}>Of the {data.counselled} counselled student{data.counselled === 1 ? "" : "s"}.</p>
                   <ul>
-                    <Share label="Likely to pay" n={data.feedback.likely} of={data.counselled} tone="bg-vx-green/70" />
-                    <Share label="May or may not" n={data.feedback.may_or_may_not} of={data.counselled} tone="bg-vx-orange/70" />
-                    <Share label="Unlikely to pay" n={data.feedback.unlikely} of={data.counselled} tone="bg-vx-red/70" />
+                    <Share label={FEEDBACK_LABEL.likely} n={data.feedback.likely} of={data.counselled} tone="bg-vx-green/70" />
+                    <Share label={FEEDBACK_LABEL.may_or_may_not} n={data.feedback.may_or_may_not} of={data.counselled} tone="bg-vx-orange/70" />
+                    <Share label={FEEDBACK_LABEL.unlikely} n={data.feedback.unlikely} of={data.counselled} tone="bg-vx-red/70" />
                     <Share label="Not given" n={data.feedback.not_given} of={data.counselled} tone="bg-white/25" />
                   </ul>
                 </section></RefreshShimmer>

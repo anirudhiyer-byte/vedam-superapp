@@ -1,7 +1,9 @@
 /**
  * VSAT counselling form · the "Selected for counselling" sheet's counsellor columns (0184, owner's review 24 Nov 2026).
  *
- *   Counselor Feedback          Likely to pay / May or may not / Unlikely to pay
+ *   Likeliness to pay           High / Medium / Low, required on the form (Dec 2026; was "Counselor Feedback":
+ *                               Likely to pay / May or may not / Unlikely to pay). Stored values are unchanged:
+ *                               likely = High, may_or_may_not = Medium, unlikely = Low
  *   Parent Present?             No / Yes (Mother, Father, both, a guardian, a sibling, someone else)
  *   Already Connected with Existing Students?   yes / no
  *   Came to know about Vedam from?              free text (≤ 300)
@@ -15,9 +17,16 @@
 
 export const COUNSELLOR_FEEDBACK = ["likely", "may_or_may_not", "unlikely"] as const;
 export type CounsellorFeedback = (typeof COUNSELLOR_FEEDBACK)[number];
+/** Dec 2026: the question is "Likeliness to pay" with High / Medium / Low; the stored values stay as they were. */
+export const FEEDBACK_TITLE = "Likeliness to pay";
 export const FEEDBACK_LABEL: Record<CounsellorFeedback, string> = {
-  likely: "Likely to pay", may_or_may_not: "May or may not", unlikely: "Unlikely to pay",
+  likely: "High", may_or_may_not: "Medium", unlikely: "Low",
 };
+
+/** "Likeliness to pay" is required on the counsellor's form (Dec 2026). Null when answered. */
+export function feedbackMissing(feedback: string): string | null {
+  return feedback.trim() ? null : "Pick the likeliness to pay (High, Medium or Low).";
+}
 
 export const PARENT_PRESENT = ["no", "mother", "father", "both", "guardian", "sibling", "other"] as const;
 export type ParentPresent = (typeof PARENT_PRESENT)[number];
@@ -96,7 +105,7 @@ export function counsellingPayload(applicationId: string, f: CounsellingFormInpu
   if (heard.length > HEARD_FROM_MAX) return { ok: false, error: `"Came to know about Vedam from" is too long (${HEARD_FROM_MAX} characters at most).` };
   const remarks = f.remarks.trim();
   if (remarks.length > REMARKS_MAX) return { ok: false, error: `The remarks are too long (${REMARKS_MAX} characters at most).` };
-  if (f.feedback && !(COUNSELLOR_FEEDBACK as readonly string[]).includes(f.feedback)) return { ok: false, error: "Pick the counsellor feedback from the list." };
+  if (f.feedback && !(COUNSELLOR_FEEDBACK as readonly string[]).includes(f.feedback)) return { ok: false, error: "Pick the likeliness to pay from the list." };
   if (f.parentPresent && !(PARENT_PRESENT as readonly string[]).includes(f.parentPresent)) return { ok: false, error: "Pick who was present from the list." };
 
   const payload: Record<string, unknown> = { application_id: applicationId };

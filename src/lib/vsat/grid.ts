@@ -170,7 +170,7 @@ const LABELS: Record<string, string> = {
   counselling_category: "Scholarship category", counselling_pct: "Scholarship %", counselling_calculated_pct: "Calculated %",
   // 0184 — the "Selected for counselling" sheet (Pune / GGN): the interview's ×20 scores, the counsellor's answers, the fee maths
   pi_score_x20: "PI score (×20)", iv_cs_x20: "Comp science (×20)", iv_lr_x20: "Logical reasoning (×20)", cs_score: "Scholarship score",
-  cs_feedback: "Counsellor feedback", cs_parent_present: "Parent present", cs_connected_students: "Already connected with existing students",
+  cs_feedback: "Likeliness to pay", cs_parent_present: "Parent present", cs_connected_students: "Already connected with existing students",
   cs_heard_from: "Came to know about Vedam from", cs_remarks: "Counsellor remarks", cs_adjust_pct: "Counsellor adjustment (±5 %)",
   cs_submitted_at: "Counselling form submitted (IST)", campus_fee: "Programme fee", cs_scholarship_amount: "Scholarship amount",
   cs_first_year_scholarship: "1st-year scholarship", cs_actual_fee: "Fee after scholarship",
