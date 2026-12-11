@@ -35,6 +35,8 @@ import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
 const input = vx.input;
 const primary = cx(vx.btn, vx.primary);
 const ghost = cx(vx.btn, vx.secondary);
+/** The interview's "Why (financial capability)" answer, shown next to Financial capability (11 Dec 2026). */
+const FIN_WHY_LABEL = "Why (financial capability)";
 const show = (v: unknown, suffix = "") => (v === null || v === undefined || v === "" ? "—" : `${String(v)}${suffix}`);
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -376,11 +378,13 @@ function InterviewSection({ s, roles, team, onDone }: { s: Student; roles: VsatR
         // 0173: the verdict comes from Interview Evaluation (the interviewer gives none)
         ["Verdict", iv.weighted_avg === null && !iv.verdict ? "—" : verdictLabel(iv.verdict)],
         ["Cheating seen", iv.cheating_seen === null ? "—" : iv.cheating_seen ? "Yes" : "No"], ["Financial capability", show(iv.financial_capability)],
+        // 11 Dec 2026 (owner): the reason sits next to Financial capability, not at the bottom with the other answers
+        [FIN_WHY_LABEL, interviewAnswerItems(iv).find(([l]) => l === FIN_WHY_LABEL)?.[1] ?? "—"],
       ]} />}
       {iv && iv.weighted_avg !== null && (
         <Grid items={PARTS.map(([k, label]) => [label, `${show(iv[({ communication: "rubric_behavioural", logic: "rubric_math", passion: "rubric_passion", achievements: "rubric_achievements", why_program: "rubric_why_program" } as const)[k]])}${iv.remarks?.[k] ? ` · ${iv.remarks[k]}` : ""}`] as [string, ReactNode])} />
       )}
-      {iv && iv.weighted_avg !== null && <Grid items={interviewAnswerItems(iv)} />}
+      {iv && iv.weighted_avg !== null && <Grid items={interviewAnswerItems(iv).filter(([l]) => l !== FIN_WHY_LABEL)} />}
       {iv?.why_accept && <p><span className="text-xs text-vx-faint">Why should Vedam accept you: </span>{iv.why_accept}</p>}
       {row && (
         <InterviewStatus iv={row} applicationId={s.profile.application_id} manager={s.can_manage} isInterviewer={isInterviewer}
