@@ -177,6 +177,7 @@ Then, on the very last line, write only this, with one value for each:
 Rules:
 - Until May ${y}, Class 12 values may be 0 or empty because the board results are not out; this is not poor performance.
 - Interview parts are out of 5. VSAT score and section marks are marks out of the maximum shown with them; the percentile compares the student with everyone who took the same VSAT. VPS is out of 10.
+- A VSAT section shown without a maximum is judged only against the VSAT score and percentile, never against a fixed scale. Only for an older 50-mark VSAT paper (VSAT score out of 50), the section maximums are: Maths 25, Logical Reasoning 15, Computer Science 10; a section above its maximum is a data error to list in Data to check.
 - JEE is optional; not taking it is not a weakness. A JEE percentile that is missing means not taken.
 - Class 12 normally comes 2 years after Class 10; flag a gap only when it is more than 2 years.
 - Read the current stage first. If the student has already blocked the seat or enrolled, say so in Decision and use Close the call for the next onboarding step, not for selling. If the offer has lapsed or was cancelled, say so.

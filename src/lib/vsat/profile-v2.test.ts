@@ -72,4 +72,11 @@ describe("profile analysis v2 (0228): the counselling-call briefing", () => {
     expect(v2).toContain("already blocked the seat or enrolled");
     expect(v2).toContain("Gender is not given");
   });
+
+  it("v2 keeps v1's old 50-mark VSAT section maximums (third staging run read 16/25 Maths as 'sound')", () => {
+    const v2 = profileInstructionsV2(NOW);
+    expect(v2).toContain("Only for an older 50-mark VSAT paper");
+    expect(v2).toContain("Maths 25, Logical Reasoning 15, Computer Science 10");
+    expect(v2).toContain("never against a fixed scale");
+  });
 });
