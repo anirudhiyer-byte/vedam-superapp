@@ -20,6 +20,9 @@ export type ProfileField = [label: string, value: string];
 /** Same model as the other AI feature in Vedam One (/api/insights). */
 export const PROFILE_MODEL = "claude-sonnet-5-5";
 
+/** Room for the whole briefing (11 Dec 2026: 2000 cut one off at "Fit for Vedam"); a cut-off answer is never saved. */
+export const PROFILE_MAX_TOKENS = 4096;
+
 /** Year the Class 12 board results come out for the season `now` is in (results in May; a season starts in June). */
 export function boardsYear(now: Date): number {
   return now.getUTCMonth() >= 5 ? now.getUTCFullYear() + 1 : now.getUTCFullYear();
@@ -105,6 +108,7 @@ const PROFILE_ERRORS: Record<string, string> = {
   IN_PROGRESS: "A profile for this student is already being generated. Wait a minute and refresh.",
   AI_NOT_CONFIGURED: "The AI service isn't set up on this site yet.",
   AI_ERROR: "The AI service didn't answer. Please try again.",
+  AI_INCOMPLETE: "The AI's answer was cut off, so it wasn't saved. Please try again.",
   INVALID: "The request was not valid. Refresh the page and try again.",
 };
 export function profileErrorText(code: string | null | undefined): string {

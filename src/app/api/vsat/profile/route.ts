@@ -12,7 +12,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { adminDb } from "@/lib/supabase/service";
 import { readJsonObject, sameOrigin } from "@/lib/peerpath/book-request";
-import { PROFILE_MODEL, buildProfilePrompt, cleanFields } from "@/lib/vsat/profile-prompt";
+import { PROFILE_MAX_TOKENS, PROFILE_MODEL, buildProfilePrompt, cleanFields } from "@/lib/vsat/profile-prompt";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -53,16 +53,19 @@ export async function POST(req: Request) {
 
   const prompt = buildProfilePrompt(cleanFields((start as { fields?: unknown }).fields), new Date());
   let text = "";
+  let cutOff = false;
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: PROFILE_MODEL, max_tokens: 2000, messages: [{ role: "user", content: prompt }] }),
+      body: JSON.stringify({ model: PROFILE_MODEL, max_tokens: PROFILE_MAX_TOKENS, messages: [{ role: "user", content: prompt }] }),
       signal: AbortSignal.timeout(50_000),
     });
     if (r.ok) {
-      const j = (await r.json()) as { content?: { type: string; text?: string }[] };
+      const j = (await r.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string };
       text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
+      // 11 Dec 2026: a briefing that hit the token limit ends mid-way (one ended at "Fit for Vedam"); never save half a briefing
+      cutOff = j.stop_reason === "max_tokens";
     }
   } catch {
     text = "";
@@ -70,6 +73,10 @@ export async function POST(req: Request) {
   if (!text) {
     await fail("AI_ERROR");
     return json({ ok: false, code: "AI_ERROR" }, 502);
+  }
+  if (cutOff) {
+    await fail("AI_INCOMPLETE");
+    return json({ ok: false, code: "AI_INCOMPLETE" }, 502);
   }
 
   const { data: saved, error: saveErr } = await admin.rpc("vsat_profile_save", { p_run_id: runId, p_text: text.slice(0, 20000), p_model: PROFILE_MODEL });
