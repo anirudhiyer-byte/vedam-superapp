@@ -95,6 +95,7 @@ const ERRORS: Record<string, string> = {
   NOT_SIGNED_IN: "Please sign in again.",
   NOT_IN_PIPELINE: "This student isn't in the VSAT pipeline yet.",
   REASON_REQUIRED: "Please add a reason (at least 3 characters).",
+  FEEDBACK_REQUIRED: "Pick the likeliness to pay (High, Medium or Low).",  // 0227 (production before Release A)
   REASON_TOO_LONG: "The reason is too long (500 characters max).",
   STAGE_CHANGED: "Someone else moved this student just now. Refresh and try again.",
   BAD_STAGE: "That stage doesn't exist.",
@@ -120,6 +121,7 @@ const ERRORS: Record<string, string> = {
   COUNT_CHANGED: "The list changed since you previewed it. Preview again, then confirm.",
 };
 const FIELD_LABEL: Record<string, string> = {
+  feedback: "Likeliness to pay",
   communication: "Communication", logic: "Logical reasoning", passion: "Passion for CS", achievements: "Achievements",
   why_program: "Why this program", cheating_seen: "Cheating seen", interviewer_verdict: "Your verdict",
   slot_datetime: "Slot", meet_link: "Meeting link", meeting_link: "Meeting link", chosen_step: "Scholarship step",

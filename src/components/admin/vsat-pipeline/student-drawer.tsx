@@ -15,6 +15,7 @@ import {
   isJeeZero, type InterviewCampus,
 } from "@/lib/vsat/interview-form";
 import { OVERRIDE_LABEL, OVERRIDE_REASON_LABEL, OVERRIDE_REASON_MAX, overrideDiffers, overrideFields, savedText } from "@/lib/vsat/counselling-override";
+import { COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing } from "@/lib/vsat/counselling-form";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
 import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
 
@@ -631,6 +632,7 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
   const [remarks, setRemarks] = useState("");
   const [given, setGiven] = useState("");  // 0215: the % to give, empty = the system's %
   const [reason, setReason] = useState("");
+  const [feedback, setFeedback] = useState("");  // 0227: Likeliness to pay (required)
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -651,10 +653,12 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
 
   async function submit() {
     if (step === null) return setMsg(errorText("NO_BAND"));
+    const missing = feedbackMissing(feedback);
+    if (missing) return setMsg(missing);
     const o = overrideFields(calc, given, reason);
     if (!o.ok) return setMsg(o.error);
     setBusy(true); setMsg("");
-    const p: Record<string, unknown> = { application_id: applicationId, ...o.fields };
+    const p: Record<string, unknown> = { application_id: applicationId, feedback, ...o.fields };
     if (remarks.trim()) p.remarks = remarks.trim();
     const { data, error } = await supabase.rpc("vsat_submit_counselling", { p });
     setBusy(false);
@@ -687,6 +691,12 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
         <textarea className={input} rows={2} maxLength={OVERRIDE_REASON_MAX} placeholder={OVERRIDE_REASON_LABEL} value={reason}
           onChange={(e) => setReason(e.target.value)} aria-label={OVERRIDE_REASON_LABEL} />
       )}
+      <label className="block text-xs text-vx-faint">{FEEDBACK_TITLE} <span className="text-vx-red">*</span>
+        <select className={cx(input, "mt-1 max-w-[14rem]")} value={feedback} onChange={(e) => setFeedback(e.target.value)} required aria-required="true">
+          <option value="" disabled>Choose</option>
+          {COUNSELLOR_FEEDBACK.map((v) => <option key={v} value={v}>{FEEDBACK_LABEL[v]}</option>)}
+        </select>
+      </label>
       <textarea className={input} rows={2} maxLength={2000} placeholder="Counsellor remarks (optional)" value={remarks} onChange={(e) => setRemarks(e.target.value)} aria-label="Counsellor remarks" />
       <button className={primary} disabled={busy || step === null} onClick={submit}>{busy ? "Saving…" : "Save counselling"}</button>
       <Msg text={msg} />
