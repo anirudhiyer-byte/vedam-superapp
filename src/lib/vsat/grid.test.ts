@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_COLUMNS, NO_COUNSELLOR, NO_INTERVIEWER, VALUE_CHOICES, columnLabel, describeClause, formatValue, isFilterable, linkText, meetLink, panelScope, parseSearchValues,
+  COUNSELLING_SHEET_COLUMNS, DEFAULT_COLUMNS, NO_COUNSELLOR, NO_INTERVIEWER, VALUE_CHOICES, columnLabel, describeClause, formatValue, isFilterable, linkText, meetLink, panelScope, parseSearchValues,
   peopleOptions, pickSummary, requestColumns, sanitizeColumns, toCsv, type GridColumn, type GridRow,
 } from "./grid";
 import { PANEL_STAGES } from "./pipeline";
@@ -329,5 +329,16 @@ describe("Counselling table: the counsellor's Override % (0217)", () => {
     expect(formatValue("num", "cs_override_pct", 0)).toBe("0%");
     expect(formatValue("num", "cs_override_pct", null)).toBe("—");
     expect(formatValue("text", "cs_override_reason", "Sibling at Vedam")).toBe("Sibling at Vedam");
+  });
+});
+
+describe("Counselling panel default columns (11 Dec 2026)", () => {
+  it("Scholarship category is not on by default (it stays available in Columns)", () => {
+    expect(DEFAULT_COLUMNS.couns).not.toContain("counselling_category");
+    expect(columnLabel("counselling_category")).toBe("Scholarship category");
+  });
+  it("every other column of the sheet is still on by default, in the sheet's order", () => {
+    expect(DEFAULT_COLUMNS.couns).toEqual(COUNSELLING_SHEET_COLUMNS.filter((k) => k !== "counselling_category"));
+    expect(DEFAULT_COLUMNS.couns).toHaveLength(COUNSELLING_SHEET_COLUMNS.length - 1);
   });
 });
