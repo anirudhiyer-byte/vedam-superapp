@@ -63,6 +63,7 @@ export function SeasonFunnel(props: Props) {
   const all = useFunnel(props, null);
   const online = useFunnel(props, "online");
   const offline = useFunnel(props, "offline");
+  const [tip, setTip] = useState<string | null>(null); // one tooltip across both cards: "a3" = VSAT Funnel row 3, "s3" = split row 3
   if (props.off) return null;
 
   const { steps, loading } = all;
@@ -80,7 +81,7 @@ export function SeasonFunnel(props: Props) {
 
         <State f={all} big>
           <div className={loading ? "sf-dim" : undefined}>
-            <Cone steps={steps ?? []} />
+            <Cone steps={steps ?? []} tip={tip} setTip={setTip} />
             <div className="sf-sum">
               <span><b>{fmtPct(stepPct(seats, leads))}</b> Leads → Seat Blocked</span>
               <span><b>{fmtPct(stepPct(seats, paid))}</b> Paid → Seat Blocked</span>
@@ -100,7 +101,7 @@ export function SeasonFunnel(props: Props) {
         </div>
         <SplitState online={online} offline={offline}>
           <div className={online.loading || offline.loading ? "sf-dim" : undefined}>
-            <SplitCone on={online.steps ?? []} off={offline.steps ?? []} />
+            <SplitCone on={online.steps ?? []} off={offline.steps ?? []} tip={tip} setTip={setTip} />
           </div>
         </SplitState>
         <p className="sf-note" role="note">
@@ -156,8 +157,11 @@ const pc = (x: number) => `${(x * 100).toFixed(2)}%`;
 const ofAbove = (steps: FunnelStep[], i: number) =>
   i === 0 ? "" : steps[i].n === null ? "not tracked" : fmtPct(stepPct(steps[i].n, steps[i - 1].n));
 
-function Cone({ steps }: { steps: FunnelStep[] }) {
-  const [act, setAct] = useState<number | null>(null); // one tooltip at a time: mouse and keyboard share it
+type Tip = { tip: string | null; setTip: (f: (t: string | null) => string | null) => void };
+
+function Cone({ steps, tip, setTip }: { steps: FunnelStep[] } & Tip) {
+  const act = tip?.startsWith("a") ? Number(tip.slice(1)) : null; // mouse and keyboard share it
+  const setAct = (i: number) => setTip(() => `a${i}`);
   const leads = steps[0]?.n ?? null;
   const n = steps.length;
   return (
@@ -168,8 +172,9 @@ function Cone({ steps }: { steps: FunnelStep[] }) {
         const ofLeads = i > 0 ? stepPct(s.n, leads) : null;
         const aria = s.n === null
           ? `${s.label}: not available. ${s.hint}`
-          : `${s.label}: ${fmt(s.n)}${i > 0 ? `, ${fmtPct(stepPct(s.n, steps[i - 1].n))} of ${steps[i - 1].label}, ${fmtPct(ofLeads)} of Leads` : ""}. ${s.hint}`;
-        const leave = () => setAct((a) => (a === i ? null : a));
+          : `${s.label}: ${fmt(s.n)}${i > 0 ? `, ${fmtPct(stepPct(s.n, steps[i - 1].n))} of ${steps[i - 1].label}${i > 1 ? `, ${fmtPct(ofLeads)} of Leads` : ""}` : ""}. ${s.hint}`;
+        const key = `a${i}`;
+        const leave = () => setTip((t) => (t === key ? null : t));
         return (
           <li
             key={s.key}
@@ -199,7 +204,7 @@ function Cone({ steps }: { steps: FunnelStep[] }) {
                 {i > 0 && s.n !== null && (
                   <>
                     <span>{fmtPct(stepPct(s.n, steps[i - 1].n))} of {steps[i - 1].label}</span>
-                    <span>{fmtPct(ofLeads)} of Leads</span>
+                    {i > 1 && <span>{fmtPct(ofLeads)} of Leads</span>}
                   </>
                 )}
                 <em>{s.hint}</em>
@@ -214,13 +219,14 @@ function Cone({ steps }: { steps: FunnelStep[] }) {
 
 const GAP = 0.025; // half of the gap between the Online and Offline halves, as a share of the cone's width
 
-function SplitCone({ on, off }: { on: FunnelStep[]; off: FunnelStep[] }) {
-  const [act, setAct] = useState<number | null>(null);
+function SplitCone({ on, off, tip, setTip }: { on: FunnelStep[]; off: FunnelStep[] } & Tip) {
+  const act = tip?.startsWith("s") ? Number(tip.slice(1)) : null;
+  const setAct = (i: number) => setTip(() => `s${i}`);
   const n = Math.min(on.length, off.length);
   const onLeads = on[0]?.n ?? null, offLeads = off[0]?.n ?? null;
   const side = (name: string, st: FunnelStep[], i: number, leads: number | null) =>
     st[i].n === null ? `${name} not available` :
-    `${name} ${fmt(st[i].n as number)}${i > 0 ? `, ${fmtPct(stepPct(st[i].n, st[i - 1].n))} of above, ${fmtPct(stepPct(st[i].n, leads))} of ${name} Leads` : ""}`;
+    `${name} ${fmt(st[i].n as number)}${i > 0 ? `, ${fmtPct(stepPct(st[i].n, st[i - 1].n))} of above${i > 1 ? `, ${fmtPct(stepPct(st[i].n, leads))} of ${name} Leads` : ""}` : ""}`;
   return (
     <div className="sf-split">
       <div className="sf-shead" aria-hidden="true"><span /><span /><span className="sf-shc"><b>Online</b><b>Offline</b></span></div>
@@ -231,7 +237,8 @@ function SplitCone({ on, off }: { on: FunnelStep[]; off: FunnelStep[] }) {
           const inL = (t: number) => pc(Math.min((1 - t) / 2, 0.5 - GAP));
           const inR = (t: number) => pc(Math.max((1 + t) / 2, 0.5 + GAP));
           const o = off[i];
-          const leave = () => setAct((a) => (a === i ? null : a));
+          const key = `s${i}`;
+          const leave = () => setTip((t) => (t === key ? null : t));
           return (
             <li
               key={s.key}
@@ -250,10 +257,14 @@ function SplitCone({ on, off }: { on: FunnelStep[]; off: FunnelStep[] }) {
               </span>
               <span className="sf-lead" aria-hidden="true" />
               <span className="sf-bcell sf-bl sf-br" aria-hidden="true">
+                {s.n === null && o.n === null ? (
+                  <span className="sf-band" style={{ clipPath: `polygon(${pc((1 - t0) / 2)} 0,${pc((1 + t0) / 2)} 0,${pc((1 + t1) / 2)} 100%,${pc((1 - t1) / 2)} 100%)` }} />
+                ) : (<>
                 <span className={`sf-band${s.n === 0 ? " sf-zb" : ""}`}
                   style={{ clipPath: `polygon(${pc((1 - t0) / 2)} 0,${pc(0.5 - GAP)} 0,${pc(0.5 - GAP)} 100%,${inL(t1)} 100%)` }} />
                 <span className={`sf-band${o.n === 0 ? " sf-zb" : ""}`}
                   style={{ clipPath: `polygon(${pc(0.5 + GAP)} 0,${pc((1 + t0) / 2)} 0,${inR(t1)} 100%,${pc(0.5 + GAP)} 100%)` }} />
+                </>)}
                 {i === 0 && <><span className="sf-cap sf-capl" /><span className="sf-cap sf-capr" /></>}
               </span>
               <span className="sf-lead" aria-hidden="true" />
@@ -263,8 +274,8 @@ function SplitCone({ on, off }: { on: FunnelStep[]; off: FunnelStep[] }) {
               {act === i && (
                 <span className="sf-tip" aria-hidden="true">
                   <b>{s.label}</b>
-                  <span>Online: <strong>{val(s.n)}</strong>{i > 0 && s.n !== null && ` · ${fmtPct(stepPct(s.n, on[i - 1].n))} of above · ${fmtPct(stepPct(s.n, onLeads))} of Online Leads`}</span>
-                  <span>Offline: <strong>{val(o.n)}</strong>{i > 0 && o.n !== null && ` · ${fmtPct(stepPct(o.n, off[i - 1].n))} of above · ${fmtPct(stepPct(o.n, offLeads))} of Offline Leads`}</span>
+                  <span>Online: <strong>{val(s.n)}</strong>{i > 0 && s.n !== null && ` · ${fmtPct(stepPct(s.n, on[i - 1].n))} of above${i > 1 ? ` · ${fmtPct(stepPct(s.n, onLeads))} of Online Leads` : ""}`}</span>
+                  <span>Offline: <strong>{val(o.n)}</strong>{i > 0 && o.n !== null && ` · ${fmtPct(stepPct(o.n, off[i - 1].n))} of above${i > 1 ? ` · ${fmtPct(stepPct(o.n, offLeads))} of Offline Leads` : ""}`}</span>
                   <em>{s.hint}</em>
                 </span>
               )}
@@ -304,13 +315,13 @@ const SF_CSS = `
 .sf-br::after{content:"";position:absolute;right:0;top:50%;width:var(--e);border-top:1.5px dashed var(--line2,rgba(170,160,255,.22))}
 .sf-band{position:absolute;inset:0;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 70%,#000),var(--c) 30%,color-mix(in srgb,var(--c) 80%,#fff) 55%,var(--c) 80%,color-mix(in srgb,var(--c) 70%,#000));transition:filter .15s}
 .sf-on .sf-band{filter:brightness(1.18)}
-.sf-na .sf-band{background:transparent;outline:none;background-image:repeating-linear-gradient(135deg,rgba(170,160,255,.28) 0 2px,transparent 2px 7px)}
+.sf-na .sf-band{background:transparent;outline:none;background-image:repeating-linear-gradient(135deg,rgba(170,160,255,.5) 0 2px,transparent 2px 6px)}
 .sf-zero .sf-band,.sf-zb{opacity:.3}
 .sf-cap{position:absolute;left:0;right:0;top:-7px;height:14px;border-radius:50%;background:radial-gradient(ellipse at 50% 40%,color-mix(in srgb,var(--c) 25%,#f1f5f9),color-mix(in srgb,var(--c) 45%,#cbd5e1));box-shadow:inset 0 -1px 2px rgba(0,0,0,.2)}
 .sf-capl{right:calc(50% + 2.5%);border-radius:100% 0 0 100%/50% 0 0 50%}
 .sf-capr{left:calc(50% + 2.5%);border-radius:0 100% 100% 0/0 50% 50% 0}
 .sf-shead{display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,44%) 12px minmax(0,62px);align-items:end;margin-bottom:6px}
-.sf-shc{display:flex;justify-content:space-between;padding:0 6%}
+.sf-shc{display:grid;grid-template-columns:1fr 1fr;column-gap:5%;text-align:center}
 .sf-shc b{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
 .sf-tip{display:flex;position:absolute;z-index:5;right:6px;top:calc(100% + 4px);width:min(300px,92%);flex-direction:column;gap:3px;padding:10px 12px;border-radius:10px;background:var(--bg2);border:1px solid rgba(130,150,255,.3);box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:12px;line-height:1.45;color:var(--mut);pointer-events:none;text-align:left}
 .sf-tip b{color:var(--ink);font-size:12.5px}
@@ -321,5 +332,5 @@ const SF_CSS = `
 .sf-sum b{font-size:15px;font-weight:800;color:var(--ink);margin-right:4px;font-variant-numeric:tabular-nums}
 .sf-note{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:var(--mut2)}
 @media (prefers-reduced-motion:reduce){.sf-band{transition:none}}
-@media (max-width:480px){.sf-crow{grid-template-columns:minmax(0,1fr) 10px minmax(0,40%)}.sf-ctext{grid-template-columns:minmax(0,1fr) auto minmax(34px,auto);column-gap:5px}.sf-srow,.sf-shead{grid-template-columns:minmax(0,1fr) 6px minmax(0,40%) 6px minmax(0,48px)}.sf-clab{font-size:11.5px}.sf-cnum{font-size:13.5px}}
+@media (max-width:480px){.sf-crow{grid-template-columns:minmax(0,1fr) 10px minmax(0,40%)}.sf-ctext{grid-template-columns:minmax(0,1fr) auto minmax(34px,auto);column-gap:5px}.sf-srow,.sf-shead{grid-template-columns:minmax(0,1fr) 6px minmax(0,40%) 6px minmax(0,48px)}.sf-clab{font-size:11.5px}.sf-cnum{font-size:13.5px}.sf-shc b{font-size:10.5px;letter-spacing:0}}
 `;
