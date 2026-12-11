@@ -146,4 +146,9 @@ describe("Counselling panel default columns (11 Dec 2026)", () => {
     expect(c.indexOf("counselling_calculated_pct") + 1).toBe(c.indexOf("counselling_pct"));
     expect(columnLabel("counselling_calculated_pct")).toBe("Calculated %");
   });
+  it("Scholarship category is not on by default (it stays available in Columns)", async () => {
+    const { DEFAULT_COLUMNS } = await import("./grid");
+    expect(DEFAULT_COLUMNS.couns).not.toContain("counselling_category");
+    expect(columnLabel("counselling_category")).toBe("Scholarship category");
+  });
 });
