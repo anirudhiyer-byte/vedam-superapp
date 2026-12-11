@@ -5,7 +5,6 @@ import { readUtm, utmForLead } from "@/lib/utm";
 import { gtmEvent } from "@/lib/analytics/gtm";
 import { INDIA_STATES, STATE_CITIES } from "@/lib/india-cities";
 import { VsatAuthOverlay, type VsatFirst, type VsatVerifiedProfile } from "@/components/vsat/vsat-auth-overlay";
-import { VsatEmailOverlay } from "@/components/vsat/vsat-email-overlay";
 import { VsatLoginOverlay } from "@/components/vsat/vsat-login-overlay";
 
 export type VsatPrefill = {
@@ -23,8 +22,9 @@ type SubmitData = {
  * - Prefill: the profile is passed in the iframe URL hash; a script in apply.html
  *   fills the form on load.
  * - Submit: on the final "Start application", apply.html posts the form data here;
- *   we verify the email (overlay) if needed, create the VSAT lead + application for
- *   the signed-in user, and route to the designed /apply/dashboard.
+ *   we create the VSAT lead + application for the signed-in user and route to the
+ *   designed /apply/dashboard. No email step here since Dec 2026 — the student verifies
+ *   the email later from the dashboard's Account panel ("Verify email").
  * - New logged-out user: the OTP + Turnstile overlay creates the account + lead,
  *   then advances the iframe to pane 2.
  * - Returning lead (part 1 done, no application): auto-advance to pane 2 on load.
@@ -45,14 +45,13 @@ export function VsatApplyFrame({
   // Overlays
   const [authOpen, setAuthOpen] = useState(false);          // new-user phone OTP
   const [authInitial, setAuthInitial] = useState<VsatFirst>({});
-  const [emailOpen, setEmailOpen] = useState(false);        // email verify/change on pane 2
   const [loginOpen, setLoginOpen] = useState(false);        // "already started? login"
-  const pendingRef = useRef<SubmitData | null>(null);       // pane-2 data awaiting email verify
 
   const src = `/vedam-one/apply.html?v=${encodeURIComponent(version)}#vsatpf=${encodeURIComponent(JSON.stringify(profile ?? {}))}${hasApplication ? "&vsatapp=1" : ""}${loggedIn ? "&vsatli=1" : ""}`;
 
-  // Complete the application once the email is confirmed (or was already verified).
-  async function finishApplication(d: SubmitData, finalEmail: string, markEmailVerified: boolean) {
+  // Complete the application. Email verification is no longer a step here (Dec 2026, to cut funnel
+  // friction): the student verifies it later from the dashboard's Account panel ("Verify email").
+  async function finishApplication(d: SubmitData, finalEmail: string) {
     if (busyRef.current) return; busyRef.current = true; setStatus("submitting"); setErrMsg("");
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -66,7 +65,6 @@ export function VsatApplyFrame({
         const patch: Record<string, unknown> = {
           grad_year: gradYear, stream: d.stream || null, state: d.state || null, city: d.city || null, email: finalEmail,
         };
-        if (markEmailVerified) patch.email_verified = true;
         await supabase.from("profiles").update(patch).eq("id", uid);
       } catch { /* non-blocking */ }
 
@@ -110,22 +108,9 @@ export function VsatApplyFrame({
     }
   }
 
-  // Pane-2 "Start application": gate on email verification, then finish.
+  // Pane-2 "Start application": finish straight away (no email step — see finishApplication).
   async function onSubmit(d: SubmitData) {
-    setStatus("submitting"); setErrMsg("");
-    const { data: { session } } = await supabase.auth.getSession();
-    const uid = session?.user?.id;
-    if (!uid) { setStatus("error"); setErrMsg("You're not signed in. Please log in and try again."); return; }
-    let verified = false;
-    try {
-      const { data: p } = await supabase.from("profiles").select("email_verified").eq("id", uid).maybeSingle();
-      verified = !!(p as { email_verified?: boolean } | null)?.email_verified;
-    } catch { /* treat as unverified */ }
-    if (verified) { await finishApplication(d, (d.email || "").trim(), false); return; }
-    // Unverified: collect the pane-2 data, open the email verify/change overlay.
-    pendingRef.current = d;
-    setStatus("idle");
-    setEmailOpen(true);
+    await finishApplication(d, (d.email || "").trim());
   }
 
   // Pane-1 "Save and next" for a signed-in user -> become a VSAT lead right away.
@@ -215,17 +200,6 @@ export function VsatApplyFrame({
         />
       )}
 
-      {emailOpen && (
-        <VsatEmailOverlay
-          initialEmail={(pendingRef.current?.email || profile?.email || "").trim()}
-          onClose={() => setEmailOpen(false)}
-          onVerified={(finalEmail: string) => {
-            setEmailOpen(false);
-            const d = pendingRef.current;
-            if (d) void finishApplication(d, finalEmail, true);
-          }}
-        />
-      )}
 
       {loginOpen && (
         <VsatLoginOverlay onClose={() => setLoginOpen(false)} onLoggedIn={() => { setLoginOpen(false); void onLoggedIn(); }} />

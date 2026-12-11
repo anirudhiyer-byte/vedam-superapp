@@ -41,10 +41,10 @@ export async function GET(req: Request) {
 
 /**
  * POST = a human clicking Confirm, or a mail client's one-click unsubscribe.
- * A signed token, when present, is tamper-checked; a MISSING token is allowed
- * because emails sent before link-signing have none, and the POST itself proves
- * a human (bots don't POST). Griefing (POSTing someone else's address) only ever
- * removes them from marketing mail and requires a crafted request — acceptable.
+ * When UNSUB_SECRET is set, a valid signed token is REQUIRED: without it anyone could
+ * unsubscribe someone else's address. Links have been signed since 9 Oct 2026; people
+ * with an older email are told to use a recent one or reply STOP.
+ * An unsubscribe only stops marketing / update mail (lib/email/optout-policy.ts).
  */
 export async function POST(req: Request) {
   let email = "", token = "";
@@ -62,8 +62,8 @@ export async function POST(req: Request) {
   if (!email) return note("Unsubscribe", "No address specified.");
 
   const secret = process.env.UNSUB_SECRET;
-  if (secret && token && !safeEqual(token, sign(email, secret))) {
-    return note("Link not valid", "This unsubscribe link looks altered. Please use the link from a recent email, or reply STOP to any message.");
+  if (secret && !(token && safeEqual(token, sign(email, secret)))) {
+    return note("Link not valid", "This unsubscribe link is old or has been changed. Please use the link from a recent email, or reply STOP to any message.");
   }
   try { await optOut(email); } catch { /* best effort — never error a user here */ }
   return note("You're unsubscribed", "You won't receive marketing emails from Vedam One anymore. Account and event emails will still reach you.");

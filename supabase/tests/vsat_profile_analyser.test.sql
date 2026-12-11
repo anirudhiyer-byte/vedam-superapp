@@ -33,6 +33,7 @@ begin
     exam_percentile, exam_obtained_marks, exam_max_marks, vps_score)
   values (p_id, u, p_id, 'ZZTEST ' || p_id, lower(p_id) || '@example.invalid', 'Ajeenkya DY Patil University — Pune', p_date,
     2024, 90, 85, 2026, 80, 70, 70, 70, 70, false, null, null, 80, p_marks, 50, 8.43);
+  update public.application_manager set counselling_mode = 'online', counselling_mode_at = now() where application_id = p_id;  -- 0184 test setup: counselling is booked for online students only
   update public.application_manager set exam_given = true where application_id = p_id;
   perform public.vsat__move(p_id, 'vsat_cleared', 'active', 'zz test', 'system', null, null);
   return p_id;
@@ -63,15 +64,28 @@ create or replace function pg_temp.rpc(p_fn text, p jsonb)
 returns text language sql as $$ select format('select public.%I(%L::jsonb)', p_fn, p::text) $$;
 
 -- interview (given achievements score) → pi_cleared → counselling_scheduled
+-- 0166: booking and submitting no longer move the stage, so admissions moves it by hand at each step (as staff do now).
+-- The optional interviewer verdict is still sent here: test A reads it back as "Final Verdict".
+create or replace function pg_temp.move_to(p_adm uuid, p_app text, p_stage text)
+returns jsonb language sql as $$
+  select pg_temp.call_as(p_adm, pg_temp.rpc('vsat_move_stage', jsonb_build_object('application_id', p_app, 'to_stage', p_stage)))
+$$;
 create or replace function pg_temp.to_counselling(p_app text, p_ach int, p_n int, p_adm uuid, p_int uuid, p_cou uuid)
 returns jsonb language plpgsql as $$
 declare r jsonb; slot text := to_char(now() + make_interval(days => 10 + p_n), 'YYYY-MM-DD"T"HH24:00:00"Z"');
 begin
   r := pg_temp.call_as(p_adm, pg_temp.rpc('vsat_assign_interview', jsonb_build_object('application_id', p_app, 'interviewer_id', p_int, 'slot_datetime', slot)));
+  if r ? 'sqlstate' then return r; end if;
+  r := pg_temp.move_to(p_adm, p_app, 'interview_scheduled'); if r ? 'sqlstate' then return r; end if;
   r := pg_temp.call_as(p_int, pg_temp.rpc('vsat_submit_interview', jsonb_build_object('application_id', p_app, 'communication', 4, 'logic', 4,
          'passion', 3, 'achievements', p_ach, 'why_program', 4, 'cheating_seen', false, 'interviewer_verdict', 'selected')));
-  if r->>'stage' is distinct from 'pi_cleared' then return r; end if;
-  return pg_temp.call_as(p_adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', p_app, 'counsellor_id', p_cou, 'slot_datetime', slot)));
+  if r ? 'sqlstate' then return r; end if;
+  r := pg_temp.move_to(p_adm, p_app, 'interviewed'); if r ? 'sqlstate' then return r; end if;
+  r := pg_temp.move_to(p_adm, p_app, 'pi_cleared'); if r ? 'sqlstate' then return r; end if;
+  r := pg_temp.call_as(p_adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', p_app, 'counsellor_id', p_cou, 'slot_datetime', slot)));
+  if r ? 'sqlstate' then return r; end if;
+  r := pg_temp.move_to(p_adm, p_app, 'counselling_scheduled'); if r ? 'sqlstate' then return r; end if;
+  return pg_temp.call_as(p_adm, format('select public.vsat_student(%L)', p_app));
 end $$;
 
 create or replace function pg_temp.call_svc(p_sql text)
@@ -104,6 +118,7 @@ begin
     cou2 := pg_temp.mk_user('zztest-pro-cou2@example.invalid');
     usr  := pg_temp.mk_user('zztest-pro-user@example.invalid');
     insert into public.vsat_team (user_id, role) values (adm, 'admissions'), (int1, 'interviewer'), (cou1, 'counsellor'), (cou2, 'counsellor');
+    insert into public.vsat_counsellor_zoom (counsellor_id, zoom_link) values (cou1, 'https://zoom.us/j/zztest-cou1'), (cou2, 'https://zoom.us/j/zztest-cou2');  -- 0184 test setup: counselling runs on the counsellor's own Zoom link
     insert into public.vsat_exam_dates (label, wheebox_test_id, exam_date, start_at, end_at)
     values ('ZZTEST profile batch', 'zz-pro', current_date, now(), now() + interval '2 hours') returning id into d;
     b1 := pg_temp.mk_app('ZZT-PRO-1', d, 30::numeric);
@@ -114,8 +129,12 @@ begin
     -- b2: interview only (PI cleared, no counsellor yet)
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_assign_interview', jsonb_build_object('application_id', b2, 'interviewer_id', int1,
            'slot_datetime', to_char(now() + interval '12 days', 'YYYY-MM-DD"T"HH24:00:00"Z"'))));
+    r := pg_temp.move_to(adm, b2, 'interview_scheduled');
     r := pg_temp.call_as(int1, pg_temp.rpc('vsat_submit_interview', jsonb_build_object('application_id', b2, 'communication', 4, 'logic', 4,
            'passion', 3, 'achievements', 4, 'why_program', 4, 'cheating_seen', false, 'interviewer_verdict', 'selected')));
+    -- 0166: PI cleared is set by hand
+    r := pg_temp.move_to(adm, b2, 'interviewed');
+    r := pg_temp.move_to(adm, b2, 'pi_cleared');
     t_name := t_name || text 'setup: b1, b3 counselling_scheduled; b2 pi_cleared';
     select string_agg(vp.stage, ',' order by vp.application_id) into s from public.vsat_pipeline vp where vp.application_id in (b1, b2, b3);
     t_det := t_det || s; t_pass := t_pass || (s = 'counselling_scheduled,pi_cleared,counselling_scheduled');

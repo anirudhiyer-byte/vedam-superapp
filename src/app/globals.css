@@ -273,3 +273,47 @@ body::after {
     @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-pp-muted;
   }
 }
+
+/* ── VSAT admin · refresh shimmer (RefreshShimmer, src/components/admin/ui/refresh-shimmer.tsx) ──
+   Pressing Refresh: the card's content blurs and a soft band of white light sweeps across it until the new data is in.
+   Several cards on a page sweep one after the other (--vx-refresh-delay). Off for people who ask for less motion. */
+.vx-refresh { position: relative; }
+/* the card itself (border, background) stays sharp; only what is inside it blurs, so the blur never spills past the edge.
+   In a table only the rows blur: the column headers stay readable (and a sticky header stays solid). */
+.vx-refresh > :not(.vx-refresh-sweep) > :not(table),
+.vx-refresh > :not(.vx-refresh-sweep) > table > tbody {
+  transition: filter .55s cubic-bezier(.22, 1, .36, 1);
+}
+.vx-refresh[data-refreshing] > :not(.vx-refresh-sweep) { pointer-events: none; }
+.vx-refresh[data-refreshing] > :not(.vx-refresh-sweep) > :not(table),
+.vx-refresh[data-refreshing] > :not(.vx-refresh-sweep) > table > tbody {
+  filter: blur(4px); transition-duration: .35s;
+}
+/* the dimming is a layer on top (not opacity on the content), so sticky table headers stay solid */
+.vx-refresh-sweep {
+  position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none;
+  background-color: transparent; transition: background-color .55s cubic-bezier(.22, 1, .36, 1);
+}
+.vx-refresh[data-refreshing] .vx-refresh-sweep { background-color: rgba(13, 10, 38, .38); transition-duration: .35s; }
+.vx-refresh-sweep::after {
+  content: ""; position: absolute; inset: -30% -80%; opacity: 0;
+  background: linear-gradient(105deg,
+    transparent 30%, rgba(255, 255, 255, .04) 38%, rgba(255, 255, 255, .14) 44%, rgba(255, 255, 255, .34) 50%,
+    rgba(255, 255, 255, .14) 56%, rgba(255, 255, 255, .04) 62%, transparent 70%);
+  filter: blur(6px); transform: translate3d(-60%, 0, 0); will-change: transform, opacity;
+}
+.vx-refresh[data-refreshing] .vx-refresh-sweep::after {
+  animation: vx-refresh-sweep 1.05s cubic-bezier(.4, 0, .2, 1) var(--vx-refresh-delay, 0ms) infinite;
+}
+@keyframes vx-refresh-sweep {
+  0% { opacity: 0; transform: translate3d(-60%, 0, 0); }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(60%, 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vx-refresh > :not(.vx-refresh-sweep) > :not(table), .vx-refresh > :not(.vx-refresh-sweep) > table > tbody, .vx-refresh-sweep { transition: none; }
+  .vx-refresh[data-refreshing] > :not(.vx-refresh-sweep) > :not(table),
+  .vx-refresh[data-refreshing] > :not(.vx-refresh-sweep) > table > tbody { filter: none; }
+  .vx-refresh[data-refreshing] .vx-refresh-sweep::after { animation: none; }
+}

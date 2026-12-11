@@ -27,7 +27,8 @@ export type Batch = { id: string; label: string; exam_date: string; cleared_vps_
 export type TeamMember = { user_id: string; name: string | null; email: string | null; roles: string[]; campus: string | null };
 
 export type HistoryRow = {
-  at: string; from_stage: Stage | null; to_stage: Stage; from_status: Status | null; to_status: Status;
+  // statuses are plain text here: history written before 0177 can hold the retired not_selected / absent
+  at: string; from_stage: Stage | null; to_stage: Stage; from_status: string | null; to_status: string;
   reason: string | null; source: string; attempt_no: number; by: string | null;
 };
 
@@ -38,6 +39,7 @@ export type Student = {
     application_id: string; application_no: string | null; name: string | null; email: string | null; mobile: string | null;
     gender: string | null; date_of_birth: string | null; city: string | null; state: string | null; campus: string | null;
     campus_applied: string | null; father_occupation: string | null; mother_occupation: string | null;
+    counselling_mode?: "online" | "offline" | null; // 0179 (absent on a database without 0179)
   };
   academics: Record<string, number | string | boolean | null>;
   exam: {
@@ -50,15 +52,28 @@ export type Student = {
     weighted_avg: number | null; calc_verdict: string | null; interviewer_verdict: string | null; cheating_seen: boolean | null;
     remarks: Record<string, string> | null; rubric_behavioural: number | null; rubric_math: number | null; rubric_passion: number | null;
     rubric_achievements: number | null; rubric_why_program: number | null; why_accept: string | null; financial_capability: string | null;
+    /** 0173: Selected / Maybe / Rejected from Interview Evaluation (null = not decided yet) */
+    verdict?: string | null;
   });
   counselling: null | (Record<string, unknown> & {
-    counsellor: string | null; slot_datetime: string | null; zoom_link: string | null; attendance: string | null;
+    counsellor: string | null; counsellor_id?: string | null; slot_datetime: string | null; zoom_link: string | null; attendance: string | null;
+    /** 0145: Google Meet / cancel / attendance details (same columns as the interview row) */
+    duration_min?: number | null; cancelled_at?: string | null; submitted_at?: string | null;
     calc_score: number | null; calc_category: number | null; chosen_step: number | null; calculated_pct: number | null;
     actual_pct: number | null; actual_reason: string | null; special_rating: number | null; bonus_applied: boolean | null;
     scholarship_pct: number | null; scholarship_category: number | null;
+    /** 0184: the "Selected for counselling" sheet's counsellor answers and the ±5 adjustment */
+    counsellor_feedback?: string | null; parent_present?: string | null; connected_students?: boolean | null;
+    heard_from?: string | null; adjust_pct?: number | null; counsellor_remarks?: string | null; meet_mode?: string | null;
+    /** 0186: the sheet's "Offline Form Filled" */
+    offline_form_filled?: boolean | null;
+    /** 0217: the counsellor's Override % (special cases) and why */
+    override_pct?: number | null; override_reason?: string | null;
     /** Profile analyser (0085): AI briefing for the counsellor, saved by the server only. */
     profile_analysis?: { text?: unknown; generated_at?: unknown; model?: unknown } | null;
   });
+  /** The offer the payment gate reads (0144 fills it when the student moves to Offer sent). */
+  offer?: { released_at: string | null; expires_at: string | null; scholarship_pct: number | null; category: number | null } | null;
   overrides: { field: string; value: unknown; calculated: unknown; reason: string; set_at: string; by: string | null; cleared_at: string | null }[];
   history: HistoryRow[];
 };
@@ -96,6 +111,9 @@ export type GenderCount = { male: number; female: number; other: number };
 export type ExamAnalysis = {
   booked: number; takers: number; disqualified: number;
   avg_percentage: number | null; avg_percentile: number | null; above_70: number;
+  /** 0172: not disqualified, and the highest / lowest of every taker (like the average). Missing before 0172. */
+  not_disqualified?: number;
+  max_percentage?: number | null; min_percentage?: number | null; max_percentile?: number | null; min_percentile?: number | null;
   slabs: { label: string; n: number }[];
   gender: GenderCount;
   cutoff: null | {
@@ -104,11 +122,23 @@ export type ExamAnalysis = {
   };
 };
 
+/** vsat_exam_below_cutoff (0172): students of one VSAT below the cut-off Select for PI saved (admins). */
+export type BelowCutoffStudent = {
+  application_id: string; application_no: string | null; name: string | null; stage: string;
+  percentile: number | null; percentage: number | null; vps: number;
+  vps_calculated: number | null; vps_override: number | null; gender: string; campus: string | null;
+};
+export type BelowCutoff = { vsat: string; vps_cutoff: number | null; total: number; students: BelowCutoffStudent[] };
+/** vsat_exam_raise (0172): the student's new VPS and the move to VSAT cleared. */
+export type RaiseResult = { application_id: string; vps: number; vps_cutoff: number; from_stage: string; stage: string; moved: boolean };
+
 /** vsat_select_for_pi (0135): preview (applied false) or the result of moving them (applied true). */
 export type PiBucket = "selected" | "below_cutoff" | "disqualified" | "no_result" | "already_selected" | "not_active" | "not_eligible";
 export type PiCandidate = { application_id: string; application_no: string | null; name: string | null; percentile: number; gender: string; campus: string | null; stage: string };
 export type PiResult = {
   vsat: string; exam_date_id: string; percentile: number; vps_cutoff: number | null;
+  /** 0195: the VSAT's new VPS curve (the cut-off percentile at the pass VPS); null when its curve is kept. */
+  vps_anchors?: { percentile: number; vps: number }[] | null;
   counts: Record<PiBucket, number>;
   selected: { total: number; male: number; female: number; other: number; pune: number; gurugram: number };
   candidates: PiCandidate[];

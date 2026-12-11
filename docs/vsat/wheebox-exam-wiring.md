@@ -40,6 +40,15 @@ Body `{ kind: "mock" | "exam" }`. Identity is `auth.uid()` only.
 5. Get the test link; if it needs a login, `authenticate` → `verifyWBToken` url.
 6. Return `{ ok, url }`; the dashboard opens it in a new tab.
 
+Application form (Dec 2026): for `kind: "exam"` a student (not an admin) must have submitted the
+application form — `form_status = 'completed'` or `form_data._meta.submitted = true`
+(`lib/vsat/form-missing.ts → formSubmitted`) — else `FORM_INCOMPLETE` (409), checked after the window and
+before any Wheebox call. The mock test doesn't need it. On the dashboard, **Start exam** then shows a popup —
+"Fill your application form first … kindly fill up your application form to proceed to the exam" — whose
+**Fill the form** button opens the form and scrolls to it. When the page already thinks the form isn't done,
+the button asks the route without opening a blank tab; a form submitted elsewhere since the page loaded
+still gets the test (the "Open your test" link).
+
 ### `GET|POST /api/vsat/exam/wheebox-callback/<secret>/<mock|exam>`  (Wheebox → us)
 Matches the Wheebox result callback (API doc §6). Wheebox appends
 `?testresult=<encoded json>` to the URL we register, so the **secret and kind live

@@ -6,6 +6,7 @@ import { VsatDashboard } from "@/components/vsat/vsat-dashboard";
 import { DashboardReauth } from "@/components/vsat/dashboard-reauth";
 import { readVsatGate } from "@/lib/vsat/public-gate";
 import { studentSafeApp } from "@/lib/vsat/student-safe-app";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "VSAT — Applicant Dashboard" };
@@ -21,8 +22,6 @@ export default async function Page() {
   // On a hard reload the SSR session can transiently miss (refresh-token race); rather than bounce
   // a logged-in applicant to /apply, let the client confirm the session and reload once.
   if (!user) return <DashboardReauth />;
-  const email = (user.email ?? "").toLowerCase();
-  const emailAdmin = email.endsWith("@vedam.org") && !!user.email_confirmed_at;
   const svcUrl = process.env.NEXT_PUBLIC_SUPABASE_URL, svcKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const svc = svcUrl && svcKey ? createSvc(svcUrl, svcKey) : null;
 
@@ -31,11 +30,11 @@ export default async function Page() {
   // client round-trip to /api/vsat/me after it mounts (that was the form→dashboard lag).
   const [gate, isAdminRpc, appRow, leadRow] = await Promise.all([
     readVsatGate(),
-    emailAdmin ? Promise.resolve(true) : sb.rpc("is_admin").then((r) => !!r.data),
+    isAdminUser(sb),
     svc ? svc.from("application_manager").select("*").eq("lead_id", user.id).maybeSingle().then((r) => r.data) : Promise.resolve(null),
     svc ? svc.from("lead_manager").select("lead_stage,registered_name,public_id,campus_preference").eq("lead_id", user.id).maybeSingle().then((r) => r.data) : Promise.resolve(null),
   ]);
-  const isAdmin = emailAdmin || isAdminRpc;
+  const isAdmin = isAdminRpc;
   if (!isAdmin && !gate.applyPublic) redirect("/apply");
   // initialApp is serialised into the page for the client component, so strip raw marks here too (same list as /api/vsat/me).
   return <VsatDashboard isAdmin={isAdmin} initialApp={studentSafeApp(appRow as Record<string, unknown> | null)} initialLead={leadRow ?? null} />;

@@ -6,6 +6,7 @@ import { CitySelect } from "@/components/ui/city-select";
 import { INDIA_STATES } from "@/lib/india-cities";
 import { INDIA_BOARDS } from "@/lib/india-boards";
 import { Calendar, CheckCircle, FileText, Plus, Upload } from "@/components/vsat/icons";
+import { firstMissingKey } from "@/lib/vsat/form-missing";
 
 type QType = "text" | "textarea" | "number" | "date" | "dropdown" | "checkbox" | "radio" | "file" | "school" | "state" | "city" | "board" | "dob" | "email" | "phone";
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -247,6 +248,20 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
     return () => clearTimeout(t);
   }, [answers, idx, formId, done, schema, supabase]);
 
+  // Missed / wrong question on "Save & next" or "Submit": take the applicant to the first one
+  // (scrolled to the middle of the screen) and put the cursor in it, instead of only a message
+  // below the buttons. A new object each time, so missing the same question twice still jumps.
+  const qRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [jumpTo, setJumpTo] = useState<{ key: string } | null>(null);
+  useEffect(() => {
+    const el = jumpTo ? qRefs.current[jumpTo.key] : null;
+    if (!el) return;
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    el.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])")
+      ?.focus({ preventScroll: true });
+  }, [jumpTo]);
+
   if (loading) return <div className={"rounded-2xl border border-[#ece8f6] bg-white p-6 text-sm text-[#6b647e]"}>Loading your form…</div>;
   if (code === "NO_ACTIVE_FORM") return <div className="rounded-2xl border border-[#ece8f6] bg-white p-6 text-sm text-[#6b647e]">The application form isn&apos;t open yet. We&apos;ll notify you when it is.</div>;
   if (code === "NOT_PAID") return <div className="rounded-2xl border border-[#ece8f6] bg-white p-6 text-sm text-[#6b647e]">Pay the VSAT fee to unlock the application form.</div>;
@@ -310,6 +325,13 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
   };
   const willSubmit = resolveNext() === null;
 
+  // highlight these questions and jump to the first one (in the order this section shows them)
+  const showMissing = (keys: string[]) => {
+    setMissing(keys);
+    const k = firstMissingKey(allQs.map((q) => q.key), keys);
+    if (k) setJumpTo({ key: k });
+  };
+
   async function saveNext() {
     setErr(""); setMissing([]);
     // client-side format check for email / phone (skipped-exception fields are exempt)
@@ -321,13 +343,13 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
       if (q.type === "phone") return !isValidPhone(val);
       return false;
     }).map((q) => q.key);
-    if (badFmt.length) { setMissing(badFmt); setErr("Please check the highlighted email / phone fields."); return; }
+    if (badFmt.length) { showMissing(badFmt); setErr("Please check the highlighted email / phone fields."); return; }
     setBusy(true);
     const exceptions = allQs.filter((q) => q.exception && exc[q.key]).map((q) => q.exception!.key);
     const { data } = await supabase.rpc("vsat_form_save_category", { p: { formId, category: cat.key, answers: catAns, exceptions } });
     setBusy(false);
     if (!data?.ok) {
-      if (data?.code === "MISSING_REQUIRED") { setMissing((data.fields as string[]) ?? []); setErr("Please fill the required fields (or tick the skip option)."); return; }
+      if (data?.code === "MISSING_REQUIRED") { showMissing((data.fields as string[]) ?? []); setErr("Please fill the required fields (or tick the skip option)."); return; }
       if (data?.code === "FORM_CHANGED") { setErr("The form was updated. Reloading…"); void load(); return; }
       setErr(data?.code || "Couldn't save. Try again."); return;
     }
@@ -352,7 +374,7 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
     const skipped = !!(q.exception && exc[q.key]);
     const isMissing = missing.includes(q.key);
     return (
-      <div key={q.key}>
+      <div key={q.key} ref={(el) => { qRefs.current[q.key] = el; }}>
         <label className="mb-1 block text-sm font-medium text-[#1b1430]">{q.label}{q.required && <span className="text-[#d14343]"> *</span>}</label>
         {q.help && <p className="mb-1.5 text-xs text-[#6b647e]">{q.help}</p>}
         {q.type === "textarea" ? (
@@ -363,7 +385,7 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
             {(q.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
         ) : q.type === "radio" ? (
-          <div className={`space-y-1.5 ${skipped ? "opacity-40" : ""}`}>
+          <div className={`space-y-1.5 ${skipped ? "opacity-40" : ""} ${isMissing ? "rounded-lg border border-[#d14343] p-2" : ""}`}>
             {(q.options ?? []).map((o) => (
               <label key={o} className="flex items-center gap-2 text-sm text-[#1b1430]">
                 <input type="radio" name={`${cat.key}-${q.key}`} checked={asStr(catAns[q.key]) === o} disabled={skipped} onChange={() => setVal(q.key, o)} />
@@ -389,11 +411,15 @@ export function VsatFormFill({ onDone }: { onDone?: () => void }) {
         ) : q.type === "school" ? (
           <SchoolSelect value={asStr(catAns[q.key])} disabled={skipped} invalid={isMissing} onChange={(v) => setVal(q.key, v)} />
         ) : q.type === "board" ? (
-          <SearchableSelect options={INDIA_BOARDS} value={asStr(catAns[q.key])} disabled={skipped} onChange={(v) => setVal(q.key, v)} placeholder="Select your board…" allowCustom />
+          <div className={isMissing ? "rounded-lg ring-1 ring-[#d14343]" : ""}>
+            <SearchableSelect options={INDIA_BOARDS} value={asStr(catAns[q.key])} disabled={skipped} onChange={(v) => setVal(q.key, v)} placeholder="Select your board…" allowCustom />
+          </div>
         ) : q.type === "dob" ? (
           <DobField value={asStr(catAns[q.key])} disabled={skipped} invalid={isMissing} onChange={(v) => setVal(q.key, v)} />
         ) : q.type === "state" ? (
-          <SearchableSelect options={INDIA_STATES} value={asStr(catAns[q.key])} disabled={skipped} onChange={(v) => setStateVal(q.key, v)} placeholder="Select state…" />
+          <div className={isMissing ? "rounded-lg ring-1 ring-[#d14343]" : ""}>
+            <SearchableSelect options={INDIA_STATES} value={asStr(catAns[q.key])} disabled={skipped} onChange={(v) => setStateVal(q.key, v)} placeholder="Select state…" />
+          </div>
         ) : q.type === "city" ? (
           <CitySelect state={stateBefore(q)} value={asStr(catAns[q.key])} disabled={skipped || !stateBefore(q)} invalid={isMissing} onChange={(v) => setVal(q.key, v)} inputClassName={input} />
         ) : q.type === "email" ? (

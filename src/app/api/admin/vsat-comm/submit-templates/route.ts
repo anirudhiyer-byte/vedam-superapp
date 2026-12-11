@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import { waCreateTemplate } from "@/lib/whatsapp/client";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -68,13 +69,8 @@ export async function POST(req: Request) {
   const asUser = createClient(url, anon);
   const { data: u } = await asUser.auth.getUser(body.accessToken || "");
   if (!u?.user?.id) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-  const email = (u.user.email ?? "").toLowerCase();
-  let isAdmin = email.endsWith("@vedam.org") && !!u.user.email_confirmed_at;
-  if (!isAdmin) {
-    const scoped = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${body.accessToken}` } } });
-    const { data } = await scoped.rpc("is_admin");
-    isAdmin = !!data;
-  }
+  const scoped = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${body.accessToken}` } } });
+  const isAdmin = await isAdminUser(scoped);
   if (!isAdmin) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
 
   const svc = createClient(url, svcKey);

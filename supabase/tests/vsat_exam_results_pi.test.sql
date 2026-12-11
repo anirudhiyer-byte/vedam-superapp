@@ -12,6 +12,8 @@
 --   non-DQ male 24 / female 7 · ≥ 35 & non-DQ: male 21 / female 6 (Pune 12 / 4, Gurugram 9 / 2) — the 27
 --   students on its "Selected For PI" tab · ≥ 65 & non-DQ: male 20 / female 6 (Pune 11 / 4, Gurugram 9 / 2).
 -- VSAT-14 curve: 0 → 0, 65 → 7.4, 100 → 9.8.
+-- Since 0195 (the sheet's "VPS (65)" column): the cut-off percentile gets the curve's pass VPS (7.4), so the cut-off at 35
+-- is VPS 7.4 (was 3.98) and Select for PI moves the VSAT's curve to 0 → 0, 35 → 7.4, 100 → 9.8. Sections F and G say so.
 
 create or replace function pg_temp.mk_user(p_email text)
 returns uuid language plpgsql as $$
@@ -254,12 +256,12 @@ begin
     t_det := t_det || ((r->'slabs')::text || ' ' || (r->'gender')::text);
     t_pass := t_pass || ((select array_agg((e->>'n')::int order by o) from jsonb_array_elements(r->'slabs') with ordinality a(e, o)) = array[0, 4, 1, 8, 18]
                          and (r->'gender'->>'male')::int = 24 and (r->'gender'->>'female')::int = 7 and (r->'gender'->>'other')::int = 0);
-    t_name := t_name || text 'F at 35: male 21 / female 6 = 27 · Pune 12 / 4 · Gurugram 9 / 2 · VPS 3.98';
+    t_name := t_name || text 'F at 35: male 21 / female 6 = 27 · Pune 12 / 4 · Gurugram 9 / 2 · VPS 7.4 (0195: the cut-off gets the pass VPS)';
     t_det := t_det || (r->'cutoff')::text;
     t_pass := t_pass || ((r->'cutoff'->'overall'->>'male')::int = 21 and (r->'cutoff'->'overall'->>'female')::int = 6 and (r->'cutoff'->>'total')::int = 27
                          and (r->'cutoff'->'by_campus'->'pune'->>'male')::int = 12 and (r->'cutoff'->'by_campus'->'pune'->>'female')::int = 4
                          and (r->'cutoff'->'by_campus'->'gurugram'->>'male')::int = 9 and (r->'cutoff'->'by_campus'->'gurugram'->>'female')::int = 2
-                         and (r->'cutoff'->>'vps')::numeric = 3.98);
+                         and (r->'cutoff'->>'vps')::numeric = 7.4);
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_exam_analysis', jsonb_build_object('exam_date_ids', jsonb_build_array(d1), 'percentile', 65)));
     t_name := t_name || text 'F at 65: male 20 / female 6 · Pune 11 / 4 · Gurugram 9 / 2 · VPS 7.4'; t_det := t_det || (r->'cutoff')::text;
     t_pass := t_pass || ((r->'cutoff'->'overall'->>'male')::int = 20 and (r->'cutoff'->'overall'->>'female')::int = 6
@@ -285,7 +287,8 @@ begin
     t_pass := t_pass || (not (r->>'applied')::boolean and (r->'selected'->>'total')::int = 27 and (r->'selected'->>'male')::int = 21 and (r->'selected'->>'female')::int = 6
                          and (r->'selected'->>'pune')::int = 16 and (r->'selected'->>'gurugram')::int = 11
                          and (r->'counts'->>'below_cutoff')::int = 4 and (r->'counts'->>'disqualified')::int = 1 and (r->'counts'->>'no_result')::int = 0
-                         and jsonb_array_length(r->'candidates') = 27 and (r->'candidates'->0->>'percentile')::numeric = 98 and (r->>'vps_cutoff')::numeric = 3.98);
+                         and jsonb_array_length(r->'candidates') = 27 and (r->'candidates'->0->>'percentile')::numeric = 98 and (r->>'vps_cutoff')::numeric = 7.4
+                         and r->'vps_anchors' = '[{"percentile":0,"vps":0},{"percentile":35,"vps":7.4},{"percentile":100,"vps":9.8}]'::jsonb);
     select count(*) into n from public.vsat_pipeline vp where vp.application_id = any(ids) and vp.stage = 'exam_taken' and vp.status = 'active';
     t_name := t_name || text 'G preview moves nobody'; t_det := t_det || n::text; t_pass := t_pass || (n = 32);
     -- one on hold, one marked ineligible by an admin → they drop out with their own reason
@@ -304,13 +307,15 @@ begin
     select count(*) into n from public.vsat_pipeline vp where vp.application_id = any(ids) and vp.stage = 'vsat_cleared' and vp.status = 'active';
     select h.reason into s from public.vsat_stage_history h where h.application_id = g_id and h.to_stage = 'vsat_cleared' order by h.id desc limit 1;
     t_name := t_name || text 'G 27 now at VSAT cleared, each with the reason in history'; t_det := t_det || format('%s · %s', n, s);
-    t_pass := t_pass || (n = 27 and s = 'Selected for PI · ZZTEST VSAT-PI · percentile ≥ 35 (VPS ≥ 3.98) · zz note');
+    t_pass := t_pass || (n = 27 and s = 'Selected for PI · ZZTEST VSAT-PI · percentile ≥ 35 (VPS ≥ 7.40) · zz note');
     select count(*) into n from public.vsat_pipeline vp where vp.application_id = any(ids) and vp.stage = 'exam_taken';
     t_name := t_name || text 'G the other 5 stay where they were'; t_det := t_det || n::text; t_pass := t_pass || (n = 5);
     select count(*) into n from public.vsat_settings_audit a where a.target = d1::text and a.area = 'vsat' and a.after->>'source' = 'select_for_pi' and a.user_id = adm;
-    t_name := t_name || text 'G the VSAT keeps the cut-off (VPS 3.98) and the change is audited';
+    t_name := t_name || text 'G the VSAT keeps the cut-off (VPS 7.4) and its curve 35 → 7.4 (0195), and the change is audited';
     t_det := t_det || format('%s audit, cutoff %s', n, (select d.cleared_vps_cutoff from public.vsat_exam_dates d where d.id = d1));
-    t_pass := t_pass || (n = 1 and (select d.cleared_vps_cutoff from public.vsat_exam_dates d where d.id = d1) = 3.98);
+    t_pass := t_pass || (n = 1 and (select d.cleared_vps_cutoff from public.vsat_exam_dates d where d.id = d1) = 7.4
+                         and (select d.vps_anchors from public.vsat_exam_dates d where d.id = d1)
+                             = '[{"percentile":0,"vps":0},{"percentile":35,"vps":7.4},{"percentile":100,"vps":9.8}]'::jsonb);
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_select_for_pi', jsonb_build_object('exam_date_id', d1, 'percentile', 35)));
     t_name := t_name || text 'G running it again finds nobody new (27 already selected)'; t_det := t_det || (r->'counts')::text;
     t_pass := t_pass || ((r->'selected'->>'total')::int = 0 and (r->'counts'->>'already_selected')::int = 27);

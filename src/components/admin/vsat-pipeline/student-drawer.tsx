@@ -3,20 +3,26 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
 import {
-  NEEDS_ASSIGNMENT, PARTS, STAGES, STAGE_LABEL, STATUSES, STATUS_LABEL, canManage, errorText, fmtIst, interviewFormErrors,
-  isHttpsLink, istSlot, needsReason, type InterviewForm, type Stage, type Status, type VsatRoles,
+  PANEL_STAGES, PARTS, STAGE_GROUPS, STAGE_LABEL, STATUSES, STATUS_LABEL, canManage, errorText, fmtIst,
+  needsReason, statusLabel, type Stage, type Status, type VsatRoles,
 } from "@/lib/vsat/pipeline";
+import { verdictLabel } from "@/lib/vsat/interview-evaluation";
+import { interviewAnswerItems } from "@/lib/vsat/interview-form";
+import { InterviewFormBox } from "./interview-form";
 import { StageBadge } from "./pipeline-panel";
 import type { Preview, Student, StudentComm, StudentExtras, TeamMember } from "./types";
 import { profileErrorText } from "@/lib/vsat/profile-prompt";
 import { examSectionRows, toExamDetail, type ExamDetail } from "@/lib/vsat/exam-detail";
+import { ATTENDANCE_LABEL, type InterviewRow } from "@/lib/vsat/interviews";
+import { InterviewScheduleForm, InterviewStatus, slotText } from "./interview-tools";
+import { OfferBox } from "./offer-tools";
+import { NotesBox } from "./counselling-tools";
+import { STAGES_WITH_EMAIL, sendStageEmailsNow } from "@/lib/vsat/stage-notices-client";
+import { TRACKS } from "@/lib/vsat/tracks";
 import {
-  CAMPUS_MISSING_ERROR, CAMPUS_OPTIONS, CAMPUS_QUESTION_HELP, CAMPUS_QUESTION_TITLE, JEE_ZERO_ERROR, interviewAnswerItems, interviewCampusKey,
-  isJeeZero, type InterviewCampus,
-} from "@/lib/vsat/interview-form";
-import { OVERRIDE_LABEL, OVERRIDE_REASON_LABEL, OVERRIDE_REASON_MAX, overrideDiffers, overrideFields, savedText } from "@/lib/vsat/counselling-override";
-import { COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing } from "@/lib/vsat/counselling-form";
-import { savedCounsellingAnswers } from "@/lib/vsat/counselling-saved";
+  ADJUST_MAX, ADJUST_MIN, COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing, HEARD_FROM_MAX, OVERRIDE_MAX, OVERRIDE_MIN, OVERRIDE_REASON_MAX, PARENT_LABEL,
+  PARENT_PRESENT, REMARKS_MAX, counsellingPayload, finalPct, parseOverride, type CounsellingFormInput, type CounsellorFeedback, type ParentPresent,
+} from "@/lib/vsat/counselling-form";
 import { DeletePerson } from "@/components/admin/vsat-delete-person";
 import { ApplicationEditor } from "@/components/admin/vsat-app-admin-tools";
 
@@ -203,8 +209,8 @@ export function StudentDrawer({ id, roles, onClose, onChanged }: { id: string; r
                 {s.history.map((h, i) => (
                   <li key={i} className="flex flex-wrap items-baseline gap-x-2 border-b border-vx-line-soft pb-2">
                     <span className="text-xs text-vx-faint">{fmtIst(h.at)}</span>
-                    <span>{h.from_stage ? `${STAGE_LABEL[h.from_stage]}${h.from_status && h.from_status !== "active" ? ` (${STATUS_LABEL[h.from_status]})` : ""} → ` : ""}
-                      <b>{STAGE_LABEL[h.to_stage]}{h.to_status !== "active" ? ` (${STATUS_LABEL[h.to_status]})` : ""}</b></span>
+                    <span>{h.from_stage ? `${STAGE_LABEL[h.from_stage]}${h.from_status && h.from_status !== "active" ? ` (${statusLabel(h.from_status)})` : ""} → ` : ""}
+                      <b>{STAGE_LABEL[h.to_stage]}{h.to_status !== "active" ? ` (${statusLabel(h.to_status)})` : ""}</b></span>
                     <span className="text-xs text-vx-faint">{h.by ?? h.source}{h.reason ? ` · “${h.reason}”` : ""}</span>
                   </li>
                 ))}
@@ -247,7 +253,7 @@ export function StudentDrawer({ id, roles, onClose, onChanged }: { id: string; r
   );
 }
 
-/** Admin / admissions: move to any stage (scheduled stages go through "Assign"). */
+/** Admin / admissions: move to any stage (0166: the scheduled ones too, once the booking is sent). */
 function MoveStage({ s, onDone }: { s: Student; onDone: () => void }) {
   const [supabase] = useState(() => createClient());
   const cur = s.pipeline;
@@ -257,11 +263,9 @@ function MoveStage({ s, onDone }: { s: Student; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const req = needsReason(cur.stage, cur.status, to, st);
-  const assignOnly = !!NEEDS_ASSIGNMENT[to] && to !== cur.stage;
 
   async function move() {
     if (to === cur.stage && st === cur.status) return setMsg("Nothing to change.");
-    if (assignOnly) return setMsg(`Use "Assign" below to schedule (it needs a ${NEEDS_ASSIGNMENT[to]} and a slot).`);
     if (req && reason.trim().length < 3) return setMsg("Please add a reason (at least 3 characters).");
     setBusy(true); setMsg("");
     const p: Record<string, unknown> = { application_id: s.profile.application_id, to_stage: to, to_status: st, expected_stage: cur.stage };
@@ -269,6 +273,8 @@ function MoveStage({ s, onDone }: { s: Student; onDone: () => void }) {
     const { error } = await supabase.rpc("vsat_move_stage", { p });
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
+    // PI cleared (0173) emails the student: send it now instead of waiting for the cron (best effort)
+    if (st === "active" && STAGES_WITH_EMAIL.includes(to)) void sendStageEmailsNow([s.profile.application_id]);
     setMsg("Moved ✓"); setReason(""); onDone();
   }
 
@@ -276,14 +282,18 @@ function MoveStage({ s, onDone }: { s: Student; onDone: () => void }) {
     <Section title="Move stage">
       <div className="grid gap-2 sm:grid-cols-3">
         <select className={input} value={to} onChange={(e) => setTo(e.target.value as Stage)} aria-label="Stage">
-          {STAGES.map((x) => <option key={x} value={x}>{STAGE_LABEL[x]}</option>)}
+          {STAGE_GROUPS.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.stages.map((x) => <option key={x} value={x}>{STAGE_LABEL[x]}</option>)}
+            </optgroup>
+          ))}
         </select>
         <select className={input} value={st} onChange={(e) => setSt(e.target.value as Status)} aria-label="Status">
           {STATUSES.map((x) => <option key={x} value={x}>{STATUS_LABEL[x]}</option>)}
         </select>
         <button className={primary} disabled={busy} onClick={move}>{busy ? "Saving…" : "Move"}</button>
       </div>
-      <input className={input} placeholder={req ? "Reason (required: going back, skipping, not selected, on hold or reopening)" : "Reason (optional)"}
+      <input className={input} placeholder={req ? "Reason (required: going back, skipping, not cleared, on hold or reopening)" : "Reason (optional)"}
         value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="Reason" />
       <Msg text={msg} />
     </Section>
@@ -347,72 +357,26 @@ function Overrides({ s, onDone }: { s: Student; onDone: () => void }) {
   );
 }
 
-/** Interviewer / counsellor picker + IST date and time + optional https link. */
-function AssignForm({ kind, team, applicationId, onDone }: { kind: "interviewer" | "counsellor"; team: TeamMember[]; applicationId: string; onDone: () => void }) {
-  const [supabase] = useState(() => createClient());
-  const people = team.filter((t) => t.roles.includes(kind));
-  const [who, setWho] = useState("");
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
-  const [link, setLink] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-
-  async function save() {
-    const slot = istSlot(date, time);
-    if (!who) return setMsg(`Pick a ${kind}.`);
-    if (!slot) return setMsg("Pick a date and time.");
-    if (link.trim() && !isHttpsLink(link)) return setMsg("The meeting link must start with https://");
-    setBusy(true); setMsg("");
-    const p: Record<string, unknown> = { application_id: applicationId, slot_datetime: slot };
-    if (kind === "interviewer") { p.interviewer_id = who; if (link.trim()) p.meet_link = link.trim(); }
-    else { p.counsellor_id = who; if (link.trim()) p.meeting_link = link.trim(); }
-    const { error } = await supabase.rpc(kind === "interviewer" ? "vsat_assign_interview" : "vsat_assign_counsellor", { p });
-    setBusy(false);
-    if (error) return setMsg(errorText(error.message));
-    setMsg("Assigned ✓"); onDone();
-  }
-
-  return (
-    <div className="space-y-2 rounded-lg border border-vx-line p-3">
-      <p className="text-xs font-semibold text-vx-faint">Assign {kind} and slot (IST)</p>
-      <div className="grid gap-2 sm:grid-cols-3">
-        <select className={input} value={who} onChange={(e) => setWho(e.target.value)} aria-label={kind}>
-          <option value="">Pick {kind}…</option>
-          {people.map((t) => <option key={t.user_id} value={t.user_id}>{t.name ?? t.email}{t.campus ? ` (${t.campus})` : ""}</option>)}
-        </select>
-        <input className={input} type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
-        <input className={input} type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
-      </div>
-      <input className={input} placeholder="Meeting link (optional, https://…) — automatic Google Meet comes in the next step" value={link}
-        onChange={(e) => setLink(e.target.value)} maxLength={300} aria-label="Meeting link" />
-      <button className={primary} disabled={busy} onClick={save}>{busy ? "Saving…" : "Assign"}</button>
-      <Msg text={msg} />
-    </div>
-  );
-}
-
 function InterviewSection({ s, roles, team, onDone }: { s: Student; roles: VsatRoles; team: TeamMember[]; onDone: () => void }) {
-  const [supabase] = useState(() => createClient());
   const st = s.pipeline.stage; const iv = s.interview;
+  const row = iv as unknown as InterviewRow | null;
   const isInterviewer = roles.roles.includes("interviewer");
-  const canAssign = s.can_manage && (st === "vsat_cleared" || st === "interview_scheduled") && s.pipeline.status !== "not_selected";
-  const canForm = st === "interview_scheduled" && (s.can_manage || isInterviewer);
-  const [msg, setMsg] = useState("");
-  if (!iv && !canAssign && !["vsat_cleared", "interview_scheduled"].includes(st)) return null;
-
-  async function markAbsent() {
-    const { error } = await supabase.rpc("vsat_move_stage", { p: { application_id: s.profile.application_id, to_stage: "interview_scheduled", to_status: "absent", expected_stage: st } });
-    setMsg(error ? errorText(error.message) : "Marked absent ✓"); if (!error) onDone();
-  }
+  // 0177: a rejected student sits on PI not cleared (a stage), so the stage check alone keeps them out
+  const canAssign = s.can_manage && (st === "vsat_cleared" || st === "interview_scheduled");
+  // 0166: the stage no longer follows the booking, so the form works at every stage of the interview step
+  const atStep = TRACKS.interview.stepStages.includes(st);
+  const canForm = atStep && (s.can_manage || isInterviewer);
+  if (!iv && !canAssign && !atStep) return null;
+  const cancelled = !!row?.cancelled_at;
 
   return (
     <Section title="Interview">
-      {iv && <Grid items={[
-        ["Interviewer", show(iv.interviewer)], ["Slot (IST)", fmtIst(iv.slot_datetime)],
-        ["Meeting", iv.meet_link ? <a key="m" className="text-vx-violet-t underline" href={iv.meet_link} target="_blank" rel="noopener noreferrer">Open link</a> : "—"],
-        ["Attendance", show(iv.attendance)], ["Score (out of 5)", show(iv.weighted_avg)],
-        ["Verdict (calculated / interviewer)", iv.weighted_avg === null ? "—" : `${show(iv.calc_verdict)} / ${show(iv.interviewer_verdict)}`],
+      {iv && !cancelled && <Grid items={[
+        ["Interviewer", show(iv.interviewer)], ["Slot (IST)", slotText(iv.slot_datetime, row?.duration_min)],
+        ["Status", show(iv.attendance ? ATTENDANCE_LABEL[iv.attendance] ?? iv.attendance : null)], ["Weighted score (out of 5)", show(iv.weighted_avg)],
+        ["Final score (out of 20)", iv.weighted_avg === null ? "—" : show(Math.round(Number(iv.weighted_avg) * 4 * 100) / 100)],
+        // 0173: the verdict comes from Interview Evaluation (the interviewer gives none)
+        ["Verdict", iv.weighted_avg === null && !iv.verdict ? "—" : verdictLabel(iv.verdict)],
         ["Cheating seen", iv.cheating_seen === null ? "—" : iv.cheating_seen ? "Yes" : "No"], ["Financial capability", show(iv.financial_capability)],
         // 11 Dec 2026 (owner): the reason sits next to Financial capability, not at the bottom with the other answers
         [FIN_WHY_LABEL, interviewAnswerItems(iv).find(([l]) => l === FIN_WHY_LABEL)?.[1] ?? "—"],
@@ -422,163 +386,78 @@ function InterviewSection({ s, roles, team, onDone }: { s: Student; roles: VsatR
       )}
       {iv && iv.weighted_avg !== null && <Grid items={interviewAnswerItems(iv).filter(([l]) => l !== FIN_WHY_LABEL)} />}
       {iv?.why_accept && <p><span className="text-xs text-vx-faint">Why should Vedam accept you: </span>{iv.why_accept}</p>}
-      {canAssign && <AssignForm kind="interviewer" team={team} applicationId={s.profile.application_id} onDone={onDone} />}
-      {canForm && iv && <InterviewFormBox applicationId={s.profile.application_id} campus={s.profile.campus_applied} onDone={onDone} />}
-      {canForm && iv && s.pipeline.status !== "absent" && <button className={ghost} onClick={markAbsent}>Student didn&apos;t join — mark absent</button>}
-      <Msg text={msg} />
-    </Section>
-  );
-}
-
-function InterviewFormBox({ applicationId, campus, onDone }: { applicationId: string; campus: string | null; onDone: () => void }) {
-  const [supabase] = useState(() => createClient());
-  // 0210: no campus yet (empty or "No preference") → one more required question
-  const needCampus = interviewCampusKey(campus) === null;
-  const [pick, setPick] = useState<InterviewCampus | "">("");
-  const [f, setF] = useState<InterviewForm>({ communication: null, logic: null, passion: null, achievements: null, why_program: null, cheating_seen: null, interviewer_verdict: "" });
-  const [remarks, setRemarks] = useState<Record<string, string>>({});
-  const [extra, setExtra] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-  const text = (k: string, label: string, max = 300) => (
-    <label className="block text-xs text-vx-faint">{label}
-      <input className={input} value={extra[k] ?? ""} maxLength={max} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })} />
-    </label>
-  );
-  const pct = (k: string, label: string) => (
-    <label className="block text-xs text-vx-faint">{label}
-      <input className={input} type="number" min={0} max={100} step="0.01" value={extra[k] ?? ""} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })} />
-    </label>
-  );
-
-  async function submit() {
-    const errs = [...(needCampus && !pick ? [CAMPUS_MISSING_ERROR] : []), ...interviewFormErrors(f)];
-    if (errs.length) return setMsg(errs.join(" · "));
-    const p: Record<string, unknown> = { application_id: applicationId, ...f };
-    const rem = Object.fromEntries(Object.entries(remarks).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
-    if (Object.keys(rem).length) p.remarks = rem;
-    for (const k of ["previous_jee", "other_exams", "financial_reason", "why_accept"]) if (extra[k]?.trim()) p[k] = extra[k].trim();
-    for (const k of ["jee_pct", "jee_maths_pct", "expected_jee_pct", "class10_pct", "class11_pct", "class12_pct"]) {
-      if (extra[k]?.trim()) {
-        const n = Number(extra[k]);
-        if (!Number.isFinite(n) || n < 0 || n > 100) return setMsg("Percentages must be between 0 and 100.");
-        if (isJeeZero(k, n)) return setMsg(JEE_ZERO_ERROR);  // 0215: 0 is not a JEE result
-        p[k] = n;
-      }
-    }
-    for (const k of ["coding_talent", "cert_asked", "drop_year"]) if (extra[k] === "yes" || extra[k] === "no") p[k] = extra[k] === "yes";
-    if (extra.financial_capability) p.financial_capability = extra.financial_capability;
-    setBusy(true); setMsg("");
-    if (needCampus) {
-      const c = await supabase.rpc("vsat_set_student_campus", { p: { application_id: applicationId, campus: pick } });
-      // CAMPUS_ALREADY_SET = it was saved meanwhile (or by an earlier try); the database checks the campus again on submit
-      if (c.error && c.error.message !== "CAMPUS_ALREADY_SET") { setBusy(false); return setMsg(errorText(c.error.message)); }
-    }
-    const { data, error } = await supabase.rpc("vsat_submit_interview", { p });
-    setBusy(false);
-    if (error) return setMsg(errorText(error.message));
-    const d = data as { score: number; calc_verdict: string; stage: Stage; status: Status };
-    setMsg(`Saved ✓ Score ${d.score} (${d.calc_verdict}) → ${STAGE_LABEL[d.stage]}${d.status !== "active" ? ` (${STATUS_LABEL[d.status]})` : ""} ✓`);
-    onDone();
-  }
-
-  const yn = (k: string, label: string) => (
-    <label className="block text-xs text-vx-faint">{label}
-      <select className={input} value={extra[k] ?? ""} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })}>
-        <option value="">—</option><option value="yes">Yes</option><option value="no">No</option>
-      </select>
-    </label>
-  );
-
-  return (
-    <div className="space-y-3 rounded-lg border border-vx-violet/30 p-3">
-      <p className="text-xs font-semibold text-vx-violet-t">Interview form</p>
-      {needCampus && (
-        <label className="block text-xs text-vx-faint">{CAMPUS_QUESTION_TITLE} <span className="text-vx-red" aria-hidden>*</span>
-          <select className={input} value={pick} onChange={(e) => setPick(e.target.value as InterviewCampus | "")}>
-            <option value="">Pick…</option>
-            {CAMPUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <span className="mt-1 block">{CAMPUS_QUESTION_HELP}</span>
-        </label>
+      {row && (
+        <InterviewStatus iv={row} applicationId={s.profile.application_id} manager={s.can_manage} isInterviewer={isInterviewer}
+          atInterviewStage={atStep} studentAbsent={st === "pi_not_appeared"} onDone={onDone} />
       )}
-      {PARTS.map(([k, label]) => (
-        <div key={k} className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <div>
-            <p className="text-sm">{label}</p>
-            <input className={`${input} mt-1`} placeholder="Remarks (optional)" maxLength={1000} value={remarks[k] ?? ""}
-              onChange={(e) => setRemarks({ ...remarks, [k]: e.target.value })} aria-label={`${label} remarks`} />
-          </div>
-          <div className="flex items-center gap-1" role="radiogroup" aria-label={label}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" role="radio" aria-checked={f[k] === n}
-                className={`h-9 w-9 rounded-lg border text-sm font-semibold ${f[k] === n ? "border-vx-violet bg-vx-violet text-vx-ink" : "border-vx-line2 bg-white/5"}`}
-                onClick={() => setF({ ...f, [k]: n })}>{n}</button>
-            ))}
-          </div>
-        </div>
-      ))}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="block text-xs text-vx-faint">Cheating seen? (yes = not selected)
-          <select className={input} value={f.cheating_seen === null ? "" : f.cheating_seen ? "yes" : "no"}
-            onChange={(e) => setF({ ...f, cheating_seen: e.target.value === "" ? null : e.target.value === "yes" })}>
-            <option value="">Pick…</option><option value="no">No</option><option value="yes">Yes</option>
-          </select>
-        </label>
-        <label className="block text-xs text-vx-faint">Your verdict
-          <select className={input} value={f.interviewer_verdict} onChange={(e) => setF({ ...f, interviewer_verdict: e.target.value as InterviewForm["interviewer_verdict"] })}>
-            <option value="">Pick…</option><option value="selected">Selected</option><option value="maybe">Maybe</option><option value="not_selected">Not selected</option>
-          </select>
-        </label>
-        {yn("coding_talent", "Possible coding talent")}{yn("cert_asked", "National-level certificate asked for")}{yn("drop_year", "Drop year")}
-        {text("previous_jee", "Previous JEE (if drop year)", 200)}
-        {pct("jee_pct", "JEE percentile (leave empty if not taken)")}{pct("jee_maths_pct", "JEE Maths percentile (leave empty if not taken)")}{pct("expected_jee_pct", "Expected JEE percentile")}
-        {text("other_exams", "Other exams")}
-        {pct("class10_pct", "Class 10 %")}{pct("class11_pct", "Class 11 %")}{pct("class12_pct", "Class 12 %")}
-        <label className="block text-xs text-vx-faint">Financial capability
-          <select className={input} value={extra.financial_capability ?? ""} onChange={(e) => setExtra({ ...extra, financial_capability: e.target.value })}>
-            <option value="">—</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
-          </select>
-        </label>
-        {text("financial_reason", "Why (financial capability)", 500)}
-      </div>
-      <label className="block text-xs text-vx-faint">Why should Vedam accept you? (student&apos;s answer)
-        <textarea className={input} rows={3} maxLength={1500} value={extra.why_accept ?? ""} onChange={(e) => setExtra({ ...extra, why_accept: e.target.value })} />
-      </label>
-      <p className="text-xs text-vx-faint">The score is calculated by the system from the five parts. If both the calculated verdict and yours are “Selected”, the student moves to Counselling automatically; otherwise admissions decides.</p>
-      <button className={primary} disabled={busy} onClick={submit}>{busy ? "Submitting…" : "Submit interview"}</button>
-      <Msg text={msg} />
-    </div>
+      {canAssign && <InterviewScheduleForm team={team} applicationId={s.profile.application_id} current={row} onDone={onDone} />}
+      {canForm && iv && !cancelled && <InterviewFormBox applicationId={s.profile.application_id} campus={s.profile.campus_applied} onDone={onDone} />}
+    </Section>
   );
 }
 
 function CounsellingSection({ s, roles, team, onDone }: { s: Student; roles: VsatRoles; team: TeamMember[]; onDone: () => void }) {
   const st = s.pipeline.stage; const c = s.counselling;
+  // 0145: the counselling row in the shape the meeting tools read (the host is "interviewer", the link column is zoom_link)
+  const row = c ? ({ ...c, interviewer_id: c.counsellor_id ?? null, interviewer: c.counsellor, meet_link: c.zoom_link } as unknown as InterviewRow) : null;
+  const cancelled = !!row?.cancelled_at;
   const isCounsellor = roles.roles.includes("counsellor");
-  const canAssign = s.can_manage && (st === "pi_cleared" || st === "counselling_scheduled") && s.pipeline.status !== "not_selected";
-  const canForm = st === "counselling_scheduled" && (s.can_manage || isCounsellor);
-  if (!c && !canAssign) return null;
+  const canAssign = s.can_manage && (st === "pi_cleared" || st === "counselling_scheduled") && !c?.submitted_at;
+  // 0166: the stage no longer follows the booking, so the form works at every stage of the counselling step
+  const atStep = TRACKS.counselling.stepStages.includes(st);
+  const canForm = atStep && (s.can_manage || isCounsellor);
+  // the offer (0144): from Counselled on, or whenever one was released
+  const showOffer = ["counselled", "offer_sent", "enrolled", "offer_lapsed", "offer_cancelled"].includes(st) || !!s.offer?.released_at;
+  if (!c && !canAssign && !showOffer) return null;
 
   return (
     <Section title="Counselling & scholarship">
+      {/* 0179: the student's Online / Offline choice — shown before booking too, so the right slot can be set up */}
+      <p className="text-sm">
+        <span className="text-xs text-vx-faint">Mode (student&apos;s choice): </span>
+        {s.profile.counselling_mode === "online" ? "Online" : s.profile.counselling_mode === "offline" ? "Offline" : "Not chosen yet"}
+      </p>
       {c && <Grid items={[
-        ["Counsellor", show(c.counsellor)], ["Slot (IST)", fmtIst(c.slot_datetime)],
-        ["Meeting", c.zoom_link ? <a key="m" className="text-vx-violet-t underline" href={c.zoom_link} target="_blank" rel="noopener noreferrer">Open link</a> : "—"],
-        ["Attendance", show(c.attendance)], ["Scholarship score", show(c.calc_score)], ["Category", show(c.calc_category ?? c.scholarship_category)],
-        ["Step", show(c.chosen_step, "%")], ["Calculated %", show(c.calculated_pct, "%")], ["Final %", show(c.actual_pct ?? c.scholarship_pct, "%")],
+        ["Counsellor", show(cancelled ? null : c.counsellor)], ["Slot (IST)", cancelled ? "—" : slotText(c.slot_datetime, row?.duration_min)],
+        ["Status", show(c.attendance ? ATTENDANCE_LABEL[c.attendance] ?? c.attendance : null)],
+        ["Scholarship score", show(c.calc_score)], ["Category", show(c.calc_category ?? c.scholarship_category)],
+        ["Step", show(c.chosen_step, "%")], ["Calculated %", show(c.calculated_pct, "%")],
+        // 0184: the counsellor's ±5 sits between the formula's % and the awarded one
+        ...(c.submitted_at ? [["Counsellor adjustment", c.adjust_pct ? `${c.adjust_pct > 0 ? "+" : ""}${c.adjust_pct}%` : "None"] as [string, ReactNode]] : []),
+        // 0217: the counsellor's Override % (special cases) replaces the formula's %
+        ...(c.override_pct !== null && c.override_pct !== undefined ? [["Override", `${c.override_pct}%`] as [string, ReactNode]] : []),
+        ["Final %", show(c.actual_pct ?? c.scholarship_pct, "%")],
       ]} />}
-      {c?.actual_reason && <p className="text-xs text-vx-mut">Reason for actual %: “{c.actual_reason}”</p>}
-      {/* 11 Dec 2026: the counsellor's saved answers (Release A's drawer shows the same) */}
-      {c?.submitted_at ? <Grid items={savedCounsellingAnswers(c)} /> : null}
+      {c?.actual_reason && <p className="text-xs text-vx-mut">Reason for the counsellor&apos;s adjustment: “{c.actual_reason}”</p>}
+      {c?.override_reason && <p className="text-xs text-vx-mut">Reason for the override: “{c.override_reason}”</p>}
+      {/* 0184: the sheet's counsellor answers, once the form is saved */}
+      {c?.submitted_at && <Grid items={[
+        [FEEDBACK_TITLE, show(c.counsellor_feedback ? FEEDBACK_LABEL[c.counsellor_feedback as CounsellorFeedback] ?? c.counsellor_feedback : null)],
+        ["Parent present", show(c.parent_present ? PARENT_LABEL[c.parent_present as ParentPresent] ?? c.parent_present : null)],
+        ["Already connected with existing students", c.connected_students == null ? "—" : c.connected_students ? "Yes" : "No"],
+        ["Came to know about Vedam from", show(c.heard_from)],
+        ["Offline form filled", c.offline_form_filled == null ? "—" : c.offline_form_filled ? "Yes" : "No"],
+        ["Counsellor remarks", show(c.counsellor_remarks)],
+      ]} />}
       {c && <ProfileBox applicationId={s.profile.application_id} {...savedProfile(c.profile_analysis)} canGenerate={s.can_manage || isCounsellor} />}
-      {canAssign && <AssignForm kind="counsellor" team={team} applicationId={s.profile.application_id} onDone={onDone} />}
-      {canForm && c && <CounsellingFormBox applicationId={s.profile.application_id} onDone={onDone} />}
+      {row && (
+        <InterviewStatus iv={row} applicationId={s.profile.application_id} manager={s.can_manage} isInterviewer={isCounsellor}
+          atInterviewStage={atStep} studentAbsent={st === "counselling_not_appeared"} onDone={onDone} track={TRACKS.counselling} />
+      )}
+      {canAssign && <InterviewScheduleForm team={team} applicationId={s.profile.application_id} current={row} onDone={onDone} track={TRACKS.counselling} />}
+      {canForm && c && !cancelled && !c.submitted_at && <CounsellingFormBox applicationId={s.profile.application_id} onDone={onDone} />}
+      {/* 0193: sir's sheet columns Confirmation, Additional comments, Proposed fee (admins and admissions) */}
+      {s.can_manage && (PANEL_STAGES.couns as readonly string[]).includes(st) && <NotesBox applicationId={s.profile.application_id} onDone={onDone} />}
+      {showOffer && (
+        <OfferBox applicationId={s.profile.application_id} stage={st} status={s.pipeline.status} offer={s.offer ?? null}
+          canManage={s.can_manage} onDone={onDone} />
+      )}
     </Section>
   );
 }
 
 /** "**bold**" → <strong>; everything else stays plain text (no HTML from the AI is ever rendered). */
-function BriefingText({ text }: { text: string }) {
+export function BriefingText({ text }: { text: string }) {
   return (
     <div className="space-y-1 whitespace-pre-wrap text-sm leading-relaxed text-vx-ink">
       {text.split("\n").map((line, i) => (
@@ -596,7 +475,7 @@ function savedProfile(p: unknown): { saved: string | null; savedAt: string | nul
 }
 
 /** Profile analyser (step 6): the AI briefing for the counsellor. Generated on the server (/api/vsat/profile). */
-function ProfileBox({ applicationId, saved, savedAt, canGenerate }: { applicationId: string; saved: string | null; savedAt: string | null; canGenerate: boolean }) {
+export function ProfileBox({ applicationId, saved, savedAt, canGenerate }: { applicationId: string; saved: string | null; savedAt: string | null; canGenerate: boolean }) {
   const [text, setText] = useState(saved);
   const [at, setAt] = useState(savedAt);
   const [busy, setBusy] = useState(false);
@@ -636,10 +515,11 @@ function ProfileBox({ applicationId, saved, savedAt, canGenerate }: { applicatio
 function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; onDone: () => void }) {
   const [supabase] = useState(() => createClient());
   const [pre, setPre] = useState<Preview | null>(null);
-  const [remarks, setRemarks] = useState("");
-  const [given, setGiven] = useState("");  // 0215: the % to give, empty = the system's %
-  const [reason, setReason] = useState("");
-  const [feedback, setFeedback] = useState("");  // 0227: Likeliness to pay (required)
+  // 0184: the "Selected for counselling" sheet's counsellor columns, and the counsellor's −5 … +5 on the formula's %
+  // 0217: or an Override % for special cases (any whole % from 0 to 100, with a reason), never with the ±5
+  const [f, setF] = useState<CounsellingFormInput>({ feedback: "", parentPresent: "", connected: "", heardFrom: "", remarks: "", adjust: "0", adjustReason: "", offlineForm: "",
+    override: "", overrideReason: "" });
+  const set = <K extends keyof CounsellingFormInput>(k: K, v: CounsellingFormInput[K]) => { setF((x) => ({ ...x, [k]: v })); setMsg(""); };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -657,23 +537,29 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
     const m = Math.max(step, floor);
     return pre?.special_rating === 5 && m <= 30 ? m + 10 : m;
   })());
+  const adjNum = Number(f.adjust.trim().replace(/^\+/, "") || "0");
+  const adjOk = Number.isInteger(adjNum) && adjNum >= ADJUST_MIN && adjNum <= ADJUST_MAX;
+  const ovrTyped = (f.override ?? "").trim() !== "";
+  const ovr = parseOverride(f.override);
+  const ovrNum = ovr === "bad" ? null : ovr;
+  const awarded = adjOk && ovr !== "bad" ? finalPct(calc, adjNum, ovrNum) : null;
+  const fee = Number(pre?.programme_fee);
 
   async function submit() {
     if (step === null) return setMsg(errorText("NO_BAND"));
-    const missing = feedbackMissing(feedback);
+    const missing = feedbackMissing(f.feedback);
     if (missing) return setMsg(missing);
-    const o = overrideFields(calc, given, reason);
-    if (!o.ok) return setMsg(o.error);
+    const chk = counsellingPayload(applicationId, f);
+    if (!chk.ok) return setMsg(chk.error);
     setBusy(true); setMsg("");
-    const p: Record<string, unknown> = { application_id: applicationId, feedback, ...o.fields };
-    if (remarks.trim()) p.remarks = remarks.trim();
-    const { data, error } = await supabase.rpc("vsat_submit_counselling", { p });
+    const { data, error } = await supabase.rpc("vsat_submit_counselling", { p: chk.payload });
     setBusy(false);
     if (error) return setMsg(errorText(error.message));
-    setMsg(savedText(data as { actual_pct: number; calculated_pct: number | null; overridden?: boolean }));
+    const d = data as { actual_pct: number; override_pct?: number | null };
+    // 0166: saving does not move the stage (admissions moves it by hand)
+    setMsg(`Saved ✓ Scholarship ${d.actual_pct}%${d.override_pct !== null && d.override_pct !== undefined ? " (override)" : ""}`);
     onDone();
   }
-  const differs = overrideDiffers(calc, given);
 
   if (!pre) return <Msg text={msg} />;
   return (
@@ -685,27 +571,77 @@ function CounsellingFormBox({ applicationId, onDone }: { applicationId: string; 
         ["Step (from the score)", step === null ? "—" : `${step}%`],
         ["JEE floor", pre.jee_floor === null ? "—" : `${pre.jee_floor}% (${pre.jee_floor_enabled ? "on" : "off for this campus"})`],
         ["Achievements (interview)", pre.special_rating === null ? "—" : `${pre.special_rating}/5${pre.special_rating === 5 ? " · +10% if 30% or less" : ""}`],
-        ["Final scholarship (system)", calc === null ? "—" : `${calc}%`],
+        ["Scholarship (formula)", calc === null ? "—" : `${calc}%`],
         ["Programme fee", `₹${Number(pre.programme_fee).toLocaleString("en-IN")}`],
       ]} />
       {pre.missing.length > 0 && <p className="text-xs text-vx-orange-t">Missing (counted as 0, like the sheet): {pre.missing.join(", ").replace(/_/g, " ")}</p>}
       {step === null && <p className="text-xs text-vx-orange-t">{errorText("NO_BAND")}</p>}
-      <label className="block text-xs text-vx-faint">{OVERRIDE_LABEL}: leave empty to give the system&apos;s {calc === null ? "%" : `${calc}%`}
-        <input className={cx(input, "max-w-[10rem]")} type="text" inputMode="numeric" placeholder={calc === null ? "0–100" : String(calc)}
-          value={given} onChange={(e) => setGiven(e.target.value)} aria-label={OVERRIDE_LABEL} />
-      </label>
-      {differs && (
-        <textarea className={input} rows={2} maxLength={OVERRIDE_REASON_MAX} placeholder={OVERRIDE_REASON_LABEL} value={reason}
-          onChange={(e) => setReason(e.target.value)} aria-label={OVERRIDE_REASON_LABEL} />
-      )}
-      <label className="block text-xs text-vx-faint">{FEEDBACK_TITLE} <span className="text-vx-red">*</span>
-        <select className={cx(input, "mt-1 max-w-[14rem]")} value={feedback} onChange={(e) => setFeedback(e.target.value)} required aria-required="true">
-          <option value="" disabled>Choose</option>
-          {COUNSELLOR_FEEDBACK.map((v) => <option key={v} value={v}>{FEEDBACK_LABEL[v]}</option>)}
-        </select>
-      </label>
-      <textarea className={input} rows={2} maxLength={2000} placeholder="Counsellor remarks (optional)" value={remarks} onChange={(e) => setRemarks(e.target.value)} aria-label="Counsellor remarks" />
+
+      <p className="pt-1 text-xs font-semibold text-vx-violet-t">The counselling call</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block text-xs text-vx-faint">{FEEDBACK_TITLE} <span className="text-vx-red">*</span>
+          <select className={cx(input, "mt-1")} value={f.feedback} onChange={(e) => set("feedback", e.target.value)} required aria-required="true">
+            <option value="" disabled>Choose</option>
+            {COUNSELLOR_FEEDBACK.map((v) => <option key={v} value={v}>{FEEDBACK_LABEL[v]}</option>)}
+          </select>
+        </label>
+        <label className="block text-xs text-vx-faint">Parent present?
+          <select className={cx(input, "mt-1")} value={f.parentPresent} onChange={(e) => set("parentPresent", e.target.value)}>
+            <option value="">Not given</option>
+            {PARENT_PRESENT.map((v) => <option key={v} value={v}>{PARENT_LABEL[v]}</option>)}
+          </select>
+        </label>
+        <label className="block text-xs text-vx-faint">Already connected with existing students?
+          <select className={cx(input, "mt-1")} value={f.connected} onChange={(e) => set("connected", e.target.value as CounsellingFormInput["connected"])}>
+            <option value="">Not given</option><option value="yes">Yes</option><option value="no">No</option>
+          </select>
+        </label>
+        <label className="block text-xs text-vx-faint">Came to know about Vedam from?
+          <input className={cx(input, "mt-1")} maxLength={HEARD_FROM_MAX} value={f.heardFrom} onChange={(e) => set("heardFrom", e.target.value)} placeholder="e.g. a friend, Instagram, school" />
+        </label>
+        {/* 0186: the sheet's "Offline Form Filled" */}
+        <label className="block text-xs text-vx-faint">Offline form filled?
+          <select className={cx(input, "mt-1")} value={f.offlineForm ?? ""} onChange={(e) => set("offlineForm", e.target.value as CounsellingFormInput["offlineForm"])}>
+            <option value="">Not given</option><option value="yes">Yes</option><option value="no">No</option>
+          </select>
+        </label>
+      </div>
+      <textarea className={input} rows={2} maxLength={REMARKS_MAX} placeholder="Counsellor remarks (optional)" value={f.remarks} onChange={(e) => set("remarks", e.target.value)} aria-label="Counsellor remarks" />
+
+      <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+        <label className="block text-xs text-vx-faint">Adjustment (−5 to +5)
+          <input className={cx(input, "mt-1 tabular-nums")} type="number" step={1} min={ADJUST_MIN} max={ADJUST_MAX} inputMode="numeric"
+            value={f.adjust} onChange={(e) => set("adjust", e.target.value)} disabled={ovrTyped} />
+        </label>
+        <label className="block text-xs text-vx-faint">Why (needed if the adjustment is not 0)
+          <input className={cx(input, "mt-1")} maxLength={500} value={f.adjustReason} onChange={(e) => set("adjustReason", e.target.value)} disabled={adjOk && adjNum === 0} />
+        </label>
+      </div>
+      {/* 0217: the Override % for special cases: replaces the formula's %, never together with the ±5 */}
+      <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+        <label className="block text-xs text-vx-faint">Override % (special case)
+          <input className={cx(input, "mt-1 tabular-nums")} type="number" step={1} min={OVERRIDE_MIN} max={OVERRIDE_MAX} inputMode="numeric"
+            value={f.override ?? ""} onChange={(e) => set("override", e.target.value)} disabled={adjOk && adjNum !== 0} />
+        </label>
+        <label className="block text-xs text-vx-faint">Why (needed for an override)
+          <input className={cx(input, "mt-1")} maxLength={OVERRIDE_REASON_MAX} value={f.overrideReason ?? ""} onChange={(e) => set("overrideReason", e.target.value)} disabled={!ovrTyped} />
+        </label>
+      </div>
+      <p className="text-xs text-vx-faint">
+        {adjOk && adjNum !== 0 ? "To override, set the adjustment to 0 first." : "Leave the override empty to use the formula (± the adjustment)."}
+      </p>
+      <p className="text-sm text-vx-ink tabular-nums">
+        Scholarship awarded: <b className="font-semibold">{awarded === null ? "—" : `${awarded}%`}</b>
+        {awarded !== null && ovrNum === null && adjNum !== 0 && <span className="text-xs text-vx-faint"> (formula {calc}% {adjNum > 0 ? "+" : "−"} {Math.abs(adjNum)})</span>}
+        {awarded !== null && ovrNum !== null && <span className="text-xs text-vx-faint"> (override; formula {calc === null ? "—" : `${calc}%`})</span>}
+        {awarded !== null && Number.isFinite(fee) && fee > 0 && (
+          <span className="block text-xs text-vx-faint">
+            Scholarship ₹{Math.round(fee * awarded / 100).toLocaleString("en-IN")} · 1st year ₹{Math.round(fee * awarded / 100 / 4).toLocaleString("en-IN")} · fee after scholarship ₹{Math.round(fee - fee * awarded / 100).toLocaleString("en-IN")}
+          </span>
+        )}
+      </p>
       <button className={primary} disabled={busy || step === null} onClick={submit}>{busy ? "Saving…" : "Save counselling"}</button>
+      <p className="text-xs text-vx-faint">The form is saved once. The stage does not move: admissions moves the student on by hand.</p>
       <Msg text={msg} />
     </div>
   );

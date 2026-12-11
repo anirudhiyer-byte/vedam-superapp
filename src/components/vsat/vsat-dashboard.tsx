@@ -6,8 +6,10 @@ import { createClient } from "@/lib/supabase/client";
 import { track } from "@/lib/analytics/track";
 import { VsatFormFill } from "@/components/vsat/vsat-form-fill";
 import { HelpBox } from "@/components/vsat/help-box";
+import { VsatEmailOverlay } from "@/components/vsat/vsat-email-overlay";
+import { InterviewCard } from "@/components/vsat/interview-card";
 import { offerPayable, type EnrollApp } from "@/lib/payments/enroll-fee";
-import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
+import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, MailCheck, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
 import { LaunchMessages, MockCard, SlotCard, StartExamButton, ui, useExamDates, useExamLaunch, useNow } from "@/components/vsat/vsat-exam-block";
 import { examWindow, istParts, timeLeft } from "@/lib/vsat/exam-window";
 
@@ -50,7 +52,7 @@ const MILESTONES = [
   { key: "enrolled", label: "Enroll" },
 ];
 
-// Campus is asked AFTER VSAT is cleared (not in the /vsat form). Same options as the form.
+// Campus is asked AFTER VSAT is cleared (not in the /vsat form). Same options as src/lib/vsat/stage-updates.ts.
 // "No preference" was removed (owner, 9 Dec 2026): a student must pick Pune or Gurugram.
 const CAMPUSES = ["Ajeenkya DY Patil University — Pune", "Sushant University — Gurugram"];
 
@@ -97,6 +99,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const [supabase] = useState(() => createClient());
   const [app, setApp] = useState<App>(initialApp);
   const [lead, setLead] = useState<Lead>(initialLead);
+  // Account panel "Verify email" (Dec 2026, moved off /apply): verified comes from the server (/api/vsat/me).
+  const [emailState, setEmailState] = useState<{ email: string | null; verified: boolean } | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [quote, setQuote] = useState<Quote>(null);
   const [coupon, setCoupon] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | undefined>(undefined);
@@ -111,10 +116,16 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   // When the applicant taps "Continue/Fill the form", the form mounts further down the page —
   // scroll to it so it's clear the form opened (previously it just appeared below the fold).
   const formRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (fillOpen) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [fillOpen]);
+  // openForm (Start exam's "fill the form first" popup, the slot card's "Fill the form") also scrolls when the
+  // form is already on the page (in progress), where setting fillOpen again would change nothing.
+  const [formJump, setFormJump] = useState(0);
+  const openForm = () => { setFillOpen(true); setFormJump((n) => n + 1); };
+  useEffect(() => { if (fillOpen || formJump) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [fillOpen, formJump]);
   const [perfAtt, setPerfAtt] = useState(1);
   // Server says this applicant closed attempt 1 in a terminal-fail state and may re-sit (₹500).
   const [secondEligible, setSecondEligible] = useState(false);
+  // the pipeline stage itself (the legacy application stage has no value for PI cleared) — 0179 counselling mode
+  const [pipe, setPipe] = useState<{ stage: string; status: string; attempt_no: number } | null>(null);
   const [examFlags, setExamFlags] = useState<{ mock: boolean; exam: boolean }>({ mock: false, exam: true });
   const [journeyOpen, setJourneyOpen] = useState(false); // mobile: journey timeline collapsed by default
   // Admin-only demo: lets staff skip the real payment to walk the post-pay flow.
@@ -149,7 +160,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       fetch("/api/payments/vsat-quote", opts),
     ]);
     try {
-      if (meR.status === "fulfilled") { const j = await meR.value.json(); if (j.ok) { setApp(j.app); setLead(j.lead); setSecondEligible(j.secondAttemptEligible === true); setExamFlags(j.examFlags ?? { mock: false, exam: true }); } }
+      if (meR.status === "fulfilled") { const j = await meR.value.json(); if (j.ok) { setApp(j.app); setLead(j.lead); setSecondEligible(j.secondAttemptEligible === true); setPipe(j.pipeline ?? null);setExamFlags(j.examFlags ?? { mock: false, exam: true }); setEmailState(j.emailStatus ?? null); } }
     } catch { /* ignore */ }
     try {
       if (qR.status === "fulfilled") { const qj = await qR.value.json(); if (qj.ok) setQuote({ base: qj.base, discount: qj.discount, net: qj.net, within24h: qj.within24h, windowEndsAt: qj.windowEndsAt, earlyReg: qj.earlyReg, earlyRegDiscount: qj.earlyRegDiscount, autoDiscount: qj.autoDiscount }); }
@@ -247,6 +258,20 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
     window.open(`/api/vsat/application-pdf?token=${encodeURIComponent(session.access_token)}`, "_blank", "noopener");
   }
 
+  // After the popup confirms the code: the server copies the VERIFIED login email onto the profile,
+  // lead and application (nothing typed is trusted), then the dashboard reloads to show "Email verified".
+  async function onEmailVerified() {
+    setEmailOpen(false);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return;
+    try {
+      const r = await fetch("/api/vsat/email-verified", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: session.access_token }) });
+      const j = await r.json().catch(() => ({ ok: false }));
+      setNote(j.ok ? "Email verified." : "Your email was confirmed, but we couldn't update your application. Please refresh the page.");
+    } catch { setNote("Your email was confirmed, but we couldn't update your application. Please refresh the page."); }
+    void load();
+  }
+
   async function startEnrollment() {
     setBusy(true); setErr("");
     track("vsat_enroll_click");
@@ -271,6 +296,20 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
     const res = await fetch("/api/vsat/stage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: session?.access_token, updates }) });
     const j = await res.json(); setBusy(false);
     if (!j.ok) return setErr(j.error || "Couldn't save. Try again.");
+    await load();
+  }, [supabase, load]);
+
+  // 0179: Online / Offline counselling, chosen at PI cleared. The database checks everything (own application only,
+  // PI cleared / Counselling scheduled, not after the counselling is submitted); this only shows its answer.
+  const saveCounsellingMode = useCallback(async (mode: "online" | "offline") => {
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("vsat_set_counselling_mode", { p: { mode } });
+    setBusy(false);
+    if (error) {
+      return setErr(error.message === "ALREADY_COUNSELLED" ? "Your counselling is already done, so the mode can't be changed now."
+        : error.message === "WRONG_STAGE" ? "The counselling mode can be chosen once you've cleared the interview."
+        : "Couldn't save. Try again.");
+    }
     await load();
   }, [supabase, load]);
 
@@ -328,6 +367,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const canEnroll = offerPayable(enrollApp).ok;
   const offerIssued = ao.scholarship_percentage != null && !!ao.offer_released_at;
   const offerActive = offerIssued && ao.offer_cancelled !== true;
+  const letterLink = "mt-3 inline-block text-sm font-semibold text-[#7312e0] underline underline-offset-2 hover:text-[#8a18ff]";
   const inExamPhase = paid && !RESULT_STAGES.includes(appl);
   const vps = ao.vps_score != null ? Number(ao.vps_score) : null;
   const hasResults = vps != null || RESULT_STAGES.includes(appl);
@@ -364,10 +404,12 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       { label: "Pune campus brochure", icon: BookOpen, href: bHref("adypu-pune-brochure.pdf.pdf"), ext: true },
       { label: "Gurugram campus brochure", icon: BookOpen, href: bHref("sushant-gurugram-brochure.pdf.pdf"), ext: true },
       ...(formSubmitted ? [{ label: "Application PDF", icon: Receipt, onClick: downloadApplicationPdf } as Res] : []),
-      // (production has no /api/vsat/offer-letter route yet, so the issued letter is shown as a status, not a link)
-      offerActive ? { label: "Offer letter", icon: Award, aside: "Issued" } : { label: "Offer letter", icon: Lock, locked: true, aside: "After counselling" },
+      offerActive ? { label: "Offer letter", icon: Award, href: "/api/vsat/offer-letter" } : { label: "Offer letter", icon: Lock, locked: true, aside: "After counselling" },
     ] },
     { group: "Account", items: [
+      ...(!emailState ? [] : emailState.verified
+        ? [{ label: "Email verified", icon: MailCheck, badge: "Done" } as Res]
+        : [{ label: "Verify email", icon: MailCheck, onClick: () => setEmailOpen(true), aside: "Not verified" } as Res]),
       { label: "My payments", icon: Receipt, href: "/apply/dashboard/payments" },
       { label: "My communications", icon: Mail, href: "/apply/dashboard/communications" },
     ] },
@@ -402,6 +444,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const formDone = a.form_status === "completed" || formSubmitted;
   const jump = (id: string) => () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   type Next = { title: string; sub?: string; cta?: { text: string; to: string } };
+  const counsellingAsk = !!pipe && (pipe.stage === "pi_cleared" || pipe.stage === "counselling_scheduled") && pipe.status === "active";
   const firstDate = dates[0];
   const next: Next | null = booked ? null
     : !paid ? { title: "Pay your VSAT fee", sub: "Unlocks your exam date, mock test and application form.", cta: { text: `Pay ₹${payAmount}`, to: "vsat-action" } }
@@ -411,6 +454,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
     : enrolled ? { title: "You're enrolled", sub: "Welcome to Vedam! Our team will reach out with your joining details." }
     : canEnroll ? { title: "Enroll and block your seat", sub: `Scholarship ${String(ao.scholarship_percentage)}% offered.`, cta: { text: "Enroll now", to: "vsat-action" } }
     : offerIssued ? { title: "Your offer is no longer active", sub: "Contact the admissions team if you still wish to enroll." }
+    : counsellingAsk ? { title: "Choose your counselling mode", sub: "Online or offline — you can change it until the session.", cta: { text: "Choose mode", to: "vsat-counselling" } }
     : appl === "vsat_cleared" && !campus ? { title: "Choose your campus", sub: "You've cleared VSAT — pick a campus to move to the interview.", cta: { text: "Choose campus", to: "vsat-action" } }
     : appl === "interview_selected" ? { title: "Your interview", cta: { text: "See interview details", to: "vsat-action" } }
     : secondEligible ? { title: "Take VSAT again", sub: "A second attempt is available.", cta: { text: "See details", to: "vsat-second" } }
@@ -472,7 +516,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                       <p className="mt-2 text-[13px] font-semibold text-[#c53a3a]">Your exam window has closed.</p>
                     ) : null}
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
-                      <StartExamButton win={win} launcher={launcher} examEnabled={examFlags.exam} isAdmin={isAdmin} examGiven={examGiven} from="hero" showOpensAt />
+                      <StartExamButton win={win} launcher={launcher} examEnabled={examFlags.exam} isAdmin={isAdmin} examGiven={examGiven} from="hero" showOpensAt formDone={formDone} onFillForm={openForm} />
                       {Progress}
                     </div>
                     <LaunchMessages launcher={launcher} at="hero" className="mt-2" />
@@ -630,13 +674,14 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               <div id="vsat-exam" className="flex scroll-mt-4 flex-col gap-5 lg:gap-[22px]">
                 {/* the VSAT slot first, then the (optional) mock test (asked 9 Dec 2026) */}
                 <SlotCard app={ao} dates={dates} win={win} now={now} launcher={launcher} examEnabled={examFlags.exam} mockEnabled={examFlags.mock}
-                  isAdmin={isAdmin} formDone={formDone} onFillForm={() => setFillOpen(true)} onGoToMock={toMock} onChange={load} />
+                  isAdmin={isAdmin} formDone={formDone} onFillForm={openForm} onGoToMock={toMock} onChange={load} />
                 <MockCard app={ao} launcher={launcher} mockEnabled={examFlags.mock} isAdmin={isAdmin} />
               </div>
             ) : enrolled ? (
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
                 <h2 className="font-display text-[19px] font-extrabold text-[#177a46]">You&apos;re enrolled</h2>
                 <p className="mt-2 text-sm text-[#2b135c]/70">Welcome to Vedam! Our team will reach out with your joining details.</p>
+                {offerActive && <a href="/api/vsat/offer-letter" className={letterLink}>Download your Acceptance Letter (PDF)</a>}
               </div>
             ) : canEnroll ? (
               <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
@@ -648,6 +693,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 <button onClick={startEnrollment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : `Enroll · pay ₹${Number(ao.enrollment_amount ?? 50000)}`}</button>
                 {ao.enrollment_stage === "initiated" && <p className="mt-3 text-xs text-[#b26a00]">Enrollment payment initiated — click Enroll to complete it.</p>}
                 {ao.enrollment_stage === "failed" && <p className="mt-3 text-xs text-[#c53a3a]">Last enrollment payment failed. You can try again.</p>}
+                <a href="/api/vsat/offer-letter" className={letterLink}>Download your Acceptance Letter (PDF)</a>
               </div>
             ) : offerIssued ? (
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#f3d79a] bg-[#fff6e6]`}>
@@ -673,19 +719,8 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
             ) : appl === "interview_selected" ? (
               // #1: "Join interview" only clickable once a campus is selected
               <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
-                <h2 className="font-display text-[19px] font-extrabold">Interview {campus ? "aligned" : "— select your campus first"}</h2>
-                <p className="mt-1.5 text-sm text-[#6c6485]">{campus ? `Campus: ${campus}. Your interview is aligned — join below.` : "Choose your campus to unlock the Join Interview button."}</p>
-                {!campus && (
-                  <div className="mt-4 space-y-2">
-                    {CAMPUSES.map((c) => (
-                      <button key={c} onClick={() => saveStage({ campus_applied: c })} disabled={busy} className="block w-full rounded-xl border border-[#ece8f4] bg-white px-4 py-3 text-left text-sm font-semibold transition hover:border-[#8a18ff] disabled:opacity-50">{c}</button>
-                    ))}
-                  </div>
-                )}
-                <button disabled={!campus || busy} onClick={() => track("vsat_join_interview")}
-                  className={`mt-4 ${campus ? btn : "inline-flex items-center justify-center gap-2 rounded-[12px] border border-[#ece8f4] bg-[#f4f1f9] px-5 py-2.5 text-sm font-semibold text-[#a79fbd] cursor-not-allowed"}`}>
-                  {campus ? "Join interview" : <><Lock size={16} />Join interview (select campus)</>}
-                </button>
+                {/* heading + time + Join button by state; the link opens from 10 minutes before the start until the end (vsat_my_interview) */}
+                <InterviewCard campus={campus || null} campuses={CAMPUSES} onPickCampus={(c) => saveStage({ campus_applied: c })} picking={busy} />
               </div>
             ) : hasResults ? (
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
@@ -695,6 +730,24 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 <p className="mt-2 text-sm text-[#2b135c]/70">You&apos;re progressing through the admissions funnel. Watch your email/WhatsApp for the next step.</p>
               </div>
             ) : null}
+
+            {/* 0179: Mode of counselling, asked from PI cleared until the counselling is done */}
+            {counsellingAsk && (
+              <div id="vsat-counselling" className={`${leadCard} scroll-mt-4`}>
+                <h2 className="font-display text-[19px] font-extrabold">Mode of counselling</h2>
+                <p className="mt-1.5 text-sm text-[#6c6485]">
+                  {a.counselling_mode ? "You can change this until your counselling session is done." : "How would you like to attend your counselling session?"}
+                </p>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  {(["online", "offline"] as const).map((m) => (
+                    <button key={m} onClick={() => saveCounsellingMode(m)} disabled={busy} aria-pressed={a.counselling_mode === m}
+                      className={`rounded-xl border px-4 py-3 text-sm font-semibold transition disabled:opacity-50 ${a.counselling_mode === m ? "border-[#8a18ff] bg-[#f4ecff] text-[#5b0fb3]" : "border-[#ece8f4] bg-white hover:border-[#8a18ff]"}`}>
+                      {m === "online" ? "Online" : "Offline"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Second attempt: shown whenever the server says attempt 1 closed in a terminal-fail
                 state (VSAT/PI/counselling, not-cleared or no-show) and attempt 2 isn't paid yet. */}
@@ -778,6 +831,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
           </aside>
         </div>
       </div>
+      {emailOpen && (
+        <VsatEmailOverlay initialEmail={emailState?.email ?? ""} onClose={() => setEmailOpen(false)} onVerified={() => { void onEmailVerified(); }} />
+      )}
     </div>
   );
 }

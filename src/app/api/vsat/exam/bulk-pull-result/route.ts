@@ -19,6 +19,7 @@ import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-req
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
 import { fetchResult } from "@/lib/wheebox/api";
 import { parseWheeboxResult, isWheeboxOk, hasResultData } from "@/lib/wheebox/exam";
+import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -45,8 +46,7 @@ export async function POST(req: Request) {
   const { data: authData } = token ? await sb.auth.getUser(token) : await sb.auth.getUser();
   const user = authData?.user;
   if (!user) return json({ ok: false, code: "NOT_LOGGED_IN" }, 401);
-  let isAdmin = (user.email ?? "").toLowerCase().endsWith("@vedam.org") && !!user.email_confirmed_at;
-  if (!isAdmin) { const { data } = await sb.rpc("is_admin"); isAdmin = !!data; }
+  const isAdmin = await isAdminUser(sb);
   if (!isAdmin) return json({ ok: false, code: "FORBIDDEN" }, 403);
 
   const creds = wheeboxCreds();
