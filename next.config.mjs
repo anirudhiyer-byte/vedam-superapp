@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { securityHeaderRoutes } from "./security-headers.mjs";
+import { legacyRedirectRoutes } from "./legacy-redirects.mjs";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -22,8 +23,9 @@ const nextConfig = {
     "/api/payments/**": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/cron/**": ["./node_modules/pdfkit/js/data/*.afm"],
   },
+  // Old domains → Vedam One (host-based; list and reasons in legacy-redirects.mjs).
   async redirects() {
-    return [];
+    return legacyRedirectRoutes();
   },
   // Admin pages only: no framing by other sites + nosniff (list in security-headers.mjs). Nothing global.
   async headers() {
