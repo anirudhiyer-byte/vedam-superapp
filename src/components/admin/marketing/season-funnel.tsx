@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { buildCountsPayload, seasonError } from "@/lib/growth/season";
 import { funnelWidths, parseFunnel, stepPct, type FunnelStep } from "@/lib/growth/season-funnel";
@@ -8,10 +8,11 @@ import { fmtPct } from "@/lib/growth/season-spend";
 import { rpc } from "./shared";
 
 /**
- * Season Dashboard → "VSAT Funnel": Leads → Paid Applications for VSAT → … → Total Seat Blocked, Online and Offline
- * together. Leads and Paid are the two cards; every later step follows the same paid students, so the funnel only
- * narrows. Data: growth_season_funnel (migration 0229), admin only, checked in the database. Counts only.
- * Drawn inline (no chart package): one centred bar per step, each cut as a trapezoid down to the next step's width.
+ * Season Dashboard → "VSAT Funnel" (Online + Offline together) and, beside it, "Online vs Offline Funnel" (the same
+ * steps for each side). Leads and Paid are the cards; every later step follows the same paid students, so a funnel
+ * only narrows. Online / Offline use the Online vs Offline card's rule, so Online + Offline = the total on every step.
+ * Data: growth_season_funnel (migrations 0229, 0230; "mode" picks a side), admin only, checked in the database.
+ * Counts only. Drawn inline (no chart package): one 3D layer per step, width on a square-root scale.
  */
 
 type Props = {
@@ -26,7 +27,10 @@ type Props = {
 const fmt = (n: number) => n.toLocaleString("en-IN");
 const val = (n: number | null) => (n === null ? "—" : fmt(n));
 
-export function SeasonFunnel({ sb, from, to, campaignId, off, tick }: Props) {
+type Mode = "online" | "offline" | null;
+
+// one funnel answer: the stale guard keeps only the latest request's answer
+function useFunnel({ sb, from, to, campaignId, off, tick }: Props, mode: Mode) {
   const [steps, setSteps] = useState<FunnelStep[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -37,21 +41,34 @@ export function SeasonFunnel({ sb, from, to, campaignId, off, tick }: Props) {
     if (off) { setLoading(false); setErr(""); setSteps(null); return; }
     const id = ++seq.current;
     setLoading(true); setErr("");
-    void rpc<unknown>(sb, "growth_season_funnel", buildCountsPayload({ from, to, campaignId })).then((r) => {
+    const payload = { ...buildCountsPayload({ from, to, campaignId }), ...(mode ? { mode } : {}) };
+    void rpc<unknown>(sb, "growth_season_funnel", payload).then((r) => {
       if (id !== seq.current) return; // an older answer arrived late
       setLoading(false);
       const parsed = r.error ? null : parseFunnel(r.data);
       if (!parsed) { setErr(seasonError(r.code)); setSteps(null); return; }
       setSteps(parsed);
     });
-  }, [sb, from, to, campaignId, off, tick, retry]);
+  }, [sb, from, to, campaignId, off, tick, retry, mode]);
 
-  if (off) return null;
+  return { steps, loading, err, again: () => setRetry((t) => t + 1) };
+}
 
-  const empty = !!steps && steps.every((s) => !s.n);
+type FunnelState = ReturnType<typeof useFunnel>;
+
+const isEmpty = (steps: FunnelStep[] | null) => !!steps && steps.every((s) => !s.n);
+const seatOf = (steps: FunnelStep[] | null) => steps?.find((s) => s.key === "seat_blocked")?.n ?? null;
+
+export function SeasonFunnel(props: Props) {
+  const all = useFunnel(props, null);
+  const online = useFunnel(props, "online");
+  const offline = useFunnel(props, "offline");
+  if (props.off) return null;
+
+  const { steps, loading } = all;
   const leads = steps?.[0].n ?? null;
   const paid = steps?.[1].n ?? null;
-  const seats = steps?.find((s) => s.key === "seat_blocked")?.n ?? null;
+  const seats = seatOf(steps);
 
   return (
     <div className="sf-wrap">
@@ -61,18 +78,9 @@ export function SeasonFunnel({ sb, from, to, campaignId, off, tick }: Props) {
           <p className="sf-sub">Online + Offline. From Paid on, the same paid students are followed down to their seat.</p>
         </div>
 
-        {err ? (
-          <div className="mk-err sd-err" role="alert">
-            <span>{err}</span>
-            <button className="mk-btn" onClick={() => setRetry((t) => t + 1)}>Try again</button>
-          </div>
-        ) : loading && !steps ? (
-          <div className="sf-mid"><span className="sd-spin" style={{ width: 16, height: 16 }} aria-hidden="true" />Loading the funnel…</div>
-        ) : !steps || empty ? (
-          <div className="sf-mid">No leads or paid applications in this window.</div>
-        ) : (
+        <State f={all} big>
           <div className={loading ? "sf-dim" : undefined}>
-            <Funnel steps={steps} />
+            <Funnel steps={steps ?? []} />
             <div className="sf-sum">
               <span><b>{fmtPct(stepPct(seats, leads))}</b> Leads → Seat Blocked</span>
               <span><b>{fmtPct(stepPct(seats, paid))}</b> Paid → Seat Blocked</span>
@@ -83,10 +91,127 @@ export function SeasonFunnel({ sb, from, to, campaignId, off, tick }: Props) {
               the system yet.
             </p>
           </div>
-        )}
-        <style>{SF_CSS}</style>
+        </State>
       </section>
+
+      <section className="sf-card" aria-labelledby="sf-sides-title" aria-busy={online.loading || offline.loading}>
+        <div className="sf-head">
+          <h2 id="sf-sides-title" className="sf-title">Online vs Offline Funnel</h2>
+          <p className="sf-sub">
+            The same steps, split the way the Online vs Offline card splits students. Online + Offline = the funnel beside it.
+          </p>
+        </div>
+        <Sides online={online} offline={offline} />
+        <p className="sf-note" role="note">
+          Steps are numbered as in the VSAT Funnel. Leads: the lead&apos;s source; Paid and below: the application&apos;s
+          source. A BDM coupon or an Elevate payment always counts as Offline. Both sides share one width scale.
+        </p>
+      </section>
+      <style>{SF_CSS}</style>
     </div>
+  );
+}
+
+// error (with retry) / first load / empty / the content
+function State({ f, big, children }: { f: FunnelState; big?: boolean; children: ReactNode }) {
+  if (f.err) {
+    return (
+      <div className="mk-err sd-err" role="alert">
+        <span>{f.err}</span>
+        <button className="mk-btn" onClick={f.again}>Try again</button>
+      </div>
+    );
+  }
+  if (f.loading && !f.steps) {
+    return <div className={`sf-mid${big ? "" : " sf-mid-s"}`}><span className="sd-spin" style={{ width: 16, height: 16 }} aria-hidden="true" />Loading…</div>;
+  }
+  if (!f.steps || isEmpty(f.steps)) return <div className={`sf-mid${big ? "" : " sf-mid-s"}`}>No leads or paid applications in this window.</div>;
+  return <>{children}</>;
+}
+
+function Sides({ online, offline }: { online: FunnelState; offline: FunnelState }) {
+  // one width scale for both sides, so Online and Offline compare by size
+  const on = online.steps?.map((s) => s.n) ?? [];
+  const of = offline.steps?.map((s) => s.n) ?? [];
+  const w = funnelWidths([...on, ...of], 10);
+  return (
+    <div className="sf-cols">
+      <Side name="Online" f={online} widths={w.slice(0, on.length)} />
+      <Side name="Offline" f={offline} widths={w.slice(on.length)} />
+    </div>
+  );
+}
+
+function Side({ name, f, widths }: { name: string; f: FunnelState; widths: (number | null)[] }) {
+  const [act, setAct] = useState<number | null>(null);
+  const steps = f.steps ?? [];
+  const leads = steps[0]?.n ?? null;
+  const seats = seatOf(f.steps);
+  return (
+    <div className="sf-col">
+      <div className="sf-colh">
+        <b>{name}</b>
+        {f.steps && !isEmpty(f.steps) && <small>{fmtPct(stepPct(seats, leads))} Leads → Seat</small>}
+      </div>
+      <State f={f}>
+        <ol className={`sf-list${f.loading ? " sf-dim" : ""}`} aria-label={`${name} funnel`}>
+          {steps.map((s, i) => {
+            const prev = i > 0 ? steps[i - 1].n : null;
+            const ofPrev = i > 0 ? stepPct(s.n, prev) : null;
+            const ofLeads = i > 0 ? stepPct(s.n, leads) : null;
+            const aria = s.n === null
+              ? `${name}, ${s.label}: not available. ${s.hint}`
+              : `${name}, ${s.label}: ${fmt(s.n)}${i > 0 ? `, ${fmtPct(ofPrev)} of ${steps[i - 1].label}, ${fmtPct(ofLeads)} of Leads` : ""}.`;
+            const leave = () => setAct((a) => (a === i ? null : a));
+            return (
+              <li
+                key={s.key}
+                className={`sf-row sf-mini${s.n === null ? " sf-na" : ""}${act === i ? " sf-on" : ""}`}
+                style={{ "--c": LAYER_COLORS[i % LAYER_COLORS.length] } as CSSProperties}
+                tabIndex={0}
+                aria-label={aria}
+                onMouseEnter={() => setAct(i)}
+                onMouseLeave={leave}
+                onFocus={() => setAct(i)}
+                onBlur={leave}
+              >
+                <span className="sf-stage" aria-hidden="true"><Disc n={s.n} w={widths[i] ?? null} mini /></span>
+                <span className="sf-mtxt" aria-hidden="true">
+                  <span className="sf-mno">{String(i + 1).padStart(2, "0")}</span>
+                  <b>{val(s.n)}</b>
+                  {i > 0 && <small>{s.n === null ? "not tracked" : fmtPct(ofPrev)}</small>}
+                </span>
+                {act === i && (
+                  <span className="sf-tip" aria-hidden="true">
+                    <b>{name} · {s.label}</b>
+                    <span className="sf-tv">{val(s.n)}</span>
+                    {i > 0 && s.n !== null && (
+                      <>
+                        <span>{fmtPct(ofPrev)} of {steps[i - 1].label}</span>
+                        <span>{fmtPct(ofLeads)} of {name} Leads</span>
+                      </>
+                    )}
+                    <em>{s.hint}</em>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </State>
+    </div>
+  );
+}
+
+// one 3D layer: a coloured body under a lighter top ellipse; a dashed ellipse for 0 or "not recorded"
+function Disc({ n, w, mini }: { n: number | null; w: number | null; mini?: boolean }) {
+  if (n === null || w === null) return <span className="sf-disc sf-ghost" style={{ width: "34%" }} />;
+  if (w === 0) return <span className="sf-disc sf-ghost sf-flat" style={{ width: "16%" }} />;
+  return (
+    <span className="sf-disc" style={{ width: `${w}%`, "--h": `${Math.round((mini ? 14 : 26) + (14 * w) / 100)}px` } as CSSProperties}>
+      <span className="sf-cyl" />
+      <span className="sf-top" />
+    </span>
   );
 }
 
@@ -124,16 +249,7 @@ function Funnel({ steps }: { steps: FunnelStep[] }) {
             onBlur={leave}
           >
             <span className="sf-stage" aria-hidden="true">
-              {s.n === null || w === null ? (
-                <span className="sf-disc sf-ghost" style={{ width: "34%" }} />
-              ) : w === 0 ? (
-                <span className="sf-disc sf-ghost sf-flat" style={{ width: "16%" }} />
-              ) : (
-                <span className="sf-disc" style={{ width: `${w}%`, "--h": `${Math.round(26 + (14 * w) / 100)}px` } as CSSProperties}>
-                  <span className="sf-cyl" />
-                  <span className="sf-top" />
-                </span>
-              )}
+              <Disc n={s.n} w={w} />
             </span>
             <span className="sf-no" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
             <span className="sf-txt" aria-hidden="true">
@@ -164,14 +280,27 @@ function Funnel({ steps }: { steps: FunnelStep[] }) {
 }
 
 const SF_CSS = `
-.sf-wrap{width:100%;min-width:0}
-@media (min-width:1280px){.sf-wrap{width:calc(50% - 8px)}}
+.sf-wrap{width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:16px}
+@media (min-width:1280px){.sf-wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .sf-card{display:flex;flex-direction:column;gap:14px;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
 .sf-head{display:flex;flex-direction:column;gap:4px}
 .sf-title{margin:0;font-family:var(--mk-head);font-weight:700;font-size:18px;line-height:1.3;letter-spacing:-.01em;color:var(--ink)}
 .sf-sub{margin:0;font-size:12.5px;line-height:1.5;color:var(--mut)}
 .sf-mid{display:flex;align-items:center;justify-content:center;gap:10px;min-height:200px;font-size:13px;color:var(--mut);text-align:center}
 .sf-dim{opacity:.55;transition:opacity .15s}
+.sf-mid-s{min-height:120px;font-size:12px}
+.sf-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.sf-col{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 6px 4px;border:1px solid var(--line);border-radius:12px}
+.sf-colh{display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center}
+.sf-colh b{font-size:13.5px;font-weight:800;color:var(--ink)}
+.sf-colh small{font-size:11px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums}
+.sf-row.sf-mini{grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:6px;padding:3px 4px}
+.sf-mtxt{display:grid;grid-template-columns:auto auto;grid-template-areas:"no n" "no p";align-items:baseline;column-gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sf-mno{grid-area:no;align-self:center;font-family:var(--mk-head);font-size:15px;font-weight:800;font-style:italic;color:color-mix(in srgb,var(--c) 70%,#fff)}
+.sf-na .sf-mno{color:var(--mut2)}
+.sf-mtxt b{grid-area:n;font-size:14px;font-weight:800;color:var(--ink)}
+.sf-mtxt small{grid-area:p;font-size:10.5px;font-weight:600;color:var(--mut)}
+.sf-na .sf-mtxt b{color:var(--mut)}
 .sf-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .sf-row{position:relative;display:grid;grid-template-columns:minmax(0,46%) 34px minmax(0,1fr);align-items:center;gap:10px;min-height:50px;padding:3px 6px;border-radius:12px;outline:none;cursor:default;transition:background .15s}
 .sf-on{background:rgba(130,150,255,.07)}
@@ -188,6 +317,8 @@ const SF_CSS = `
 .sf-on .sf-cyl{filter:brightness(1.12)}
 .sf-ghost{height:30px;border:1.5px dashed var(--mut2);border-radius:50%/15px;background:transparent}
 .sf-flat{height:12px;border-radius:50%}
+.sf-mini .sf-ghost{height:16px}
+.sf-mini .sf-flat{height:8px}
 .sf-no{font-family:var(--mk-head);font-size:22px;font-weight:800;font-style:italic;letter-spacing:-.02em;line-height:1;color:color-mix(in srgb,var(--c) 70%,#fff);font-variant-numeric:tabular-nums;text-align:right}
 .sf-na .sf-no{color:var(--mut2)}
 .sf-txt{position:relative;display:flex;flex-direction:column;gap:2px;min-width:0;padding:2px 14px 6px 0;border-bottom:1.5px dashed var(--line)}
@@ -206,5 +337,5 @@ const SF_CSS = `
 .sf-sum b{font-size:15px;font-weight:800;color:var(--ink);margin-right:4px;font-variant-numeric:tabular-nums}
 .sf-note{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:var(--mut2)}
 @media (prefers-reduced-motion:reduce){.sf-disc{transition:none}.sf-on .sf-disc{transform:none}}
-@media (max-width:480px){.sf-row{grid-template-columns:minmax(0,38%) 28px minmax(0,1fr);gap:8px;padding:3px 2px}.sf-no{font-size:18px}.sf-lab{font-size:12px}.sf-val b{font-size:14px}}
+@media (max-width:480px){.sf-cols{gap:8px}.sf-col{padding:8px 2px 4px}.sf-row.sf-mini{gap:4px;padding:3px 2px}.sf-mno{font-size:13px}.sf-mtxt{column-gap:4px}.sf-mtxt b{font-size:13px}.sf-row{grid-template-columns:minmax(0,38%) 28px minmax(0,1fr);gap:8px;padding:3px 2px}.sf-no{font-size:18px}.sf-lab{font-size:12px}.sf-val b{font-size:14px}}
 `;
