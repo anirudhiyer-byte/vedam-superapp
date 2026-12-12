@@ -56,3 +56,34 @@ routes refuse calls; existing call history stays.
 
 Tests: `supabase/tests/calling_telecmi.test.sql` (staging only). Rollback:
 `supabase/rollback/0147_calling_telecmi_down.sql`.
+
+## Hardening (migration 0233)
+
+Found in the pre-go-live review, fixed before the flag is ever switched on:
+
+- **A bad value never loses a call record.** Seconds, time and file name are read safely; a
+  value that is not a plain number (or a safe file name) is treated as missing and the record
+  is still stored. If the database does refuse a record, the webhook logs the error **code**
+  (never the payload) and answers **500** `INGEST_FAILED` instead of a silent 200.
+- **Status needs proof.** `completed` = billed seconds > 0; `missed` = a duration with nothing
+  billed. An event with no seconds (ringing, started, hang-up) leaves the row as it is — a
+  new row starts as `initiated`.
+- **One TeleCMI user id = one caller** (unique index). Saving an id that another caller has
+  answers `telecmi_user_in_use`.
+- **Recording link only for a safe file name** (`A-Z a-z 0-9 . _ -`, 1–128 characters).
+- **A live lead wins** over a trashed lead with the same number. A lead id that is not a
+  uuid answers `lead_not_found`. `request_id` is kept to 128 characters.
+- A logged attempt is adopted only while it has no TeleCMI call id, so a second call to the
+  same number can never overwrite the first call's id.
+
+Still open until a real TeleCMI payload is seen: the exact webhook field names, and a
+repeated record that carries no call id (it is stored twice).
+
+Tests: `supabase/tests/calling_telecmi_hardening.test.sql` (staging only) and
+`src/lib/calling/telecmi-webhook.test.ts`. Rollback:
+`supabase/rollback/0233_calling_telecmi_hardening_down.sql`.
+
+Note for whoever applies 0233: paste the migration file **as it is** (comments included).
+0147 was applied without the three comment lines inside `calling_telecmi_ingest`, so the
+live function text is not byte-equal to the 0147 file; the 0233 rollback restores the live
+text, not the file text.
