@@ -4,14 +4,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { CampaignFull } from "@/lib/growth/marketing";
 import {
-  buildReportPayload, campaignOption, fmtIN, gapNote, metrics, reportRows, toSplit, vcampError, type Report,
+  buildReportPayload, campaignOption, fmtIN, metrics, reportRows, toSplit, vcampError, type Report,
 } from "@/lib/growth/vcamp";
 import { CSS, rpc } from "./shared";
 
 /**
  * Growth → Overview → VSAT Campaign Report.
  * Copy of the CRM page /morning-report: campaign selector, 4 cards (Target / Achievement / Remaining / Days to Go) and a
- * 7-row matrix split by campus. Every number comes from growth_vcamp_report (migration 0116): admin only, checked in
+ * 7-row matrix with the Total column only (the GGN / Pune columns were removed on request, 12 Dec 2026; the database
+ * still returns the split, unused here). Every number comes from growth_vcamp_report (migration 0116): admin only, checked in
  * the database, which also decides "today" (IST) and the default campaign. The browser never touches the tables.
  * Colours stay on the staging palette. Mobile does not clip (dropdown full width, 4 cards from 1024, table scrolls).
  */
@@ -95,7 +96,7 @@ export function VcampPanel() {
       <div className="mk-page vcr-page">
         <div className="vcr-head">
           <h1 className="vcr-title">VSAT Campaign Report</h1>
-          <p className="vcr-sub">Campaign pacing · campus split · daily activity</p>
+          <p className="vcr-sub">Campaign pacing · daily activity</p>
         </div>
 
         <div className="vcr-sel">
@@ -147,19 +148,16 @@ export function VcampPanel() {
               <div className="vcr-scroll">
                 <table className="vcr-table">
                   <thead>
-                    <tr><th scope="col">Metric</th><th scope="col">Total</th><th scope="col">GGN</th><th scope="col">Pune</th></tr>
+                    <tr><th scope="col">Metric</th><th scope="col">Total</th></tr>
                   </thead>
                   <tbody>
                     {reportRows(!!report?.last3_valid).map((d) => {
                       const s = toSplit(rows[d.key]);
-                      const note = gapNote(s, d.gap);
                       const cls = [d.bold ? "vcr-b" : "", d.accent ? "vcr-acc" : ""].filter(Boolean).join(" ");
                       return (
                         <tr key={d.key} className={cls || undefined}>
                           <th scope="row" className="vcr-ml">{d.label}</th>
-                          <td>{fmtIN(s.total)}{note && <div className="vcr-gap">{note}</div>}</td>
-                          <td>{fmtIN(s.ggn)}</td>
-                          <td>{fmtIN(s.pune)}</td>
+                          <td>{fmtIN(s.total)}</td>
                         </tr>
                       );
                     })}
@@ -214,7 +212,7 @@ const VCR_CSS = `
 .vcr-md{margin:6px 0 0;font-size:13px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums}
 .vcr-frozen{margin-left:12px;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:rgba(251,146,60,.15);color:${ORANGE}}
 .vcr-scroll{overflow-x:auto}
-.vcr-table{width:100%;min-width:640px;border-collapse:collapse}
+.vcr-table{width:100%;min-width:360px;border-collapse:collapse}
 .vcr-table thead tr{background:rgba(130,150,255,.05);border-bottom:1px solid rgba(130,150,255,.16)}
 .vcr-table thead th{padding:10px 32px;text-align:center;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .vcr-table tbody tr{border-bottom:1px solid rgba(130,150,255,.16)}
@@ -224,9 +222,8 @@ const VCR_CSS = `
 .vcr-table td{font-size:26px;font-weight:500;font-variant-numeric:tabular-nums}
 .vcr-table .vcr-ml{font-size:16px;font-weight:600;white-space:nowrap}
 .vcr-table tr.vcr-b td,.vcr-table tr.vcr-b .vcr-ml{color:var(--ink)}
-.vcr-gap{margin-top:2px;font-size:10px;font-weight:600;letter-spacing:normal;text-transform:none;color:var(--mut)}
 @media (min-width:768px){.vcr-title{font-size:48px}}
-/* below 1024 the 32px cell padding alone pushes the table past its box; 20px keeps all 4 columns visible */
+/* below 1024 the cells use 20px side padding (32px above) */
 @media (max-width:1023px){.vcr-table thead th,.vcr-table td,.vcr-table .vcr-ml{padding-left:20px;padding-right:20px}}
 /* 4 cards only when the page area (not the window) is wide enough: the admin sidebar takes ~260px, so at a 1024px
    window 4 cards were 162px and the labels wrapped (the CRM has the same squeeze at 768) */
