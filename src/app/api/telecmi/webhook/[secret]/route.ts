@@ -10,35 +10,17 @@
  * the only caller allowed, so a browser can never fabricate a call record. Ingest matches
  * the call to a lead by phone and to the caller by TeleCMI agent id, and is tolerant:
  * an unmatched call is still stored. We accept a single object, a `cdr` array, or an array.
+ * If the database refuses a record we log the error code and answer 500 (never a silent 200).
  */
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/supabase/service";
+import { ingestRecords, records, timingSafeEq } from "@/lib/calling/telecmi-webhook";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 export const preferredRegion = "bom1";
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status });
-
-function timingSafeEq(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let out = 0;
-  for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return out === 0;
-}
-
-type Rec = Record<string, unknown>;
-
-/** Pull the call records out of whatever shape TeleCMI sent (single object, {cdr:[…]}, or an array). */
-function records(payload: unknown): Rec[] {
-  if (Array.isArray(payload)) return payload.filter((x): x is Rec => !!x && typeof x === "object");
-  if (payload && typeof payload === "object") {
-    const o = payload as Rec;
-    if (Array.isArray(o.cdr)) return (o.cdr as unknown[]).filter((x): x is Rec => !!x && typeof x === "object");
-    if (o.cmiuid || o.to || o.agent || o.status) return [o];
-  }
-  return [];
-}
 
 type Params = { params: Promise<{ secret: string }> };
 
@@ -72,10 +54,12 @@ async function handle(req: Request, { params }: Params): Promise<NextResponse> {
   if (recs.length === 0) return json({ ok: true, ingested: 0 });
 
   const admin = adminDb();
-  let ingested = 0;
-  for (const rec of recs.slice(0, 200)) {
-    const { data } = await admin.rpc("calling_telecmi_ingest", { p: rec });
-    if ((data as { ok?: boolean } | null)?.ok) ingested += 1;
+  const { ingested, failed, codes } = await ingestRecords(recs, (rec) => admin.rpc("calling_telecmi_ingest", { p: rec }));
+  if (failed > 0) {
+    // The database refused a record. Say so (code only — never the payload, it holds phone numbers)
+    // and answer 500 so the loss is visible and TeleCMI can send it again.
+    console.error(`[telecmi/webhook] calling_telecmi_ingest failed for ${failed} record(s) (code ${codes.join(",")})`);
+    return json({ ok: false, code: "INGEST_FAILED", ingested, failed }, 500);
   }
   return json({ ok: true, ingested });
 }
