@@ -646,6 +646,7 @@ function TelecmiAgents({ supabase }: { supabase: Client }) {
     const { data, error } = await supabase.rpc("calling_set_telecmi_agent", { p: { user_id: uid, telecmi_user_id: d.tid.trim(), call_mode: d.mode, callerid: d.cid.trim() || null, active: d.active } });
     setBusy("");
     const res = (data ?? {}) as Json;
+    if (!error && res.error === "telecmi_user_in_use") { setMsg({ t: "err", s: "This TeleCMI user id is already mapped to another caller. One id can belong to one caller only." }); return; }
     if (error || !res.ok) { setMsg({ t: "err", s: error?.message ?? `Couldn't save: ${str(res.error)}` }); return; }
     setMsg({ t: "ok", s: "Saved." }); await load();
   }
