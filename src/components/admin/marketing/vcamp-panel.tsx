@@ -212,7 +212,7 @@ const VCR_CSS = `
 .vcr-md{margin:6px 0 0;font-size:13px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums}
 .vcr-frozen{margin-left:12px;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:rgba(251,146,60,.15);color:${ORANGE}}
 .vcr-scroll{overflow-x:auto}
-.vcr-table{width:100%;min-width:360px;border-collapse:collapse}
+.vcr-table{width:100%;border-collapse:collapse}
 .vcr-table thead tr{background:rgba(130,150,255,.05);border-bottom:1px solid rgba(130,150,255,.16)}
 .vcr-table thead th{padding:10px 32px;text-align:center;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .vcr-table tbody tr{border-bottom:1px solid rgba(130,150,255,.16)}
@@ -229,4 +229,6 @@ const VCR_CSS = `
    window 4 cards were 162px and the labels wrapped (the CRM has the same squeeze at 768) */
 @container (min-width:880px){.vcr-cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:760px){.vcr-sel{gap:12px;padding:16px}.vcr-field{flex:1 1 100%}.vcr-select{width:100%}.vcr-mh{padding:16px 20px}.vcr-table thead th,.vcr-table td,.vcr-table .vcr-ml{padding-left:16px;padding-right:16px}}
+/* phones: long metric names wrap so the Total column stays in view (320–414px) */
+@media (max-width:480px){.vcr-table .vcr-ml{white-space:normal;font-size:14px}.vcr-table td{font-size:22px}}
 `;
