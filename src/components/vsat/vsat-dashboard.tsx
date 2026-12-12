@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { track } from "@/lib/analytics/track";
 import { VsatFormFill } from "@/components/vsat/vsat-form-fill";
 import { HelpBox } from "@/components/vsat/help-box";
+import { ReferFriendCard } from "@/components/referral/refer-friend-card";
 import { VsatEmailOverlay } from "@/components/vsat/vsat-email-overlay";
 import { InterviewCard } from "@/components/vsat/interview-card";
 import { offerPayable, type EnrollApp } from "@/lib/payments/enroll-fee";
@@ -827,6 +828,8 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 </div>
               ))}
             </section>
+            {/* Refer a friend: renders nothing unless the database says this applicant may refer (referral_my_status) */}
+            <ReferFriendCard variant="light" />
             <HelpBox />
           </aside>
         </div>
