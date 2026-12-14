@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { safeNext } from "@/lib/safe-next";
 import { hasVsatRole, isVsatTeamPath } from "@/lib/vsat/pipeline";
+import { isGrowthUser } from "@/lib/auth/is-growth";
 import { isProfileStep } from "@/lib/funnel/profile-step";
 import { isAdminUser } from "@/lib/auth/is-admin";
 
@@ -77,14 +78,15 @@ export async function updateSession(request: NextRequest) {
   // A @vedam.org email alone is not enough (security finding H3, 9 Dec 2026).
   // retryOnFalse: a cold session can briefly answer false; one retry avoids bouncing a real admin home.
   if (user && isAdminPath) {
-    let isAdmin = await isAdminUser(supabase, { retryOnFalse: true });
+    let allowed = await isAdminUser(supabase, { retryOnFalse: true });
     // VSAT pipeline: active VSAT team members (e.g. an outside interviewer or counsellor) may open
     // exactly /admin/vsat — the page shows them only their panels and every call is checked in the DB.
-    if (!isAdmin && isVsatTeamPath(path)) {
+    // Growth members (user_roles 'growth', migration 0237) may open it too: Growth lives in the same panel.
+    if (!allowed && isVsatTeamPath(path)) {
       const { data } = await supabase.rpc("vsat_my_roles");
-      isAdmin = hasVsatRole(data);
+      allowed = hasVsatRole(data) || (await isGrowthUser(supabase));
     }
-    if (!isAdmin) {
+    if (!allowed) {
       const url = request.nextUrl.clone();
       url.pathname = "/";
       url.search = "";

@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * influencer post (from its live link) and saves it as the post's actual views.
  *
  * Runs as the signed-in user: growth_infl_youtube_targets / growth_infl_views_set (migration 0105)
- * check the admin role in the database, so a non-admin gets FORBIDDEN from there.
+ * check Growth access in the database (admin or Growth member, 0237), so anyone else gets FORBIDDEN from there.
  * Instagram views stay manual (no public API for them).
  * Needs YOUTUBE_API_KEY (server-only env var, YouTube Data API v3).
  * Limited per IP (trusted Vercel IP, private pp_rate_hit limiter) so repeated clicks cannot burn the
