@@ -105,3 +105,12 @@ describe("validityText / rupees", () => {
     expect([rupees(900), rupees(30000), rupees(100000)]).toEqual(["₹900", "₹30,000", "₹1,00,000"]);
   });
 });
+
+describe("not_sent (0235)", () => {
+  it("reads a never-delivered invite as 'Not sent', not live", () => {
+    const v = parseMyInvites({ ok: true, totals: {}, invites: [{ id: "63116b7a-bc8c-4f8c-9a97-51801d4746aa", friend_name: "Rahul", contact: "98******10", status: "not_sent", expires_at: null, created_at: null }], rewards: [] });
+    expect(v?.invites[0].status).toBe("not_sent");
+    expect(statusLabel("not_sent")).toEqual({ text: "Not sent", tone: "muted" });
+    expect(isLive("not_sent")).toBe(false);
+  });
+});
