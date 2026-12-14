@@ -6,6 +6,7 @@ settings:
 
 overrides:
   dompurify@>=3.4.4 <3.4.17: '>=3.4.17'
+  '@telecmi/piopiyjs>jssip': 3.13.6
 
 importers:
 
@@ -2467,8 +2468,8 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
-  jssip@3.14.2:
-    resolution: {integrity: sha512-nRnij8wOK8RpN963XJ/nRO1jo7S/K82sewnLt5M2ADbMvVzCj0AE7SNNmF0r0QNN6xXo3tZOoI8d8BnqKZU3sA==}
+  jssip@3.13.6:
+    resolution: {integrity: sha512-Bf1ndrSuqpO87/AG56WACR7kKcCvKOzaIQROu7JUMh0qFaGOV4NuR+wsnaXa7f3/d6xhwVczczFyt1ywJmTjPg==}
 
   jsx-ast-utils@3.3.5:
     resolution: {integrity: sha512-ZZow9HBI5O6EPgSJLUb8n2NKgmVWTwCvHGwFuJlMjvLFqlGG6pjirPhtdsseaLZjSibD8eegzmYpUZwoIlj2cQ==}
@@ -4383,7 +4384,7 @@ snapshots:
 
   '@telecmi/piopiyjs@0.26.7':
     dependencies:
-      jssip: 3.14.2
+      jssip: 3.13.6
       lodash: 4.18.1
       socket.io-client: 4.8.4
     transitivePeerDependencies:
@@ -6001,7 +6002,7 @@ snapshots:
 
   json5@2.2.3: {}
 
-  jssip@3.14.2:
+  jssip@3.13.6:
     dependencies:
       debug: 4.4.3
       events: 3.3.0

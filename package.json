@@ -56,7 +56,8 @@
   },
   "pnpm": {
     "overrides": {
-      "dompurify@>=3.4.4 <3.4.17": ">=3.4.17"
+      "dompurify@>=3.4.4 <3.4.17": ">=3.4.17",
+      "@telecmi/piopiyjs>jssip": "3.13.6"
     }
   }
 }
