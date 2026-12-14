@@ -71,6 +71,12 @@ describe("inviteMessage / inviteField", () => {
     expect(inviteMessage("BLOCKED")).toBe(inviteMessage("NOT_ELIGIBLE"));
     expect(inviteMessage("BLOCKED")).toBe(inviteMessage("REFERRAL_OFF"));
   });
+  it("explains a refused friend by the 0234 rule (already paid, or already invited), not 'already registered'", () => {
+    const m = inviteMessage("FRIEND_NOT_NEW");
+    expect(m).toMatch(/paid for the VSAT/);
+    expect(m).toMatch(/already have an invite/);
+    expect(m).not.toMatch(/registered/i);
+  });
   it("puts each refusal under the right field", () => {
     expect(inviteField("BAD_NAME")).toBe("name");
     for (const c of ["BAD_PHONE", "BAD_EMAIL", "CONTACT_REQUIRED", "SELF_REFERRAL", "FRIEND_NOT_NEW", "RESEND_LIMIT"] as const) expect(inviteField(c)).toBe("contact");

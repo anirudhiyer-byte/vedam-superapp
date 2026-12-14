@@ -87,7 +87,7 @@ export function inviteMessage(code: InviteFailCode): string {
     case "BAD_PHONE": return "Please enter a valid 10-digit Indian mobile number.";
     case "BAD_EMAIL": return "Please enter a valid email address.";
     case "SELF_REFERRAL": return "You can't refer yourself. Enter a friend's number or email.";
-    case "FRIEND_NOT_NEW": return "This friend can't be referred. They are already registered with Vedam or already have an invite.";
+    case "FRIEND_NOT_NEW": return "This friend can't be referred. They may have already paid for the VSAT or already have an invite.";
     case "RESEND_LIMIT": return "You have already re-sent an invite to this friend.";
     case "DAILY_LIMIT": return "You have reached today's invite limit. Please try again tomorrow.";
     case "LIVE_LIMIT": return "You have too many open invites. Wait for some to be used or to expire.";
