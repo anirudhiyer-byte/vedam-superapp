@@ -7,7 +7,8 @@ const tpl = vi.hoisted(() => ({
     data: { templates: [{ name: "vedam_referral_invite_v1", status: "APPROVED", waba_id: "2005071317139500" }] },
   })),
 }));
-vi.mock("@/lib/whatsapp/client", () => ({
+vi.mock("@/lib/whatsapp/client", async (orig) => ({
+  waReceipt: (await orig<typeof import("@/lib/whatsapp/client")>()).waReceipt,
   waListTemplates: tpl.list,
   waSendSingle: vi.fn(async () => { throw new Error("tests inject their own WhatsApp sender"); }),
 }));
@@ -160,6 +161,15 @@ describe("sendReferralInvites", () => {
     await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: wa114 });
     const done = f.calls.find((c) => c.fn === "referral_send_done")!.p;
     expect(done).toEqual({ id: ID, claimed_at: JOB.claimed_at, sent: [], failed: ["whatsapp"], error: "whatsapp_http_400_114" });
+  });
+  it("logs TrustSignal's transaction id and cost (from results[0]) so receipts and Spend line up", async () => {
+    const f = fakeDb({ ok: true, mode: "live", jobs: [{ ...JOB, email: null }] });
+    const waReal = vi.fn(async () => ({
+      ok: true, status: 200, url: "x",
+      data: { message: "Request process successfully", results: [{ to: "919876543210", transaction_id: "1797241791", cost: 0.85 }], success: true },
+    }));
+    await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: waReal });
+    expect(f.inserts[0]).toMatchObject({ transaction_id: "1797241791", cost: 0.85, status: "sent" });
   });
 });
 

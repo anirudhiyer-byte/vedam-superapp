@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverEmail } from "@/lib/email/deliver";
-import { waListTemplates, waSendSingle } from "@/lib/whatsapp/client";
+import { waListTemplates, waReceipt, waSendSingle } from "@/lib/whatsapp/client";
 import { vsatSender } from "@/lib/vsat/sender";
 import { emailHtml, emailSubject, parseSendJob, waBodyvar, type SendJob } from "@/lib/referral/messages";
 
@@ -85,7 +85,7 @@ async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Req
     try {
       const wabaId = await ctx.wabaFor(job.waTemplate);
       const res = await deps.wa({ to: job.phone, templateId: job.waTemplate, messageType: "text", wabaId, sample: { bodyvar: waBodyvar(job, site) } });
-      const d = (res.data ?? {}) as { transaction_id?: string; cost?: number };
+      const d = waReceipt(res.data); // TrustSignal puts it in results[0]
       if (res.ok) sent.push("whatsapp");
       else {
         failed.push("whatsapp");
@@ -97,7 +97,7 @@ async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Req
         await db.from("whatsapp_sends").insert({
           to_number: job.phone, template_id: job.waTemplate, message_type: "text",
           status: res.ok ? "sent" : "failed", http_status: res.status,
-          transaction_id: d.transaction_id ?? null, cost: d.cost ?? null, campaign_name: "Referral invite",
+          transaction_id: d.transaction_id, cost: d.cost, campaign_name: "Referral invite",
         });
       } catch { /* logging is best-effort */ }
     } catch {

@@ -40,6 +40,17 @@ export function senderForWaba(wabaId?: string | null): string {
   return senderInfoForWaba(wabaId).number || sender();
 }
 
+/** TrustSignal's receipt for one send: it sits in results[0] ({ results: [{ to, transaction_id, cost }] }).
+ *  The webhook matches delivery/read receipts by transaction_id, and the Spend tab sums cost. */
+export function waReceipt(data: unknown): { transaction_id: string | null; cost: number | null } {
+  const d = (data ?? {}) as { results?: unknown; transaction_id?: unknown; cost?: unknown };
+  const first = (Array.isArray(d.results) ? d.results[0] : null) as { transaction_id?: unknown; cost?: unknown } | null;
+  const src = first ?? d;
+  const txn = src?.transaction_id;
+  const cost = typeof src?.cost === "number" ? src.cost : typeof src?.cost === "string" && src.cost.trim() !== "" && Number.isFinite(Number(src.cost)) ? Number(src.cost) : null;
+  return { transaction_id: typeof txn === "string" && txn ? txn : typeof txn === "number" ? String(txn) : null, cost };
+}
+
 // never echo the API key back to the browser in the reported url
 const maskKey = (u: string) => u.replace(/([?&]api_key=)[^&]*/i, "$1***");
 
