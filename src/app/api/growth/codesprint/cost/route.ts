@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { svc, requireAdmin } from "@/lib/growth/api";
+import { svc, requireGrowth } from "@/lib/growth/api";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +33,7 @@ function summarize(rows: CostRow[]) {
 
 // GET ?view=active|trash  -> { rows, summary }
 export async function GET(req: Request) {
-  const gate = await requireAdmin();
+  const gate = await requireGrowth();
   if (!gate.ok) return gate.res;
   const view = new URL(req.url).searchParams.get("view") === "trash" ? "trash" : "active";
   const { data, error } = await svc().from("growth_cs_cost_view").select("*").order("sort_order", { ascending: true });
@@ -46,7 +46,7 @@ export async function GET(req: Request) {
 
 // POST { platform, name, utm_link, cpl_spend, total_cost, notes } -> created row (enriched)
 export async function POST(req: Request) {
-  const gate = await requireAdmin();
+  const gate = await requireGrowth();
   if (!gate.ok) return gate.res;
   const b = await req.json().catch(() => ({}));
   if (!b.platform) return NextResponse.json({ error: "platform is required" }, { status: 400 });
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
 
 // PATCH { id, ...fields }  -> updated row (enriched). Also used to restore (is_trashed:false).
 export async function PATCH(req: Request) {
-  const gate = await requireAdmin();
+  const gate = await requireGrowth();
   if (!gate.ok) return gate.res;
   const b = await req.json().catch(() => ({}));
   if (!b.id) return NextResponse.json({ error: "id is required" }, { status: 400 });
@@ -81,7 +81,7 @@ export async function PATCH(req: Request) {
 
 // DELETE ?id=...&hard=1  -> soft-trash (default) or hard delete
 export async function DELETE(req: Request) {
-  const gate = await requireAdmin();
+  const gate = await requireGrowth();
   if (!gate.ok) return gate.res;
   const u = new URL(req.url);
   const id = u.searchParams.get("id");
