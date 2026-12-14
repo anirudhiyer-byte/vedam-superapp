@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { canOpenVsatPanel } from "@/lib/auth/panel-access";
 import { ProfileGateModal } from "@/components/profile/profile-gate-modal";
 
 const NAV: { label: string; href: string; soon?: boolean }[] = [
@@ -31,11 +32,22 @@ export function SiteHeader() {
   const [points, setPoints] = useState(0);
   const [adminGrp, setAdminGrp] = useState<"" | "products" | "misc">("");
   const [menuOpen, setMenuOpen] = useState(false);
+  // VSAT team / Growth members who are not admins still get the VSAT Admin Panel link (it shows them only their modules)
+  const [panelAccess, setPanelAccess] = useState(false);
+  const panelChecked = useRef(false);
   const [profileComplete, setProfileComplete] = useState(true);
   const [gateOpen, setGateOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // Checked once, the first time a non-admin opens the profile menu — not on every page load.
+  useEffect(() => {
+    if (!menuOpen || !authed || isAdmin !== false || panelChecked.current) return;
+    panelChecked.current = true;
+    // not cancelled when the menu closes: the answer is kept for the next time it opens
+    canOpenVsatPanel(supabase).then((ok) => setPanelAccess(ok)).catch(() => { panelChecked.current = false; });
+  }, [menuOpen, authed, isAdmin, supabase]);
 
   // Header starts transparent at the top of the page and fades its backdrop in
   // once the page is scrolled; it stays sticky throughout.
@@ -66,7 +78,7 @@ export function SiteHeader() {
         setProfileComplete(!!pc);
       } else {
         // signed out — clear everything so the UI updates instantly
-        setAuthed(false); setName(""); setEmail(""); setPhone(""); setUid(""); setPoints(0); setMenuOpen(false); setProfileComplete(true);
+        setAuthed(false); setName(""); setEmail(""); setPhone(""); setUid(""); setPoints(0); setMenuOpen(false); setProfileComplete(true); setPanelAccess(false); panelChecked.current = false;
       }
     }
     supabase.auth.getSession().then(async ({ data }) => { await loadUser(data.session); setReady(true); });
@@ -143,6 +155,13 @@ export function SiteHeader() {
                       <Link href="/profile" className="block px-4 py-2 text-white/90 hover:bg-white/5">My Profile</Link>
                       <Link href="/dashboard" className="block px-4 py-2 text-white/90 hover:bg-white/5">Dashboard</Link>
                       <Link href="/leaderboard" className="block px-4 py-2 text-white/90 hover:bg-white/5">Leaderboard</Link>
+                      {isAdmin === false && panelAccess && (
+                        <>
+                          <div className="my-1 h-px bg-white/10" />
+                          <div className="px-4 pt-1 pb-0.5 font-mono text-[10px] uppercase tracking-wide text-white/35">Team</div>
+                          <Link href="/admin/vsat" className="block px-4 py-2 text-white/85 hover:bg-white/5">VSAT Admin Panel</Link>
+                        </>
+                      )}
                       {isAdmin && (
                         <>
                           <div className="my-1 h-px bg-white/10" />
