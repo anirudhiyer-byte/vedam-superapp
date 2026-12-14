@@ -19,6 +19,7 @@
     "@sentry/nextjs": "^10.75.2",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.0",
+    "@telecmi/piopiyjs": "0.26.7",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "google-auth-library": "^9.15.0",
