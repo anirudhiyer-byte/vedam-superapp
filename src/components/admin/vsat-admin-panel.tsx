@@ -25,6 +25,7 @@ import { VsatLeadsPanel } from "@/components/admin/vsat-leads-panel";
 import { VsatSettings } from "@/components/admin/vsat-settings";
 import { VsatTeam } from "@/components/admin/vsat-team";
 import { canManage, visiblePanels, type PanelKey, type VsatRoles } from "@/lib/vsat/pipeline";
+import { growthMenuFor, panelLayout } from "@/lib/growth/access";
 
 /**
  * VSAT Admin Panel — wears the same "Neural" shell as the Growth panel
@@ -36,6 +37,8 @@ import { canManage, visiblePanels, type PanelKey, type VsatRoles } from "@/lib/v
  * - VSAT pipeline panels (Applications, Exam, Interview, Counselling) show by VSAT role.
  *   People who are only on the VSAT team (not Vedam staff / admin) see just their panels —
  *   no settings, communications or Growth. The database checks every call again.
+ * - Growth members (user_roles 'growth', migration 0237) also get the Growth side, without Calling;
+ *   with a VSAT team role too they get the VSAT | Growth switch, otherwise they open straight on Growth.
  * - Growth loads the existing Growth modules in a frame, unchanged.
  */
 
@@ -162,13 +165,18 @@ const panelOf = (id: string): string => (id === "exameval" ? "exam" : id === "in
 /** Evaluation pages that only admins and admissions may open (an interviewer sees the Interview panel, not its evaluation). */
 const MANAGERS_ONLY = new Set(["intveval", "counseval", "buckets"]);
 
-export function VsatAdminPanel({ wheebox, staff, vsatRoles }: { wheebox: WheeboxStatus; staff: boolean; vsatRoles: VsatRoles }) {
+/** staff = admin. growth = admin or Growth member (migration 0237): sees the Growth side, without Calling. */
+export function VsatAdminPanel({ wheebox, staff, growth, vsatRoles }: { wheebox: WheeboxStatus; staff: boolean; growth: boolean; vsatRoles: VsatRoles }) {
   const allowed = visiblePanels(vsatRoles);
   const first = allowed[0];
   const firstTitle = VSAT.flatMap((g) => g.items).find((i) => i.id === first)?.label ?? "";
-  const [panel, setPanel] = useState<"vsat" | "growth">("vsat");
+  const layout = panelLayout({ staff, growth, vsatPanels: allowed.length });
+  // where the VSAT side opens: Leads for admins, else the person's first pipeline panel
+  const vsatHome = staff ? { id: "leads", title: "VSAT Leads" } : { id: first ?? "none", title: firstTitle };
+  const growthHome = { id: "season", title: "Season Dashboard" };
+  const [panel, setPanel] = useState<"vsat" | "growth">(layout.start);
   const [active, setActive] = useState<{ id: string; file?: string; page?: string; cm?: boolean; title: string }>(
-    staff ? { id: "leads", title: "VSAT Leads" } : { id: first ?? "none", title: firstTitle });
+    layout.start === "vsat" ? vsatHome : growthHome);
   const [open, setOpen] = useState<string | null>(null); // open parent id
   // One tick per click on a page in the menu. The page area is keyed on it, so a page starts fresh when it is
   // picked (as before), but opening or closing a menu group no longer re-mounts the page and wipes what the
@@ -203,12 +211,11 @@ export function VsatAdminPanel({ wheebox, staff, vsatRoles }: { wheebox: Wheebox
       .filter((it) => { const k = panelOf(it.id); return (staff || (isPanelKey(k) && allowed.includes(k))) && (!MANAGERS_ONLY.has(it.id) || staff || canManage(vsatRoles)); })
       .map((it) => { const k = panelOf(it.id); return isPanelKey(k) ? { ...it, live: allowed.includes(k) } : it; }) }))
     .filter((g) => g.items.length > 0);
-  const model = panel === "vsat" ? vsatModel : GROWTH;
+  const model = panel === "vsat" ? vsatModel : growthMenuFor(GROWTH, staff);
 
   function switchPanel(p: "vsat" | "growth") {
     setPanel(p); setOpen(null);
-    if (p === "vsat") go({ id: "leads", title: "VSAT Leads" });
-    else go({ id: "season", title: "Season Dashboard" });
+    go(p === "vsat" ? vsatHome : growthHome);
   }
 
   // a Communication page asking to open another one (e.g. Manage List → Upload Raw Data)
@@ -229,7 +236,8 @@ export function VsatAdminPanel({ wheebox, staff, vsatRoles }: { wheebox: Wheebox
       if (active.id === "vcamp") return <div className="vp-scroll"><VcampPanel /></div>;
       if (active.id === "cohort") return <div className="vp-scroll"><CohortPanel /></div>;
       if (active.id === "campaigns") return <div className="vp-scroll"><CampaignsPanel /></div>;
-      if (active.id === "calling") return <div className="vp-scroll"><CallingPanel page={(active.page ?? "data") as CallingPage} /></div>;
+      // Calling is admin-only (not in a Growth member's menu; the database refuses them too)
+      if (active.id === "calling" && staff) return <div className="vp-scroll"><CallingPanel page={(active.page ?? "data") as CallingPage} /></div>;
       if (active.id === "ads" || active.id === "infl") {
         const ch = active.id === "ads" ? "ads" : "influencers";
         return <div className="vp-scroll"><MarketingPanel key={`${ch}-${active.page}`} channel={ch} page={(active.page ?? "listing") as MarketingPage} /></div>;
@@ -271,7 +279,7 @@ export function VsatAdminPanel({ wheebox, staff, vsatRoles }: { wheebox: Wheebox
       <div className="vp-app">
         <aside className={`vp-rail${drawer ? " open" : ""}`} id="vp-rail" ref={railRef} tabIndex={-1} aria-label="VSAT admin menu">
           <div className="vp-brand"><Image src="/vedam-logo-dark.png" alt="Vedam School of Technology" width={118} height={42} className="vp-logo" priority /></div>
-          {staff && (
+          {layout.showSwitch && (
             <div className="vp-pills">
               <button className={panel === "vsat" ? "on" : ""} onClick={() => switchPanel("vsat")}>VSAT</button>
               <button className={panel === "growth" ? "on" : ""} onClick={() => switchPanel("growth")}>Growth</button>
