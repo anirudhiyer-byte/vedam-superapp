@@ -1,5 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { sendReferralInvites } from "./send";
+
+// the TrustSignal template list (which WABA each template lives in) — never fetched for real in tests
+const tpl = vi.hoisted(() => ({
+  list: vi.fn(async () => ({
+    ok: true, status: 200, url: "x",
+    data: { templates: [{ name: "vedam_referral_invite_v1", status: "APPROVED", waba_id: "2005071317139500" }] },
+  })),
+}));
+vi.mock("@/lib/whatsapp/client", () => ({
+  waListTemplates: tpl.list,
+  waSendSingle: vi.fn(async () => { throw new Error("tests inject their own WhatsApp sender"); }),
+}));
+
+import { sendReferralInvites, wabaByTemplate } from "./send";
 
 const ID = "63116b7a-bc8c-4f8c-9a97-51801d4746aa";
 const ID2 = "73116b7a-bc8c-4f8c-9a97-51801d4746ab";
@@ -109,5 +122,62 @@ describe("sendReferralInvites", () => {
     expect(f.calls[0].p).toEqual({ limit: 1, invite_ids: [ID] });
     const bad = { rpc: vi.fn(async () => ({ data: null, error: { code: "42501", message: "permission denied" } })), from: vi.fn() };
     await expect(sendReferralInvites(bad as never, { site: "x" }, { deliver: deliverOk, wa: waOk })).rejects.toThrow("referral_send_claim: 42501");
+  });
+
+  it("sends WhatsApp from the template's own WABA, fetching the template list once per run", async () => {
+    const f = fakeDb({ ok: true, mode: "live", jobs: [JOB, { ...JOB, id: ID2 }] });
+    await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: waOk });
+    expect(tpl.list).toHaveBeenCalledTimes(1);
+    expect(waOk).toHaveBeenCalledTimes(2);
+    for (const c of waOk.mock.calls) expect((c[0] as { wabaId?: string }).wabaId).toBe("2005071317139500");
+  });
+
+  it("no WhatsApp job in the run → the template list is not fetched", async () => {
+    const f = fakeDb({ ok: true, mode: "live", jobs: [{ ...JOB, phone: null }] });
+    await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: waOk });
+    expect(tpl.list).not.toHaveBeenCalled();
+  });
+
+  it("template list down or failing → still sends, from the default number (no WABA)", async () => {
+    for (const templates of [
+      vi.fn(async () => ({ ok: false, status: 500, url: "x", data: {} })),
+      vi.fn(async () => { throw new Error("network"); }),
+    ]) {
+      vi.clearAllMocks();
+      const f = fakeDb({ ok: true, mode: "live", jobs: [JOB] });
+      const out = await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: waOk, templates: templates as never });
+      expect(out).toMatchObject({ sent: 1, failed: 0 });
+      expect((waOk.mock.calls[0][0] as { wabaId?: string }).wabaId).toBeUndefined();
+    }
+  });
+
+  it("TrustSignal's own error code is kept in the invite's error (e.g. 114 = invalid sender)", async () => {
+    const f = fakeDb({ ok: true, mode: "live", jobs: [{ ...JOB, email: null }] });
+    const wa114 = vi.fn(async () => ({
+      ok: false, status: 400, url: "x",
+      data: { errors: [{ code: "114", codeMsg: "INVALID_SENDERID", message: "invalid sender id 9198..." }], success: false },
+    }));
+    await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: wa114 });
+    const done = f.calls.find((c) => c.fn === "referral_send_done")!.p;
+    expect(done).toEqual({ id: ID, claimed_at: JOB.claimed_at, sent: [], failed: ["whatsapp"], error: "whatsapp_http_400_114" });
+  });
+});
+
+describe("wabaByTemplate", () => {
+  it("maps APPROVED templates to their WABA; skips unapproved, malformed and ambiguous names", () => {
+    const m = wabaByTemplate({ templates: [
+      { name: "a", status: "APPROVED", waba_id: "W1" },
+      { name: "b", status: "In_review", waba_id: "W1" },
+      { name: "c", status: "APPROVED", waba_id: "W1" },
+      { name: "c", status: "APPROVED", waba_id: "W2" },   // same name approved in two WABAs → not guessed
+      { name: "d", status: "approved", waba_id: "W2" },
+      { name: "d", status: "APPROVED", waba_id: "W2" },   // duplicate in the same WABA is fine
+      { name: "e", status: "APPROVED", waba_id: "W1" },
+      { name: "e", status: "failed", waba_id: "W2" },     // a failed copy elsewhere doesn't count
+      { name: "f", status: "APPROVED" }, null, "x", { status: "APPROVED", waba_id: "W1" },
+    ] });
+    expect([...m.entries()]).toEqual([["a", "W1"], ["d", "W2"], ["e", "W1"]]);
+    expect(wabaByTemplate(null).size).toBe(0);
+    expect(wabaByTemplate({ templates: "nope" }).size).toBe(0);
   });
 });

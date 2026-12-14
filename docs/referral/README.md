@@ -75,8 +75,18 @@ Until Phase 4, a referral code does **not** work at checkout (existing coupon co
 
 - The invite row is the queue. A cron (`/api/cron/referral-send`, every 5 minutes) claims up to 50 invites
   (`referral_send_claim`, skip locked), sends, and records the result (`referral_send_done`).
+- **Vercel runs crons on production only.** On staging, call the route by hand with the Preview `CRON_SECRET`
+  (never paste the secret into chat or a file), e.g. from the browser console on the staging site:
+  `fetch('/api/cron/referral-send', { headers: { Authorization: 'Bearer ' + prompt('CRON_SECRET') } }).then(async r => console.log(r.status, await r.text()))`
 - E-mail: SMTP2GO through `deliverEmail` (kind `referral_invite`: the unsubscribe link is added and an e-mail
   opt-out is respected). WhatsApp: TrustSignal, only with an approved template; a STOP reply opts the number out.
+- WhatsApp goes out from the number of the template's WABA: the sender looks the template up in TrustSignal's
+  template list (once per run, cached 5 minutes) and passes its WABA, so `TRUSTSIGNAL_SENDER_<wabaId>` decides
+  the number (as in the admin broadcast). If the list can't be read, or the name is approved in two WABAs, the
+  default `TRUSTSIGNAL_SENDER` is used. `vedam_referral_invite` lives in WABA `2005071317139500`, which sends from
+  `+918796767983`: that env var must exist in the environment that sends (Preview: added 14 Dec 2026).
+- A failed WhatsApp send records TrustSignal's code in the invite's `last_send_error`, e.g. `whatsapp_http_400_114`
+  (114 = invalid sender: the WABA's number is missing or wrong in the env).
 - Each invite gets up to 5 tries; a failed channel is retried after 5 minutes, a channel that went out is never
   sent again; a try stuck for 10 minutes is taken back.
 - An invite that can reach no one (every contact opted out, or 5 failed tries) is closed as **Not sent**: its
@@ -130,7 +140,8 @@ Campus students are matched by their **verified login e-mail** against `referral
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`.
 Rollbacks, newest first: `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
-nothing until `referral_send` is set.
+nothing until `referral_send` is set. Before switching it on, check that **Production** has
+`TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).
 Instant stop without a deploy: set `referral_live` to `off`.
 
 Old portal (D10), on the same day the referral is switched on in production — done by the team, outside this repo:

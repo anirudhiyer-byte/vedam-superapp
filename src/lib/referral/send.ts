@@ -1,10 +1,11 @@
 /**
- * Referral · Phase 3 · send claimed invites (server only: the /api/cron/referral-send job, every 5 minutes).
+ * Referral · Phase 3 · send claimed invites (server only: the /api/cron/referral-send job, every 5 minutes on
+ * production; on staging Vercel runs no crons, so the route is called by hand with the Preview CRON_SECRET).
  *
  *   referral_send_claim  → up to `limit` invites (0235; the database decides who may get what, test vs live,
  *                          opt-outs, expiry, blocked referrers)
  *   for each: e-mail through deliverEmail (SMTP2GO, unsubscribe + opt-out built in) and WhatsApp through
- *             TrustSignal (approved template only)
+ *             TrustSignal (approved template only, sent from the number of the template's WABA)
  *   referral_send_done   → which channels went out / failed; a failed channel is retried later, never a sent one
  *
  * Nothing here decides eligibility. Errors never escape: the next cron run picks up whatever is left.
@@ -12,20 +13,50 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverEmail } from "@/lib/email/deliver";
-import { waSendSingle } from "@/lib/whatsapp/client";
+import { waListTemplates, waSendSingle } from "@/lib/whatsapp/client";
 import { vsatSender } from "@/lib/vsat/sender";
 import { emailHtml, emailSubject, parseSendJob, waBodyvar, type SendJob } from "@/lib/referral/messages";
 
 type Deliver = typeof deliverEmail;
 type WaSend = typeof waSendSingle;
-export type SendDeps = { deliver?: Deliver; wa?: WaSend };
+type WaTemplates = typeof waListTemplates;
+export type SendDeps = { deliver?: Deliver; wa?: WaSend; templates?: WaTemplates };
 export type SendSummary = { mode: string; jobs: number; sent: number; failed: number; bad: number };
 
 /** A short, code-like reason for the invite row (no addresses, no provider text). */
 const reason = (channel: "email" | "whatsapp", detail: string | number): string =>
   `${channel}_${String(detail).toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 40)}`;
 
-async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Required<SendDeps>) {
+/**
+ * Template name -> the WABA (WhatsApp account) it is APPROVED under, from TrustSignal's template list.
+ * The WABA picks the sender number (TRUSTSIGNAL_SENDER_<wabaId>, see whatsapp/client.ts), the same way
+ * the admin broadcast does it. A name APPROVED under two different WABAs is left out: we don't guess the number.
+ */
+export function wabaByTemplate(list: unknown): Map<string, string> {
+  const data = (list ?? {}) as { templates?: unknown };
+  const seen = new Map<string, string | null>();
+  for (const t of Array.isArray(data.templates) ? data.templates : []) {
+    const r = (t ?? {}) as { name?: unknown; status?: unknown; waba_id?: unknown };
+    if (typeof r.name !== "string" || typeof r.waba_id !== "string" || !r.waba_id) continue;
+    if (String(r.status ?? "").toUpperCase() !== "APPROVED") continue;
+    const prev = seen.get(r.name);
+    seen.set(r.name, prev === undefined || prev === r.waba_id ? r.waba_id : null);
+  }
+  const out = new Map<string, string>();
+  for (const [name, waba] of seen) if (waba) out.set(name, waba);
+  return out;
+}
+
+/** TrustSignal's own error code (e.g. 114 = invalid sender), if the response has one. */
+function providerCode(data: unknown): string | null {
+  const errs = (data as { errors?: { code?: unknown }[] } | null)?.errors;
+  const code = Array.isArray(errs) ? errs[0]?.code : undefined;
+  return typeof code === "string" || typeof code === "number" ? String(code) : null;
+}
+
+type WaCtx = { wabaFor: (template: string) => Promise<string | undefined> };
+
+async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Required<SendDeps>, ctx: WaCtx) {
   const sent: ("email" | "whatsapp")[] = [];
   const failed: ("email" | "whatsapp")[] = [];
   const errors: string[] = [];
@@ -52,10 +83,15 @@ async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Req
 
   if (job.phone && job.waTemplate) {
     try {
-      const res = await deps.wa({ to: job.phone, templateId: job.waTemplate, messageType: "text", sample: { bodyvar: waBodyvar(job, site) } });
+      const wabaId = await ctx.wabaFor(job.waTemplate);
+      const res = await deps.wa({ to: job.phone, templateId: job.waTemplate, messageType: "text", wabaId, sample: { bodyvar: waBodyvar(job, site) } });
       const d = (res.data ?? {}) as { transaction_id?: string; cost?: number };
       if (res.ok) sent.push("whatsapp");
-      else { failed.push("whatsapp"); errors.push(reason("whatsapp", `http_${res.status}`)); }
+      else {
+        failed.push("whatsapp");
+        const code = providerCode(res.data);
+        errors.push(reason("whatsapp", code ? `http_${res.status}_${code}` : `http_${res.status}`));
+      }
       try {
         // same log as every other WhatsApp send (delivery receipts come back through /api/whatsapp/webhook)
         await db.from("whatsapp_sends").insert({
@@ -90,7 +126,18 @@ export async function sendReferralInvites(
   if (error) throw new Error(`referral_send_claim: ${String(error.code ?? "error")}`);
   const res = (data ?? {}) as { ok?: boolean; mode?: string; jobs?: unknown[] };
   out.mode = typeof res.mode === "string" ? res.mode : "off";
-  const full: Required<SendDeps> = { deliver: deps.deliver ?? deliverEmail, wa: deps.wa ?? waSendSingle };
+  const full: Required<SendDeps> = { deliver: deps.deliver ?? deliverEmail, wa: deps.wa ?? waSendSingle, templates: deps.templates ?? waListTemplates };
+
+  // the template list is fetched at most once per run, and only if a WhatsApp job needs it
+  let wabaMap: Promise<Map<string, string>> | null = null;
+  const ctx: WaCtx = {
+    wabaFor: async (template) => {
+      wabaMap ??= full.templates()
+        .then((r) => (r.ok ? wabaByTemplate(r.data) : new Map<string, string>()))
+        .catch(() => new Map<string, string>());
+      return (await wabaMap).get(template);
+    },
+  };
 
   for (const raw of Array.isArray(res.jobs) ? res.jobs : []) {
     out.jobs++;
@@ -104,7 +151,7 @@ export async function sendReferralInvites(
       }
       continue;
     }
-    const r = await sendOne(db, job, opts.site, full);
+    const r = await sendOne(db, job, opts.site, full, ctx);
     if (r.sent) out.sent++;
     if (r.failed) out.failed++;
   }
