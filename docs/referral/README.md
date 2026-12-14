@@ -1,6 +1,6 @@
 # Referral Program ("Refer a friend") — how it works and how it is protected
 
-Status: Phases 1–2 and Ma'am's decisions (0234) on staging only. Production: not released.
+Status: Phases 1–3 and Ma'am's decisions (0234) on staging only. Production: not released.
 Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026).
 
 ## Decisions (Ma'am, 14 Dec 2026)
@@ -19,13 +19,15 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Tables, settings, student + admin functions | `supabase/migrations/0231_referral_core.sql` |
 | Attempt limits, attempt log, stricter name rule, block lock | `supabase/migrations/0232_referral_hardening.sql` |
 | Ma'am's decisions: ₹800, "not yet paid" friend rule | `supabase/migrations/0234_referral_decisions.sql` |
+| Sending queue (claim / done), send settings, "not sent" | `supabase/migrations/0235_referral_sending.sql` |
+| The message (WhatsApp template + e-mail), sender, cron | `src/lib/referral/messages.ts`, `src/lib/referral/send.ts`, `src/app/api/cron/referral-send/route.ts` |
 | Invite API (CSRF, per-IP limit, runs as the user) | `src/app/api/referral/invite/route.ts` |
 | Result codes, input rules, answer parsing (pure, unit-tested) | `src/lib/referral/` |
 | Dashboard card (hidden unless the person may refer) | `src/components/referral/refer-friend-card.tsx` |
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
 
-Not built yet: sending the WhatsApp / e-mail (Phase 3), the friend's link and checkout (Phase 4),
-credit on payment and rewards (Phase 5), admin pages (Phase 6). Until Phase 3, an invite stays "Sending".
+Not built yet: the friend's link `/r/<token>` and checkout (Phase 4), credit on payment and rewards (Phase 5),
+admin pages (Phase 6). Until Phase 4 the link in the message opens a 404, so keep `referral_send` on `off` or `test`.
 Until Phase 4, a referral code does **not** work at checkout (existing coupon code reads `coupon_type = 'vsat'` only).
 
 ## Rules that must not be broken
@@ -64,6 +66,48 @@ Until Phase 4, a referral code does **not** work at checkout (existing coupon co
 | Markup in a friend's name shown on a page | Refused on input; rendered as text only (render test). |
 | Flooding with junk tokens | Per-IP limit runs before the login check; limiter failure → 503 (fail closed). |
 | Blocking a referrer while they create an invite | Same advisory lock in both paths (0232). |
+| A name with a link or markup inside Vedam's message | Friend's and referrer's names re-checked with the same rule when the message is built (`safeName`); a failing name becomes "there" / "Your friend"; everything HTML-escaped in the e-mail. Referrer name is also checked in the database (`referral__display_name`). |
+| Messaging someone who said stop | WhatsApp STOP and e-mail unsubscribe are honoured before every send; an invite whose every contact opted out is closed. |
+| The same message sent twice | Claim with skip locked; only the claim holder (same `claimed_at`) can finish it; a channel that went out is never retried. |
+| Invite link or coupon code in logs | Never logged; only the friend's message carries them. |
+
+## Sending the invite (Phase 3, migration 0235)
+
+- The invite row is the queue. A cron (`/api/cron/referral-send`, every 5 minutes) claims up to 50 invites
+  (`referral_send_claim`, skip locked), sends, and records the result (`referral_send_done`).
+- E-mail: SMTP2GO through `deliverEmail` (kind `referral_invite`: the unsubscribe link is added and an e-mail
+  opt-out is respected). WhatsApp: TrustSignal, only with an approved template; a STOP reply opts the number out.
+- Each invite gets up to 5 tries; a failed channel is retried after 5 minutes, a channel that went out is never
+  sent again; a try stuck for 10 minutes is taken back.
+- An invite that can reach no one (every contact opted out, or 5 failed tries) is closed as **Not sent**: its
+  coupon is switched off and the friend and the referrer's limits are free again.
+- Expired or cancelled invites, and invites of a blocked referrer, are never sent.
+- The invite route does not send by itself (its service-role key stays limited to the limiter and the attempt log).
+
+Settings (admin, `referral_admin_setting_set`; `none` clears a value):
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `referral_send` | `off` · `test` (only to the test e-mail / phone) · `live` (to the friend) | `off` |
+| `referral_wa_template` | approved TrustSignal template name | none (WhatsApp skipped, e-mail still goes) |
+| `referral_test_email` / `referral_test_phone` | where `test` mode sends | none |
+
+```sql
+-- as an admin, on staging: send every new invite to yourself only
+select public.referral_admin_setting_set('{"key":"referral_test_email","value":"you@vedam.org"}');
+select public.referral_admin_setting_set('{"key":"referral_send","value":"test"}');
+```
+
+WhatsApp template to submit (category **MARKETING**, language `en`; the text and samples are `WA_TEMPLATE` in
+`src/lib/referral/messages.ts`; variables in this order):
+
+> Hi {{1}}, {{2}} has referred you to Vedam School of Technology for its CS & AI program. You get {{3}} off the
+> VSAT fee with your personal code {{4}}. Claim it here: {{5}}
+>
+> This offer is only for you and ends on {{6}}. Reply STOP to opt out.
+
+1 friend's name · 2 referrer's name · 3 discount (₹800) · 4 code · 5 personal link · 6 end time (IST).
+Once approved, set `referral_wa_template` to its name.
 
 ## Switching it on (staging first; production only with the owner's OK)
 
@@ -79,12 +123,14 @@ Campus students are matched by their **verified login e-mail** against `referral
 
 - Unit + route + render: `pnpm exec vitest run src/lib/referral src/app/api/referral src/components/referral`
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
-  `supabase/tests/referral_decisions.test.sql`
+  `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`
 
 ## Production release (later, in one step)
 
-Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`.
-Rollbacks, newest first: `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`, `0231_referral_core_down.sql`.
+Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`.
+Rollbacks, newest first: `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
+nothing until `referral_send` is set.
 Instant stop without a deploy: set `referral_live` to `off`.
 
 Old portal (D10), on the same day the referral is switched on in production — done by the team, outside this repo:

@@ -19,6 +19,10 @@
     {
       "path": "/api/cron/vsat-interviews",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/referral-send",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

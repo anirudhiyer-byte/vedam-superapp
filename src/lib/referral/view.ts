@@ -52,7 +52,7 @@ export function invitesLeft(s: MyStatus): number {
   return Math.max(0, Math.min(s.dailyCap - s.invitesToday, s.liveCap - s.liveInvites));
 }
 
-export const INVITE_STATUSES = ["created", "sent", "opened", "signed_up", "paid", "enrolled", "expired", "cancelled"] as const;
+export const INVITE_STATUSES = ["created", "sent", "opened", "signed_up", "paid", "enrolled", "expired", "cancelled", "not_sent"] as const;
 export type InviteStatus = (typeof INVITE_STATUSES)[number];
 const LIVE: readonly InviteStatus[] = ["created", "sent", "opened", "signed_up"];
 export const isLive = (s: InviteStatus): boolean => LIVE.includes(s);
@@ -106,6 +106,7 @@ export function statusLabel(s: InviteStatus): { text: string; tone: Tone } {
     case "enrolled": return { text: "Enrolled", tone: "good" };
     case "expired": return { text: "Expired", tone: "muted" };
     case "cancelled": return { text: "Cancelled", tone: "muted" };
+    case "not_sent": return { text: "Not sent", tone: "muted" }; // 0235: could not reach the friend (opted out / failed)
   }
 }
 
