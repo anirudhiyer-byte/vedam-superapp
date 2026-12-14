@@ -19,6 +19,7 @@
     "@sentry/nextjs": "^10.75.2",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.0",
+    "@telecmi/piopiyjs": "0.26.7",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "google-auth-library": "^9.15.0",
@@ -55,7 +56,8 @@
   },
   "pnpm": {
     "overrides": {
-      "dompurify@>=3.4.4 <3.4.17": ">=3.4.17"
+      "dompurify@>=3.4.4 <3.4.17": ">=3.4.17",
+      "@telecmi/piopiyjs>jssip": "3.13.6"
     }
   }
 }

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { DarkSelect } from "@/components/admin/dark-select";
+import { SoftphoneBar, useSoftphone } from "@/components/caller/softphone";
 
 /**
  * Calling Console — the caller's own surface. Shows ONLY leads assigned to the
@@ -73,6 +74,7 @@ function Queue({ supabase }: { supabase: ReturnType<typeof createClient> }) {
   const [call, setCall] = useState<Record<string, { state: "ringing" | "done" | "err"; msg?: string }>>({});
   const [openCalls, setOpenCalls] = useState<string | null>(null);
   const LIMIT = 50;
+  const sp = useSoftphone(tele);
 
   useEffect(() => { let on = true; void supabase.rpc("calling_telecmi_on").then(({ data }) => { if (on) setTele(data === true); }); return () => { on = false; }; }, [supabase]);
 
@@ -83,6 +85,14 @@ function Queue({ supabase }: { supabase: ReturnType<typeof createClient> }) {
     TELEPHONY_REJECTED: "The phone system rejected the call. Check your TeleCMI setup.", TELEPHONY_UNREACHABLE: "Couldn't reach the phone system.",
   };
   async function placeCall(id: string) {
+    const fail = (msg: string) => setCall((c) => ({ ...c, [id]: { state: "err", msg } }));
+    // Web call: TeleCMI rings this browser first, so the browser phone must be signed in and the mic allowed.
+    if (sp.phase !== "off") {
+      if (sp.phase !== "ready") { fail("Your browser phone isn't connected yet — see the bar above."); return; }
+      if (sp.line !== "idle") { fail("Finish the current call first."); return; }
+      if (!(await sp.prepare())) { fail("Allow microphone access in your browser to call from here."); return; }
+      sp.expectCall();
+    }
     setCall((c) => ({ ...c, [id]: { state: "ringing" } }));
     try {
       const res = await fetch("/api/calling/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lead_id: id }) });
@@ -91,10 +101,12 @@ function Queue({ supabase }: { supabase: ReturnType<typeof createClient> }) {
         setCall((c) => ({ ...c, [id]: { state: "done", msg: d.mode === "softphone" ? "Ringing in your browser…" : "Ringing your phone…" } }));
         setTimeout(() => void load(), 2000);
       } else {
-        setCall((c) => ({ ...c, [id]: { state: "err", msg: CALL_ERR[d.code ?? ""] ?? "Couldn't start the call." } }));
+        sp.cancelExpect();
+        fail(CALL_ERR[d.code ?? ""] ?? "Couldn't start the call.");
       }
     } catch {
-      setCall((c) => ({ ...c, [id]: { state: "err", msg: "Network error — try again." } }));
+      sp.cancelExpect();
+      fail("Network error — try again.");
     }
   }
 
@@ -136,6 +148,7 @@ function Queue({ supabase }: { supabase: ReturnType<typeof createClient> }) {
   return (
     <div className="cc-page">
       {err && <div className="cc-err" onClick={() => setErr(null)}>{err} · dismiss</div>}
+      <SoftphoneBar sp={sp} />
       <div className="cc-bar">
         <form className="cc-search" onSubmit={(e) => { e.preventDefault(); setPage(0); setQ(search); }}>
           <input placeholder="Search name / phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -352,6 +365,16 @@ const CSS = `
 .cc-calls-t{border:1px solid var(--line);background:rgba(130,150,255,.06);color:var(--mut);border-radius:10px;padding:9px 12px;font-size:12px;cursor:pointer;height:36px}
 .cc-callmsg{font-size:12px;padding:6px 10px;border-radius:8px;margin-top:2px}
 .cc-callmsg.ringing,.cc-callmsg.done{background:rgba(52,226,176,.1);border:1px solid rgba(52,226,176,.28);color:var(--green)}
+.cc-sp{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:12.5px;padding:8px 12px;border-radius:10px;margin-bottom:10px;border:1px solid var(--line);background:rgba(130,150,255,.06);color:var(--mut)}
+.cc-sp-dot{width:8px;height:8px;border-radius:50%;background:#f5c542}
+.cc-sp.ready{color:var(--green);border-color:rgba(52,226,176,.28);background:rgba(52,226,176,.08)}
+.cc-sp.ready .cc-sp-dot{background:var(--green)}
+.cc-sp.error{color:#ffd4dc;border-color:rgba(255,90,120,.35);background:rgba(255,90,120,.1)}
+.cc-sp.error .cc-sp-dot{background:#ff5a78}
+.cc-sp button{border:1px solid var(--line);background:rgba(130,150,255,.1);color:inherit;border-radius:8px;padding:5px 11px;font-size:12px;cursor:pointer}
+.cc-sp button.ok{background:linear-gradient(90deg,#34e2b0,#22d3ee);color:#04101a;border:0;font-weight:700}
+.cc-sp button.no{background:rgba(255,90,120,.18);border-color:rgba(255,90,120,.4);color:#ffd4dc}
+.cc-sp-note{color:#ffd4dc}
 .cc-callmsg.err{background:rgba(255,90,120,.12);border:1px solid rgba(255,90,120,.35);color:#ffd4dc}
 .cc-ch{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:10px 12px;background:rgba(130,150,255,.04);border:1px solid var(--line);border-radius:10px}
 .cc-chrow{display:flex;align-items:center;gap:8px;font-size:12px}
