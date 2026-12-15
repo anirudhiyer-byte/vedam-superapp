@@ -105,6 +105,8 @@ export function NextLead({ supabase, onDisposed }: { supabase: Client; onDispose
   const src = sourceLine(lead?.source as Json | null);
   const notes = Array.isArray(lead?.notes) ? (lead?.notes as Json[]) : [];
   const out = form.outcome;
+  // an error goes away as soon as its field is changed
+  const clearErr = (k: string) => setFErr((e) => { if (!(k in e)) return e; const n = { ...e }; delete n[k]; return n; });
   const showCb = out === "callback" || out === "interested";
 
   return (
@@ -165,7 +167,7 @@ export function NextLead({ supabase, onDisposed }: { supabase: Client; onDispose
             <div className="nl-outs">
               {OUTCOMES.map((o) => (
                 <button type="button" key={o.value} title={o.hint} className={out === o.value ? "on" : ""}
-                  onClick={() => setForm((f) => ({ ...f, outcome: o.value, reason: o.value === "not_interested" ? f.reason : "", callbackLocal: o.value === "callback" || o.value === "interested" ? f.callbackLocal : "" }))}>
+                  onClick={() => { setFErr({}); setForm((f) => ({ ...f, outcome: o.value, reason: o.value === "not_interested" ? f.reason : "", callbackLocal: o.value === "callback" || o.value === "interested" ? f.callbackLocal : "" })); }}>
                   {o.label}
                 </button>
               ))}
@@ -173,19 +175,19 @@ export function NextLead({ supabase, onDisposed }: { supabase: Client; onDispose
             {fErr.outcome && <div className="nl-ferr">{fErr.outcome}</div>}
             {out === "not_interested" && (
               <div className="cc-ct"><label>Reason</label>
-                <DarkSelect value={form.reason} placeholder="Pick a reason" onChange={(v) => setForm((f) => ({ ...f, reason: v }))} options={NOT_INTERESTED_REASONS.map((r) => ({ value: r.value, label: r.label }))} />
+                <DarkSelect value={form.reason} placeholder="Pick a reason" onChange={(v) => { clearErr("reason"); setForm((f) => ({ ...f, reason: v })); }} options={NOT_INTERESTED_REASONS.map((r) => ({ value: r.value, label: r.label }))} />
                 {fErr.reason && <div className="nl-ferr">{fErr.reason}</div>}
               </div>
             )}
             {showCb && (
               <div className="cc-ct"><label>Callback (IST){out === "interested" ? " · optional" : ""}</label>
-                <input className="cc-dt" type="datetime-local" min={toIstLocal(new Date())} value={form.callbackLocal} onChange={(e) => setForm((f) => ({ ...f, callbackLocal: e.target.value }))} />
+                <input className="cc-dt" type="datetime-local" min={toIstLocal(new Date())} value={form.callbackLocal} onChange={(e) => { clearErr("callback_at"); setForm((f) => ({ ...f, callbackLocal: e.target.value })); }} />
                 {Number(lead.callback_count) > 0 && <span className="cc-mut">{str(lead.callback_count)} of 4 callbacks used</span>}
                 {fErr.callback_at && <div className="nl-ferr">{fErr.callback_at}</div>}
               </div>
             )}
             <div className="cc-ct cc-grow"><label>Note</label>
-              <textarea className="cc-rem nl-ta" maxLength={NOTE_MAX} value={form.note} placeholder="What did they say?" onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
+              <textarea className="cc-rem nl-ta" maxLength={NOTE_MAX} value={form.note} placeholder="What did they say?" onChange={(e) => { clearErr("note"); setForm((f) => ({ ...f, note: e.target.value })); }} />
               {fErr.note && <div className="nl-ferr">{fErr.note}</div>}
             </div>
             <button type="submit" className="cc-log nl-save" disabled={busy || !out}>{busy ? "Saving…" : "Save"}</button>
