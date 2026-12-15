@@ -284,8 +284,8 @@ export function PlanBar({ ids, planner, onDone, onSent }:
             <span className="text-sm text-vx-ink">
               Book {toSend.length} {planner.track.noun}{toSend.length === 1 ? "" : "s"}?{" "}
               {planner.track.key === "counselling"
-                // 0184 / 0186: online on the counsellor's Zoom link; offline is recorded only
-                ? "Online students get a calendar invite with their counsellor's Zoom link and emails; offline students are recorded only (no invite or email)."
+                // 0184 / 0186 / 0244: online on the counsellor's Zoom link (Google Meet when they have none); offline is recorded only
+                ? "Online students get a calendar invite with their counsellor's Zoom link (or a Google Meet if the counsellor has none) and emails; offline students are recorded only (no invite or email)."
                 : `Each one gets its own Google Meet and emails to the student and the ${planner.track.host}.`}
             </span>
             <button className={cx(vx.btn, vx.primary)} disabled={busy !== ""} onClick={() => void send()}>{busy === "send" ? "Sending…" : "Yes, send"}</button>

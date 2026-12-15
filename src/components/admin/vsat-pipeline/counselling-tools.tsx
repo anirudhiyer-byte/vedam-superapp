@@ -52,7 +52,7 @@ export function ModeBar({ ids, onDone }: { ids: string[]; onDone: () => void }) 
         {MODE_CHOICES.map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}
       </select>
       <button className={cx(vx.btn, vx.secondary)} disabled={busy} onClick={apply}>{busy ? "Saving…" : "Set mode"}</button>
-      <span className="text-xs text-vx-faint">For students who replied by email. Online students get the invite on their counsellor&apos;s Zoom link; for offline students, book the counsellor and the offline date to record it (no invite).</span>
+      <span className="text-xs text-vx-faint">For students who replied by email. Online students get the invite on their counsellor&apos;s Zoom link (or Google Meet if the counsellor has none); for offline students, book the counsellor and the offline date to record it (no invite).</span>
       {msg && <p className="w-full text-vx-ink" role="status">{msg}</p>}
     </div>
   );
@@ -148,7 +148,7 @@ export function CounsellingSetup({ admin }: { admin: boolean }) {
       <button type="button" className="flex w-full items-center justify-between gap-3 text-left" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span>
           <span className="block text-sm font-semibold text-vx-ink">Zoom links &amp; offline dates</span>
-          <span className="block text-xs text-vx-faint">Online counselling runs on each counsellor&apos;s own Zoom link. The PI-cleared email lists the offline dates of the student&apos;s campus.</span>
+          <span className="block text-xs text-vx-faint">Online counselling runs on each counsellor&apos;s own Zoom link, or on Google Meet if they have none. The PI-cleared email lists the offline dates of the student&apos;s campus.</span>
         </span>
         <span className="text-xs text-vx-violet-t">{open ? "Hide" : "Show"}</span>
       </button>
@@ -194,7 +194,7 @@ function ZoomLinks({ admin }: { admin: boolean }) {
   return (
     <div>
       <h3 className="text-[13px] font-semibold text-vx-ink">Zoom link per counsellor</h3>
-      <p className="mb-2 text-xs text-vx-faint">{admin ? "Paste each counsellor's personal Zoom meeting link. Leave it empty and save to remove it." : "Admins add or change these links."} A counsellor without a link can&apos;t be booked for online counselling.</p>
+      <p className="mb-2 text-xs text-vx-faint">{admin ? "Paste each counsellor's personal Zoom meeting link. Leave it empty and save to remove it." : "Admins add or change these links."} A counsellor without a Zoom link gets a new Google Meet for each online session, in the calendar invite.</p>
       {err && <p role="alert" className={vx.error}>{err}</p>}
       {rows === null && <p className={vx.note}>Loading…</p>}
       {rows && rows.length === 0 && !err && <p className={vx.note}>No active counsellors. Add them under Team.</p>}

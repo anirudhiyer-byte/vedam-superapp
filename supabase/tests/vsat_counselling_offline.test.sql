@@ -164,9 +164,17 @@ begin
     t_det := t_det || r::text; t_pass := t_pass || coalesce(r->>'state' = 'open' and r->'meet_link' = 'null'::jsonb, false);
 
     -- ── G. online and not-chosen rules unchanged ──
-    r := pg_temp.call_as(adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', n1, 'counsellor_id', c2, 'slot_datetime', pg_temp.slot(7))));
-    t_name := t_name || text 'G online still needs the counsellor''s Zoom link (NO_ZOOM_LINK)';
-    t_det := t_det || coalesce(r->>'message', 'not refused'); t_pass := t_pass || coalesce(r->>'message' = 'NO_ZOOM_LINK', false);
+    -- 0244 (owner's decision, 15 Dec 2026): online with a counsellor without a Zoom link → Google Meet (was NO_ZOOM_LINK).
+    -- The booking is undone right after the check, so the steps below run on the same data as before.
+    begin
+      r := pg_temp.call_as(adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', n1, 'counsellor_id', c2, 'slot_datetime', pg_temp.slot(7))));
+      select * into ca from public.counselling_assignments x where x.application_id = n1;
+      raise exception using errcode = 'ZUNDO';
+    exception when sqlstate 'ZUNDO' then null;
+    end;
+    t_name := t_name || text 'G online with a counsellor without a Zoom link → Google Meet (0244; was NO_ZOOM_LINK)';
+    t_det := t_det || format('%s | mode=%s sync=%s', left(coalesce(r->>'message', 'ok'), 60), ca.meet_mode, ca.meet_sync);
+    t_pass := t_pass || coalesce(not (r ? 'sqlstate') and ca.meet_mode = 'auto' and ca.zoom_link is null and ca.meet_sync = 'pending', false);
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', n1, 'counsellor_id', c1, 'slot_datetime', pg_temp.slot(7))));
     select * into ca from public.counselling_assignments x where x.application_id = n1;
     t_name := t_name || text 'G online is still on the Zoom link with the calendar invite queued';

@@ -379,7 +379,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
       {panel === "couns" && manager && onOpenEvaluation && (
         <p className="text-[13px] text-vx-faint">
           Mode, booked sessions, feedback, scholarship and ARPU per VSAT are in{" "}
-          <button type="button" onClick={onOpenEvaluation} className={vx.link}>Counselling Evaluation</button>. Online students get an invite on their counsellor&apos;s Zoom link. For offline students, set the counsellor and the offline date and time the same way: it is recorded, with no invite or email.
+          <button type="button" onClick={onOpenEvaluation} className={vx.link}>Counselling Evaluation</button>. Online students get an invite on their counsellor&apos;s Zoom link, or a Google Meet if the counsellor has no Zoom link. For offline students, set the counsellor and the offline date and time the same way: it is recorded, with no invite or email.
         </p>
       )}
       {panel === "couns" && manager && <CounsellingSetup admin={roles.admin} />}
