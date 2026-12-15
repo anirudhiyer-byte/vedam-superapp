@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Link opens per IP per 10 minutes (a family on one Wi-Fi opening a few links is fine; a token-guessing script is not). */
-export const OPENS_PER_IP = 30;
+const OPENS_PER_IP = 30;
 
 function go(req: Request, cookie?: string): Response {
   const res = new Response(null, { status: 303, headers: { Location: new URL(REF_LANDING, req.url).toString() } });
