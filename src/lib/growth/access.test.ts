@@ -19,6 +19,12 @@ describe("growthMenuFor", () => {
     expect(m.flatMap((g) => g.items).some((i) => ADMIN_ONLY_GROWTH.has(i.id))).toBe(false);
   });
 
+  it("Growth members do not see the Referral Channel (admin only); admins do", () => {
+    const menu = [{ g: "Marketing channels", items: [{ id: "cons" }, { id: "referral" }] }];
+    expect(growthMenuFor(menu, false)[0].items.map((i) => i.id)).toEqual(["cons"]);
+    expect(growthMenuFor(menu, true)[0].items.map((i) => i.id)).toEqual(["cons", "referral"]);
+  });
+
   it("does not change the menu it was given", () => {
     growthMenuFor(MENU, false);
     expect(MENU[1].items).toHaveLength(3);
