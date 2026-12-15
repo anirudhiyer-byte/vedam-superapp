@@ -1,11 +1,12 @@
 /**
  * Who sees what in the VSAT admin panel's Growth side (migration 0237).
  * Admins see everything. Growth members see the Growth modules except Calling, which stays with
- * admins and callers (the calling_* functions refuse everyone else in the database anyway).
+ * admins and callers (the calling_* functions refuse everyone else in the database anyway), and the Referral
+ * Channel, which is admin only (owner's choice, 15 Dec 2026; the referral_admin_* functions refuse everyone else).
  */
 
 /** Growth menu items only admins see. */
-export const ADMIN_ONLY_GROWTH: ReadonlySet<string> = new Set(["calling"]);
+export const ADMIN_ONLY_GROWTH: ReadonlySet<string> = new Set(["calling", "referral"]);
 
 /** The Growth menu for this person: admins get every group; others lose the admin-only items (and any group left empty). */
 export function growthMenuFor<G extends { items: { id: string }[] }>(groups: G[], staff: boolean): G[] {

@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import {
+  adminError, attemptLabel, checkSetting, checkSlab, fmtInr, fmtInt, fmtWhen, funnelSteps, inviteStatusLabel, parseCampusPaste, pct,
+  perfKpis, rate, rewardActions, settingShown, slabRule, splitCsvLine, weekLabel, type Perf,
+} from "./admin";
+
+describe("adminError", () => {
+  it("turns database codes into fixed sentences, never echoing input", () => {
+    expect(adminError("forbidden")).toMatch(/Only admins/);
+    expect(adminError("bad_transition")).toMatch(/not allowed any more/);
+    expect(adminError("duplicate_slab")).toMatch(/already exists/);
+    expect(adminError("<script>")).toBe("Something went wrong. Please try again.");
+    expect(adminError(null)).toBe("Something went wrong. Please try again.");
+  });
+});
+
+describe("rewardActions — mirrors referral_admin_reward_set", () => {
+  it("earned → approve / cancel; approved → mark sent / cancel; sent and cancelled are final", () => {
+    expect(rewardActions("earned")).toEqual(["approved", "cancelled"]);
+    expect(rewardActions("approved")).toEqual(["sent", "cancelled"]);
+    expect(rewardActions("sent")).toEqual([]);
+    expect(rewardActions("cancelled")).toEqual([]);
+  });
+});
+
+describe("numbers", () => {
+  it("rate is null when there is nothing to divide by", () => {
+    expect(rate(1, 0)).toBeNull();
+    expect(rate(1, 4)).toBe(0.25);
+  });
+  it("pct shows one decimal only when needed", () => {
+    expect(pct(null)).toBe("—");
+    expect(pct(0)).toBe("0%");
+    expect(pct(0.25)).toBe("25%");
+    expect(pct(0.1234)).toBe("12.3%");
+    expect(pct(1 / 3)).toBe("33.3%");
+    expect(pct(Number.NaN)).toBe("—");
+  });
+  it("formats rupees and counts the Indian way", () => {
+    expect(fmtInr(150000)).toBe("₹1,50,000");
+    expect(fmtInt(1234567)).toBe("12,34,567");
+    expect(fmtInr(null)).toBe("—");
+  });
+});
+
+const PERF: Perf = {
+  ok: true, from: null, to: null,
+  funnel: { invites: 10, sent: 8, opened: 6, signed_up: 4, paid: 2, enrolled: 1, expired: 3, not_sent: 1, cancelled: 0 },
+  weekly: [], payments: { all_paid: 40, referral_paid: 2, weekly: [] },
+  rewards: { earned: 1, approved: 1, sent: 1, cancelled: 0, cost: 1000, paid_friends: 2, enrolled_friends: 0 },
+  attempts: [], lead_to_paid: { referrers: { leads: 10, paid: 5 }, others: { leads: 90, paid: 3 } },
+};
+
+describe("funnelSteps", () => {
+  it("each step has its share of invites and of the step before", () => {
+    const s = funnelSteps(PERF.funnel);
+    expect(s.map((x) => x.key)).toEqual(["invites", "sent", "opened", "signed_up", "paid", "enrolled"]);
+    expect(s[0].ofInvites).toBeNull();
+    expect(s[4]).toMatchObject({ n: 2, ofInvites: 0.2, ofPrev: 0.5 });
+  });
+  it("an empty funnel gives no rates (no divide by zero)", () => {
+    const s = funnelSteps({ invites: 0, sent: 0, opened: 0, signed_up: 0, paid: 0, enrolled: 0, expired: 0, not_sent: 0, cancelled: 0 });
+    expect(s.every((x) => x.ofInvites === null && x.ofPrev === null)).toBe(true);
+  });
+});
+
+describe("perfKpis — roadmap measures", () => {
+  it("works out the headline rates", () => {
+    const k = perfKpis(PERF);
+    expect(k.inviteToPaid).toBe(0.25);          // paid ÷ sent
+    expect(k.expiredShare).toBe(0.3);
+    expect(k.referralShare).toBe(0.05);         // 2 ÷ 40
+    expect(k.costPerPaid).toBe(500);
+    expect(k.costPerEnrolled).toBeNull();       // no enrolments yet
+    expect(k.leadToPaidReferrers).toBe(0.5);
+    expect(k.leadToPaidOthers).toBeCloseTo(0.0333, 3);
+    expect(k.leadToPaidAll).toBe(0.08);
+  });
+});
+
+describe("labels", () => {
+  it("statuses, slabs, attempt codes", () => {
+    expect(inviteStatusLabel("cancelled", "not_sent")).toBe("Not sent");
+    expect(inviteStatusLabel("signed_up")).toBe("Signed up");
+    expect(slabRule({ kind: "paid_milestone", threshold: 5 })).toBe("When paid friends reach 5");
+    expect(slabRule({ kind: "each_paid", threshold: null })).toBe("Each friend who pays");
+    expect(attemptLabel("SELF_REFERRAL")).toMatch(/themselves/);
+    expect(attemptLabel("SOMETHING_NEW")).toBe("SOMETHING_NEW");
+  });
+  it("weeks and times", () => {
+    expect(weekLabel("2026-12-14")).toBe("14 Dec – 20 Dec 2026");
+    expect(weekLabel("2026-12-28")).toBe("28 Dec – 3 Jan 2027");
+    expect(weekLabel("bad")).toBe("bad");
+    expect(fmtWhen(null)).toBe("—");
+    expect(fmtWhen("2026-12-15T10:10:00Z")).toMatch(/15 Dec 2026/);
+  });
+});
+
+describe("checkSetting", () => {
+  it("program switch and sending accept only their options", () => {
+    expect(checkSetting("referral_live", " Campus ")).toEqual({ ok: true, value: "campus" });
+    expect(checkSetting("referral_live", "maybe").ok).toBe(false);
+    expect(checkSetting("referral_send", "LIVE")).toEqual({ ok: true, value: "live" });
+  });
+  it("empty clears a template / test contact ('none')", () => {
+    expect(checkSetting("referral_wa_template", "")).toEqual({ ok: true, value: "none" });
+    expect(checkSetting("referral_test_email", " ")).toEqual({ ok: true, value: "none" });
+  });
+  it("template names, e-mails and phones are checked", () => {
+    expect(checkSetting("referral_paid_wa_template", "vedam_referral_friend_paid")).toEqual({ ok: true, value: "vedam_referral_friend_paid" });
+    expect(checkSetting("referral_wa_template", "bad name!").ok).toBe(false);
+    expect(checkSetting("referral_test_email", "You@Vedam.org")).toEqual({ ok: true, value: "you@vedam.org" });
+    expect(checkSetting("referral_test_email", "not-an-email").ok).toBe(false);
+    expect(checkSetting("referral_test_phone", "+91 99529 07339")).toEqual({ ok: true, value: "919952907339" });
+    expect(checkSetting("referral_test_phone", "12345").ok).toBe(false);
+  });
+  it("'none' shows as empty", () => {
+    expect(settingShown("none")).toBe("");
+    expect(settingShown("abc")).toBe("abc");
+  });
+});
+
+describe("splitCsvLine / parseCampusPaste", () => {
+  it("splits quoted cells and tab-separated paste", () => {
+    expect(splitCsvLine('a@x.com,"Sharma, Riya",Pune')).toEqual(["a@x.com", "Sharma, Riya", "Pune"]);
+    expect(splitCsvLine('a@x.com,"He said ""hi"""')).toEqual(["a@x.com", 'He said "hi"']);
+    expect(splitCsvLine("a@x.com\tRiya\tGurugram")).toEqual(["a@x.com", "Riya", "Gurugram"]);
+  });
+  it("plain lines: e-mail, name, campus; lower-cased; bad lines reported with their line number", () => {
+    const r = parseCampusPaste("Riya@Vedam.org, Riya Sharma, Pune\n\nnot-an-email\nAman@vedam.org");
+    expect(r.rows).toEqual([{ email: "riya@vedam.org", full_name: "Riya Sharma", campus: "Pune" }, { email: "aman@vedam.org" }]);
+    expect(r.bad).toEqual([{ line: 3, text: "not-an-email" }]);
+    expect(r.tooMany).toBe(false);
+  });
+  it("a header row picks the columns, in any order", () => {
+    const r = parseCampusPaste("Campus,Student Name,Email ID\nGurugram,Aman Gupta,aman@vedam.org");
+    expect(r.rows).toEqual([{ email: "aman@vedam.org", full_name: "Aman Gupta", campus: "Gurugram" }]);
+  });
+  it("a repeated e-mail keeps its last line and is counted", () => {
+    const r = parseCampusPaste("a@vedam.org,Old\nA@vedam.org,New");
+    expect(r.rows).toEqual([{ email: "a@vedam.org", full_name: "New" }]);
+    expect(r.dupes).toBe(1);
+  });
+  it("more than 5,000 students is flagged", () => {
+    const text = Array.from({ length: 5001 }, (_, i) => `s${i}@vedam.org`).join("\n");
+    expect(parseCampusPaste(text).tooMany).toBe(true);
+  });
+});
+
+describe("checkSlab", () => {
+  const base = { kind: "each_paid" as const, threshold: "", reward_label: "₹500 Amazon voucher", reward_value: "500", active: true };
+  it("builds the body the database expects", () => {
+    expect(checkSlab(base)).toEqual({ ok: true, body: { kind: "each_paid", reward_label: "₹500 Amazon voucher", active: true, reward_value: 500 } });
+    expect(checkSlab({ ...base, id: "x", kind: "paid_milestone", threshold: "5", reward_value: "₹2,000" }))
+      .toEqual({ ok: true, body: { id: "x", kind: "paid_milestone", reward_label: "₹500 Amazon voucher", active: true, threshold: 5, reward_value: 2000 } });
+  });
+  it("an empty value is allowed (gift without a price); a milestone needs its count", () => {
+    expect(checkSlab({ ...base, reward_value: "" })).toEqual({ ok: true, body: { kind: "each_paid", reward_label: "₹500 Amazon voucher", active: true } });
+    expect(checkSlab({ ...base, kind: "paid_milestone", threshold: "" }).ok).toBe(false);
+    expect(checkSlab({ ...base, kind: "paid_milestone", threshold: "0" }).ok).toBe(false);
+    expect(checkSlab({ ...base, reward_label: "  " }).ok).toBe(false);
+    expect(checkSlab({ ...base, reward_value: "-5" }).ok).toBe(false);
+  });
+});

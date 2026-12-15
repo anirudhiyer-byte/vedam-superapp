@@ -1,6 +1,6 @@
 # Referral Program ("Refer a friend") — how it works and how it is protected
 
-Status: Phases 1–3 and Ma'am's decisions (0234) on staging only. Production: not released.
+Status: Phases 1–6 and Ma'am's decisions (0234) on staging only. Production: not released.
 Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026).
 
 ## Decisions (Ma'am, 14 Dec 2026)
@@ -26,7 +26,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Dashboard card (hidden unless the person may refer) | `src/components/referral/refer-friend-card.tsx` |
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
 
-Not built yet: admin pages (Phase 6: rewards queue, slabs, switch, block).
+| Admin pages (Growth → Marketing channels → Referral Channel) | `src/components/admin/marketing/referral/`, `src/lib/referral/admin.ts`, `supabase/migrations/0240_referral_admin.sql` |
 
 ## Rules that must not be broken
 
@@ -132,7 +132,7 @@ Campus students are matched by their **verified login e-mail** against `referral
 - Unit + route + render: `pnpm exec vitest run src/lib/referral src/app/api/referral src/components/referral`
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
   `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
-  `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`
+  `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`, `supabase/tests/referral_admin.test.sql`
 
 ## The friend's link and the code at checkout (Phase 4, migration 0238)
 
@@ -177,11 +177,28 @@ Campus students are matched by their **verified login e-mail** against `referral
   `referral_paid_wa_template` is set to an approved template; text in `src/lib/referral/notify.ts` (`PAID_WA_TEMPLATE`).
 - The VSAT fee is non-refundable (0032), so there is no refund step.
 
+## Admin pages (Phase 6, migration 0240)
+
+VSAT Admin → Growth → Marketing channels → **Referral Channel**. **Admins only** (owner's choice, 15 Dec 2026): the menu item
+is hidden from Growth members (`ADMIN_ONLY_GROWTH` in `src/lib/growth/access.ts`) and every `referral_admin_*` function
+refuses non-admins in the database (42501).
+
+| Page | What it does | Database |
+| --- | --- | --- |
+| Referral Listing | One row per referrer: invites, open, signed up, paid, enrolled, expired, rewards, cost. Search / type / status filters, paging (100). "Invites" opens that referrer's invites. Block (cancels their open invites and switches off those coupons) / Unblock, with a reason | `referral_admin_referrers`, `referral_admin_invites`, `referral_admin_set_referrer` (0231 / 0232) |
+| Rewards Queue | Earned → Approve → Mark sent (note, e.g. voucher id), or Cancel (reason). Sent and cancelled are final. Shows the referrer's e-mail and phone to send the reward | `referral_admin_rewards` (0240 adds contact + kind), `referral_admin_reward_set` (0231) |
+| Referral Performance | Roadmap measures for a period (IST days; none = all time): invite funnel, invite-to-paid, expired unused, enrollments, referral share of all VSAT payments (and by week), reward cost per paid friend / enrollment, lead-to-paid for people who referred vs who did not, refused attempts and flagged payments by code. Staff / test accounts (`app__is_internal_email`) left out | `referral_admin_performance` (0240) |
+| Referral Settings | Program switch (off / campus / on), sending (off / test / live), WhatsApp template names, test e-mail / phone. Discount, hours, caps and rules shown read-only. Reward menu (add, edit, on / off). Campus-student list (paste from a sheet / CSV, search, remove) | `referral_admin_settings` / `_setting_set`, `referral_admin_slabs` / `_slab_save`, `referral_admin_campus_list` / `_import` / `_remove` (0231–0239) |
+
+Counting rules on Referral Performance: invites by the day they were made; payments by the day they were paid; rewards by
+the day they were earned; cost = approved + sent rewards. Successful events (`OK`, `PAID`, `ENROLLED`, `ALREADY_DONE`) are
+not listed as refused attempts. The Listing counts every invite as it stands (staff friends included).
+
 ## Production release (later, in one step)
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
-`0238_referral_friend_link`, `0239_referral_paid_rewards`.
-Rollbacks, newest first: `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`.
+Rollbacks, newest first: `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

@@ -8,6 +8,7 @@ import { CommunicationManager, CM_GROUPS, type CmPage } from "@/components/admin
 import { CallingPanel, type CallingPage } from "@/components/admin/calling/calling-panel";
 import { MarketingPanel, type MarketingPage } from "@/components/admin/marketing/marketing-panel";
 import { ConsultantsPanel } from "@/components/admin/marketing/consultants/consultants-panel";
+import { ReferralPanel, toReferralPage } from "@/components/admin/marketing/referral/referral-panel";
 import { TelegramPanel } from "@/components/admin/marketing/telegram/telegram-panel";
 import { VedantuPanel } from "@/components/admin/marketing/vedantu/vedantu-panel";
 import { SchoolConnectPanel } from "@/components/admin/marketing/schoolconnect/schoolconnect-panel";
@@ -65,6 +66,7 @@ const ICON: Record<string, string> = {
   tele: '<path d="M22 3L2 11l6 2 2 6 4-5 5 4z"/>',
   vedantu: '<polygon points="6 4 20 12 6 20 6 4"/>',
   schoolconnect: '<path d="M12 3L2 8l10 5 10-5-10-5z"/><path d="M6 10.5V15c0 1.6 2.7 3 6 3s6-1.4 6-3v-4.5"/><path d="M22 8v5"/>',
+  referral: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
   cons: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   pred: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-2 5-4 1 2-5z"/>',
   sprint: '<path d="M9 8l-5 4 5 4M15 8l5 4-5 4"/>',
@@ -139,6 +141,11 @@ const GROWTH: Group[] = [
     ] },
     { id: "cons", label: "Consultants Channel", icon: ICON.cons, live: true, sub: [
       { label: "Consultant Listing", page: "listing" }, { label: "Consultant Performance", page: "perf" },
+    ] },
+    // Referral Program Phase 6 (0240). Admin only: hidden from Growth members (ADMIN_ONLY_GROWTH), refused in the database.
+    { id: "referral", label: "Referral Channel", icon: ICON.referral, live: true, sub: [
+      { label: "Referral Listing", page: "listing" }, { label: "Rewards Queue", page: "rewards" },
+      { label: "Referral Performance", page: "perf" }, { label: "Referral Settings", page: "settings" },
     ] },
     { id: "pred", label: "College Predictor", icon: ICON.pred, live: true, file: "predictor.html", sub: [
       { label: "Cost & CPL Listing", page: "cost-listing" }, { label: "Cost & CPL Dashboard", page: "cost-dash" },
@@ -246,6 +253,7 @@ export function VsatAdminPanel({ wheebox, staff, growth, vsatRoles }: { wheebox:
       if (active.id === "vedantu") return <div className="vp-scroll"><VedantuPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
       if (active.id === "schoolconnect") return <div className="vp-scroll"><SchoolConnectPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
       if (active.id === "cons") return <div className="vp-scroll"><ConsultantsPanel key={active.page} page={active.page === "perf" ? "perf" : "listing"} /></div>;
+      if (active.id === "referral" && staff) return <div className="vp-scroll"><ReferralPanel key={active.page} page={toReferralPage(active.page)} /></div>;
       if (active.file) return <iframe title={active.title} src={`/growth/${active.file}#page=${active.page ?? ""}`} className="vp-frame" />;
       return <Placeholder title={active.title} kind="growth" />;
     }
