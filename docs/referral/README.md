@@ -26,9 +26,9 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Dashboard card (hidden unless the person may refer) | `src/components/referral/refer-friend-card.tsx` |
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
 
-Not built yet: the friend's link `/r/<token>` and checkout (Phase 4), credit on payment and rewards (Phase 5),
-admin pages (Phase 6). Until Phase 4 the link in the message opens a 404, so keep `referral_send` on `off` or `test`.
-Until Phase 4, a referral code does **not** work at checkout (existing coupon code reads `coupon_type = 'vsat'` only).
+Not built yet: credit on payment and rewards (Phase 5), admin pages (Phase 6). Until Phase 5 a paid referral code is
+not marked used (`vsat_coupon_increment_use` counts `coupon_type = 'vsat'` only); it stays safe because the code works
+only for its own friend, and a friend who has paid is refused.
 
 ## Rules that must not be broken
 
@@ -133,12 +133,40 @@ Campus students are matched by their **verified login e-mail** against `referral
 
 - Unit + route + render: `pnpm exec vitest run src/lib/referral src/app/api/referral src/components/referral`
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
-  `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`
+  `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
+  `supabase/tests/referral_friend_link.test.sql`
+
+## The friend's link and the code at checkout (Phase 4, migration 0238)
+
+- `one.vedam.org/r/<token>` (`src/app/r/[token]/route.ts`): checks the invite (`referral_link_open`, service role,
+  30 opens per IP per 10 minutes), stores **only the token** in an httpOnly cookie `vedam_ref` (Secure, SameSite=Lax,
+  ends with the invite) and sends the friend to `/apply?utm_source=referral&utm_medium=friend_invite&utm_campaign=vsat_referral`.
+  A dead or unknown link goes to the same page with no cookie, so nothing is revealed. Link previews (WhatsApp,
+  Telegram, crawlers) are not counted as "opened" and get no cookie.
+- Checkout (`vsat-quote` and `vsat-create-order`, shared rule in `src/lib/referral/checkout.ts`): a typed code is looked
+  up in the normal catalog first; an unknown code shaped `REFxxxxxxx` is tried as a referral code (30 tries per user per
+  hour). With nothing typed, the link cookie is used. Best-discount-wins is unchanged; a winning referral code is saved
+  as `discount_coupon = <code>`, `discount_source = referral_invite`.
+- Who may use a referral code is decided in the database (`referral_coupon_for`): the invite is live and its coupon
+  unused; the user is not the referrer and has not paid; and the invite is already theirs, OR their **verified** login
+  phone is the invited phone, OR their verified login e-mail is the invited e-mail, OR (e-mail-only invite opened
+  through its link) they are the first logged-in account. Then the invite is bound to them and becomes "signed up".
+- The payment card prefills the code, says who referred them and shows "Referral offer ends in …".
+- Messages from a preview deployment (staging) link to that deployment's own URL (`VERCEL_ENV` / `VERCEL_BRANCH_URL`);
+  production links to `NEXT_PUBLIC_SITE_URL` (one.vedam.org). Staging links sit behind Vercel's login.
+
+| Threat | Answer |
+| --- | --- |
+| Code posted on Reddit / in a group | Works only for the invited phone or e-mail (verified) — anyone else gets "sent to someone else" |
+| Guessing links or codes | 128-bit tokens; per-IP limit on links, per-user limit on pasted codes; the answer reveals nothing |
+| Stealing the code from the page | The browser holds only the token (httpOnly); the code is shown only to the matched friend |
+| Price from the browser | Amount always worked out on the server; unknown request keys are refused by the database |
 
 ## Production release (later, in one step)
 
-Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`.
-Rollbacks, newest first: `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
+`0238_referral_friend_link`.
+Rollbacks, newest first: `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
-import { readVsatMoneyFlags, computeVsatFee, fetchValidCoupon, isEarlyRegistrant } from "@/lib/payments/vsat-fee";
+import { readVsatMoneyFlags, computeVsatFee, isEarlyRegistrant } from "@/lib/payments/vsat-fee";
+import { resolveCheckoutCoupon } from "@/lib/referral/checkout";
+import { clearRefCookie } from "@/lib/referral/link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,17 +31,14 @@ export async function POST(req: Request) {
   const createdAt = (app as { created_at?: string } | null)?.created_at;
   const earlyReg = await isEarlyRegistrant(svc, u.user.id);
 
-  // optional manual coupon
-  const typed = (b.code ?? "").trim();
-  let couponInput = null, couponError: string | null = null;
-  if (typed) {
-    const look = await fetchValidCoupon(svc, typed);
-    if (look.ok) couponInput = look.coupon; else couponError = look.reason;
-  }
+  // optional manual coupon; with none typed, the referral link this browser opened (Phase 4, httpOnly cookie)
+  const typed = (typeof b.code === "string" ? b.code : "").trim();
+  const pick = await resolveCheckoutCoupon(svc, u.user.id, typed, req.headers.get("cookie"));
+  const couponInput = pick.coupon, couponError = pick.error;
 
   const fee = computeVsatFee({ fee: flags.fee, discount24h: flags.discount24h, applicantCreatedAt: createdAt, coupon: couponInput, earlyReg, earlyRegDiscount: flags.earlyRegDiscount });
 
-  return Response.json({
+  const res = Response.json({
     ok: true,
     base: fee.base, discount: fee.discount, net: fee.net,
     autoDiscount: fee.autoDiscount, couponDiscount: fee.couponDiscount,
@@ -50,7 +49,14 @@ export async function POST(req: Request) {
       applied: !!couponInput && fee.couponDiscount > 0,
       accepted: !!couponInput,
       extraOff: fee.couponDiscount,
-      error: couponError, // null when accepted; e.g. "not_found" | "expired" | "inactive" | "exhausted"
+      error: couponError, // null when accepted; e.g. "not_found" | "expired" | "inactive" | "exhausted" | "not_yours"
+    } : null,
+    // the friend's referral offer (only after the database matched this user to the invite): prefill + countdown
+    referral: pick.referral && pick.coupon ? {
+      code: pick.referral.code, amount: pick.referral.amount, expiresAt: pick.referral.expiresAt,
+      referrerName: pick.referral.referrerName, applied: fee.couponDiscount > 0,
     } : null,
   });
+  if (pick.clearCookie) res.headers.append("Set-Cookie", clearRefCookie);
+  return res;
 }
