@@ -171,9 +171,13 @@ export function OfferBox({ applicationId, stage, status, offer, canManage, onDon
         </div>
       )}
       {offer?.released_at && (
-        <a className={cx(vx.btn, vx.secondary, vx.sm, "inline-flex")} href={`/api/vsat/offer-letter?application_id=${encodeURIComponent(applicationId)}`}>
-          Download Acceptance Letter (PDF)
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {(["ol1", "ol2"] as const).map((k) => (
+            <a key={k} className={cx(vx.btn, vx.secondary, vx.sm, "inline-flex")} href={`/api/vsat/offer-letter?letter=${k}&application_id=${encodeURIComponent(applicationId)}`}>
+              {k === "ol1" ? "University Offer Letter (PDF)" : "Vedam Offer Letter (PDF)"}
+            </a>
+          ))}
+        </div>
       )}
       {confirm && (
         <div className="flex flex-wrap items-center gap-2">

@@ -85,22 +85,28 @@ describe("sendOfferNotices", () => {
   });
 });
 
-describe("sendOfferNotices · Acceptance Letter attached", () => {
-  it("attaches the letter (PDF named after the student), drawn from the campus settings", async () => {
+describe("sendOfferNotices · both offer letters attached (Early Intake)", () => {
+  it("attaches OL1 (university) and OL2 (Vedam), named as the approved samples", async () => {
     const sent: Record<string, unknown>[] = [];
     const seen: LetterInput[] = [];
     const { db } = fakeDb({ vsat_offer_notices_claim: [job], vsat_offer_notice_done: {} });
-    const config = { ...cfg(), campus: { gurugram: { programme_fee: "1800000", offer_days: 5 } } };
-    await sendOfferNotices(db, { site: SITE }, { config, deliver: async (o) => { sent.push(o); return { ok: true }; }, letter: async (i) => { seen.push(i); return "UERGLQ==" } });
-    expect(seen[0]).toEqual({ name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, programmeFee: "1800000", seatBlock: "50000", days: 5, dashboardLink: "https://one.vedam.org/apply/dashboard" });
-    expect(sent[0].attachments).toEqual([{ filename: "Acceptance_Letter_Ravi_b_K_b.pdf", content: "UERGLQ==", mimetype: "application/pdf" }]);
+    await sendOfferNotices(db, { site: SITE }, { config: cfg(), deliver: async (o) => { sent.push(o); return { ok: true }; }, letter: async (i) => { seen.push(i); return `PDF-${i.kind}` } });
+    expect(seen).toEqual([
+      { kind: "ol1", name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, releasedAt: "2026-11-23T10:00:00Z" },
+      { kind: "ol2", name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, releasedAt: "2026-11-23T10:00:00Z" },
+    ]);
+    expect(sent[0].attachments).toEqual([
+      { filename: "EarlyIntake_OL1_SU_Provisional_Offer_Ravi_b_K_b.pdf", content: "PDF-ol1", mimetype: "application/pdf" },
+      { filename: "EarlyIntake_OL2_Vedam_Provisional_Offer_Ravi_b_K_b.pdf", content: "PDF-ol2", mimetype: "application/pdf" },
+    ]);
   });
-  it("the real letter is a PDF (season fee when the settings have none)", async () => {
+  it("the real letters are PDFs", async () => {
     const sent: Record<string, unknown>[] = [];
     const { db } = fakeDb({ vsat_offer_notices_claim: [job], vsat_offer_notice_done: {} });
     await sendOfferNotices(db, { site: SITE }, { config: cfg(), deliver: async (o) => { sent.push(o); return { ok: true }; } });
-    const att = (sent[0].attachments as { content: string }[])[0];
-    expect(Buffer.from(att.content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+    const att = sent[0].attachments as { content: string }[];
+    expect(att).toHaveLength(2);
+    for (const a of att) expect(Buffer.from(a.content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
   }, 30_000);
   it("no campus → no email without its letter: failed, reason kept", async () => {
     let n = 0;
@@ -118,10 +124,10 @@ describe("sendOfferNotices · Acceptance Letter attached", () => {
     expect(r.failed).toBe(1);
     expect((calls.at(-1)!.args.p as { detail: { why: string } }).detail.why).toBe("letter_failed");
   });
-  it("letterInput: days from the release and deadline, else the campus days", () => {
-    expect(letterInput(job, cfg(), SITE)?.days).toBe(5);
-    expect(letterInput({ ...job, released_at: null }, { ...cfg(), campus: { gurugram: { programme_fee: null, offer_days: 2 } } }, SITE)).toMatchObject({ days: 2, programmeFee: 1800000 });
-    expect(letterInput({ ...job, student: { ...job.student, name: "  " } }, cfg(), SITE)?.name).toBe("Student");
+  it("letterInput: the student's name, campus, scholarship % and release time; nothing without a campus", () => {
+    expect(letterInput(job, "ol2")).toEqual({ kind: "ol2", name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, releasedAt: "2026-11-23T10:00:00Z" });
+    expect(letterInput({ ...job, student: { ...job.student, name: "  " } }, "ol1")?.name).toBe("Student");
+    expect(letterInput({ ...job, student: { ...job.student, campus: "Mumbai" } }, "ol1")).toBeNull();
   });
 });
 
