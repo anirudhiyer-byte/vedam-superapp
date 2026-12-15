@@ -28,6 +28,7 @@ export function ReferralRewards({ sb }: { sb: Client }) {
   const [ok, setOk] = useState("");
   const [tick, setTick] = useState(0);
   const [dlg, setDlg] = useState<Dlg>(null);
+  const [shownFor, setShownFor] = useState("");   // which tab + page the rows on screen belong to
 
   useEffect(() => setPage(0), [tab]);
   useEffect(() => {
@@ -37,16 +38,18 @@ export function ReferralRewards({ sb }: { sb: Client }) {
       if (!on) return;
       setLoading(false);
       if (r.error || !r.data) { setErr(r.error ?? "Could not load the rewards."); return; }
-      setErr(""); setData(r.data);
+      setErr(""); setData(r.data); setShownFor(`${tab}|${page}`);
     });
     return () => { on = false; };
   }, [sb, tab, page, tick]);
   useEffect(() => { if (!ok) return; const t = setTimeout(() => setOk(""), 4000); return () => clearTimeout(t); }, [ok]);
 
-  const rows = data?.rows ?? [];
-  const total = data?.total ?? 0;
+  // after a tab change, the old tab's rows are not shown (they would carry the wrong buttons) until the new ones arrive
+  const fresh = shownFor === `${tab}|${page}`;
+  const rows = fresh ? data?.rows ?? [] : [];
+  const total = fresh ? data?.total ?? 0 : 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
-  const first = data === null && loading;
+  const first = !fresh && loading;
   const done = (msg: string) => { setDlg(null); setOk(msg); setTick((t) => t + 1); };
 
   return (
@@ -83,7 +86,7 @@ export function ReferralRewards({ sb }: { sb: Client }) {
             </tr></thead>
             <tbody>
               {first && [0, 1, 2].map((i) => <tr key={i} className="vcn-skel" aria-hidden="true"><td colSpan={10}><i style={{ width: `${90 - i * 12}%` }} /></td></tr>)}
-              {data && rows.length === 0 && (
+              {data && fresh && rows.length === 0 && (
                 <tr><td className="msg" colSpan={10}><div className="vcn-empty"><b>No {REWARD_STATUS_LABEL[tab].toLowerCase()} rewards.</b>
                   <span>{tab === "earned" ? "New rewards appear here when a referred friend pays or enrolls." : "Nothing here yet."}</span></div></td></tr>
               )}
@@ -129,7 +132,7 @@ export function ReferralRewards({ sb }: { sb: Client }) {
       {dlg && (
         <ConfirmBox
           title={`${REWARD_ACTION_LABEL[dlg.to]}: ${dlg.w.reward_label}?`}
-          confirm={REWARD_ACTION_LABEL[dlg.to]} danger={dlg.to === "cancelled"} onClose={() => setDlg(null)}
+          confirm={dlg.to === "cancelled" ? "Cancel reward" : REWARD_ACTION_LABEL[dlg.to]} dismiss="Close" danger={dlg.to === "cancelled"} onClose={() => setDlg(null)}
           field={dlg.to === "sent" ? { label: "Note (e.g. voucher id, courier)", max: 500 }
             : dlg.to === "cancelled" ? { label: "Reason", required: true, max: 500 } : { label: "Note", max: 500 }}
           body={dlg.to === "approved" ? <>Approve <b>{dlg.w.reward_label}</b> ({fmtInr(dlg.w.reward_value)}) for <b>{dlg.w.referrer_name || dlg.w.referrer_code}</b>. Send it next, then mark it sent.</>

@@ -54,8 +54,8 @@ export function OkBanner({ msg, onClose }: { msg: string; onClose: () => void })
  * A confirm dialog with an optional text field (reason / note). onConfirm returns an error sentence, or null when done.
  * The text is sent as typed; the database trims it and cuts it to its limit.
  */
-export function ConfirmBox({ title, body, confirm, danger, field, onClose, onConfirm }: {
-  title: string; body: ReactNode; confirm: string; danger?: boolean;
+export function ConfirmBox({ title, body, confirm, dismiss = "Cancel", danger, field, onClose, onConfirm }: {
+  title: string; body: ReactNode; confirm: string; dismiss?: string; danger?: boolean;
   field?: { label: string; placeholder?: string; required?: boolean; max: number };
   onClose: () => void; onConfirm: (text: string) => Promise<string | null>;
 }) {
@@ -86,7 +86,7 @@ export function ConfirmBox({ title, body, confirm, danger, field, onClose, onCon
         )}
       </div>
       <div className="vcn-df">
-        <button type="button" className="vcn-cancel s" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="vcn-cancel s" onClick={onClose} disabled={busy}>{dismiss}</button>
         <button type="button" className={`vcn-go${danger ? " dan" : ""}`} onClick={() => void go()} disabled={busy}>
           {busy ? <><Icon n="loader" spin size="s" /> Saving…</> : confirm}
         </button>
