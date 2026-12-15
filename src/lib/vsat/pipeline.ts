@@ -192,6 +192,7 @@ const ERRORS: Record<string, string> = {
   MODE_NOT_CHOSEN: "The student hasn't chosen online or offline counselling yet. Set the mode first.",
   // not raised since 0186 (an offline session is recorded); kept for the 0186 rollback
   MODE_OFFLINE: "The student chose offline counselling: no online invite is sent. They come on an offline date.",
+  // not raised since 0244 (no Zoom link → Google Meet); kept for the 0244 rollback
   NO_ZOOM_LINK: "This counsellor has no Zoom link yet. An admin adds it under Counselling → Zoom links.",
   ALREADY_EXISTS: "That date is already on the list.",
   // Buckets (0188)

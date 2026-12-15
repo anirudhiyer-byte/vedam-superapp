@@ -237,4 +237,14 @@ describe("email text", () => {
     expect(noticeVars(i, j, "https://x.org").join_link).toBe("https://x.org/admin/vsat");
     expect(noticeVars(s, j, "https://x.org").name).toBe("Ravi");
   });
+  it("{{meeting_place}}: Zoom for a Zoom booking, Google Meet otherwise (0244)", () => {
+    const z = job({ meet_mode: "zoom", meet_link: "https://us06web.zoom.us/j/1?pwd=a" });
+    const m = job({ meet_mode: "auto" });
+    const [zs] = planNotices(z);
+    const [ms] = planNotices(m);
+    expect(noticeVars(zs, z, "https://x.org").meeting_place).toBe("Zoom");
+    expect(noticeVars(ms, m, "https://x.org").meeting_place).toBe("Google Meet");
+    expect(noticeVars(ms, job({ meet_mode: null }), "https://x.org").meeting_place).toBe("Google Meet");
+    expect(fillTemplate("<b>Where:</b> {{meeting_place}}", noticeVars(zs, z, "https://x.org"), "html")).toBe("<b>Where:</b> Zoom");
+  });
 });

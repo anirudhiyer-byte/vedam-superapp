@@ -437,6 +437,8 @@ export function noticeVars(n: PlannedNotice, job: NoticeJob, site: string): Reco
     old_time: istTimeRange(n.oldSlot, n.oldDuration),
     meet_link: meet,
     join_link: meet || (n.isStudent ? dashboard : panel),
+    // 0244: counselling is on the counsellor's Zoom link, or on Google Meet when they have none
+    meeting_place: job.meet_mode === "zoom" ? "Zoom" : "Google Meet",
     dashboard_link: dashboard,
     panel_link: panel,
   };
