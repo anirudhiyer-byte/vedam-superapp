@@ -614,6 +614,57 @@ function CallersManage({ supabase }: { supabase: Client }) {
 
       <TelecmiAgents supabase={supabase} />
       <QueueSettings supabase={supabase} />
+      <QueueAlerts supabase={supabase} />
+    </div>
+  );
+}
+
+/** Admin · callbacks the job handed back (migration 0243), newest first, read-only. */
+function QueueAlerts({ supabase }: { supabase: Client }) {
+  const [rows, setRows] = useState<Json[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true); setErr(null);
+    const { data, error } = await supabase.rpc("calling_alerts", { p: { limit: 50 } });
+    const d = (data ?? {}) as Json;
+    if (error || !d.ok) setErr(error?.message ?? "Couldn't load the alerts");
+    setRows(Array.isArray(d.rows) ? (d.rows as Json[]) : []);
+    setLoading(false);
+  }, [supabase]);
+  useEffect(() => { void load(); }, [load]);
+  const WHY: Record<string, string> = { grace: "Callback missed", owner_inactive: "Caller removed", no_owner: "No caller" };
+  const when = (v: unknown) => {
+    const d = new Date(str(v));
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  };
+  return (
+    <div className="cl-tele">
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Alerts <span className="cl-mut2">· last 50, read-only</span></h3>
+          <p className="cl-sub2">Promised callbacks the queue took back from a caller and put on top of the pool.</p>
+        </div>
+        <button className="cl-link" onClick={() => void load()}>refresh</button>
+      </div>
+      {err && <div className="cl-err">{err}</div>}
+      <div className="cl-tablewrap">
+        <table className="cl-table">
+          <thead><tr><th>When (IST)</th><th>Lead</th><th>Why</th><th>Note</th></tr></thead>
+          <tbody>
+            {loading && <tr><td colSpan={4} className="cl-mid">Loading…</td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={4} className="cl-mid">No alerts.</td></tr>}
+            {!loading && rows.map((r) => (
+              <tr key={str(r.id)}>
+                <td className="cl-sub2">{when(r.at)}</td>
+                <td className="cl-name">{str(r.lead_name) || "—"}</td>
+                <td>{WHY[str(r.why)] ?? str(r.why)}</td>
+                <td className="cl-sub2">{str(r.note)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
