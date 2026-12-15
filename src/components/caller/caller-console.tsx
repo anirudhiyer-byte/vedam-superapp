@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { DarkSelect } from "@/components/admin/dark-select";
 import { SoftphoneBar, useSoftphone } from "@/components/caller/softphone";
+import { MyCallbacks, NextLead } from "@/components/caller/next-lead";
 
 /**
  * Calling Console — the caller's own surface. Shows ONLY leads assigned to the
@@ -39,7 +40,16 @@ const toLocalInput = (v: unknown) => {
 export function CallerConsole() {
   const [supabase] = useState(() => createClient());
   const router = useRouter();
-  const [tab, setTab] = useState<"queue" | "stats">("queue");
+  const [tab, setTab] = useState<"next" | "callbacks" | "queue" | "stats">("queue");
+  // Next Lead (migration 0243) shows only while calling_next_lead is on; off = the console as before.
+  const [nextOn, setNextOn] = useState(false);
+  useEffect(() => {
+    let on = true;
+    void supabase.rpc("calling_next_lead_flags").then(({ data }) => {
+      if (on && (data as { next_lead?: boolean } | null)?.next_lead === true) { setNextOn(true); setTab("next"); }
+    });
+    return () => { on = false; };
+  }, [supabase]);
 
   return (
     <div className="cc">
@@ -47,13 +57,17 @@ export function CallerConsole() {
       <header className="cc-top">
         <div className="cc-brand"><Image src="/vedam-logo-dark.png" alt="Vedam" width={104} height={38} className="cc-logo" priority /><span className="cc-ttl">Calling Console</span></div>
         <nav className="cc-tabs">
+          {nextOn && <button className={tab === "next" ? "on" : ""} onClick={() => setTab("next")}>Next Lead</button>}
+          {nextOn && <button className={tab === "callbacks" ? "on" : ""} onClick={() => setTab("callbacks")}>My callbacks</button>}
           <button className={tab === "queue" ? "on" : ""} onClick={() => setTab("queue")}>My Queue</button>
           <button className={tab === "stats" ? "on" : ""} onClick={() => setTab("stats")}>My Stats</button>
         </nav>
         <button className="cc-out" onClick={async () => { await supabase.auth.signOut(); router.push("/login"); }}>Sign out</button>
       </header>
       <main className="cc-main">
-        {tab === "queue" ? <Queue supabase={supabase} /> : <Stats supabase={supabase} />}
+        {tab === "next" && nextOn ? <NextLead supabase={supabase} />
+          : tab === "callbacks" && nextOn ? <MyCallbacks supabase={supabase} />
+          : tab === "stats" ? <Stats supabase={supabase} /> : <Queue supabase={supabase} />}
       </main>
     </div>
   );
