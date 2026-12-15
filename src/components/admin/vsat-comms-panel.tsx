@@ -43,7 +43,7 @@ const STAGE_EMAIL_VARS = ["name", "application_no", "dashboard_link", "offline_d
 const isStageEmailStep = (key: string) => key in STAGE_EMAIL_STEPS;
 const isEmailOnly = (key: string) => isInterviewStep(key) || isOfferStep(key) || isStageEmailStep(key);
 const STAGE_VARS = ["name", "amount", "apply_link", "dashboard_link", "receipt_link"];
-const INTERVIEW_VARS = ["name", "student_name", "application_no", "date", "time", "old_date", "old_time", "join_link", "dashboard_link", "panel_link"];
+const INTERVIEW_VARS = ["name", "student_name", "application_no", "date", "time", "old_date", "old_time", "join_link", "meeting_place", "dashboard_link", "panel_link"];
 const stepVars = (key: string): readonly string[] =>
   (isInterviewStep(key) ? INTERVIEW_VARS : isOfferStep(key) ? OFFER_EMAIL_VARS : isStageEmailStep(key) ? STAGE_EMAIL_VARS : STAGE_VARS);
 const varList = (vars: readonly string[]) => vars.map((v) => `{{${v}}}`).join(" ");
@@ -188,7 +188,7 @@ export function VsatCommsPanel() {
                         {isInterviewStep(s.step_key) && (
                           <p className="mt-1.5 text-[11px] text-vx-faint">
                             Placeholders: {varList(INTERVIEW_VARS)}. {"{{name}}"} is the person getting the email; {"{{join_link}}"} is the meeting link
-                            (or the dashboard / panel link until the Google Meet is ready); {"{{old_date}}"} and {"{{old_time}}"} are only in &ldquo;moved&rdquo; emails.
+                            (or the dashboard / panel link until the Google Meet is ready); {"{{meeting_place}}"} is &ldquo;Zoom&rdquo; or &ldquo;Google Meet&rdquo; (counselling); {"{{old_date}}"} and {"{{old_time}}"} are only in &ldquo;moved&rdquo; emails.
                           </p>
                         )}
                       </div>

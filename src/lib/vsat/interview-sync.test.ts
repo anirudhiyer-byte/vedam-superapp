@@ -161,6 +161,41 @@ describe("syncOne — counselling on the counsellor's Zoom link (0184)", () => {
   });
 });
 
+describe("syncOne — counselling on Google Meet when the counsellor has no Zoom link (0244)", () => {
+  const ZOOM = "https://us06web.zoom.us/j/11111111111?pwd=abc";
+  const mrow = (over: Partial<SyncRow> = {}) => row({ meet_mode: "auto", zoom_link: null, ...over });
+  it("new Meet booking → an event with a Google Meet (no place), the Meet link and code saved", async () => {
+    const { g, calls } = fakeGoogle();
+    const r = await syncOne(g, mrow(), Date.now(), TRACKS.counselling);
+    expect(r).toMatchObject({ outcome: "ok", calendar_event_id: `vc${ID.replace(/-/g, "")}g0`, meet_link: LINK, meet_code: "abc-defg-hij", event_gen: 0 });
+    const input = calls[0].args[0] as EventInput;
+    expect(input.meet).toBeUndefined();          // default: a Meet is made
+    expect(input.location).toBeUndefined();
+    expect(input.description).toContain("Google Meet");
+    expect(input.description).not.toContain("Zoom");
+  });
+  it("a Zoom event whose booking moved to a counsellor with no Zoom link → deleted, a new one with a Meet under the next generation", async () => {
+    const { g, calls } = fakeGoogle();
+    g.getEvent = (async (id: string) => { calls.push({ fn: "getEvent", args: [id] }); return { id, status: "confirmed", location: ZOOM }; }) as GoogleAccount["getEvent"];
+    const r = await syncOne(g, mrow({ calendar_event_id: "vcold", event_gen: 0, event_version: 1 }), Date.now(), TRACKS.counselling);
+    expect(calls.map((c) => c.fn)).toEqual(["getEvent", "deleteEvent", "createEvent"]);
+    expect(r).toMatchObject({ outcome: "ok", deleted_event_id: "vcold", event_gen: 1, meet_link: LINK, calendar_event_id: `vc${ID.replace(/-/g, "")}g1` });
+  });
+  it("a Meet event still waiting for its link (no place) → kept and read again, never deleted", async () => {
+    const { g, calls } = fakeGoogle();
+    g.getEvent = (async (id: string) => { calls.push({ fn: "getEvent", args: [id] }); return { id, status: "confirmed" }; }) as GoogleAccount["getEvent"];
+    const r = await syncOne(g, mrow({ calendar_event_id: "vcold", event_version: 2 }), Date.now(), TRACKS.counselling);
+    expect(calls.map((c) => c.fn)).toEqual(["getEvent"]);
+    expect(r).toMatchObject({ outcome: "pending", calendar_event_id: "vcold" });
+  });
+  it("a Meet event moved (same counsellor) → patched in place, Meet link kept", async () => {
+    const { g, calls } = fakeGoogle();
+    const r = await syncOne(g, mrow({ calendar_event_id: "vcold", event_version: 1 }), Date.now(), TRACKS.counselling);
+    expect(calls.map((c) => c.fn)).toEqual(["getEvent", "patchEvent"]);
+    expect(r).toMatchObject({ outcome: "ok", calendar_event_id: "vcold", meet_link: LINK });
+  });
+});
+
 describe("syncOne — offline counselling (0186): recorded, no invite", () => {
   it("an offline session that was online before → its old invite is deleted, nothing new is made", async () => {
     const { g, calls } = fakeGoogle();

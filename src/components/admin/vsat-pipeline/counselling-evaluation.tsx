@@ -168,7 +168,7 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
                 </section></RefreshShimmer>
                 <RefreshShimmer on={shimmer.on} delayMs={120} className="rounded-[18px]"><section className={cx("h-full", vx.card, vx.pad)} aria-labelledby="ce-status">
                   <h2 id="ce-status" className={cx(vx.h2, "mb-1")}>Booked sessions</h2>
-                  <p className={cx(vx.note, "mb-2")}>Status of the {booked} booked session{booked === 1 ? "" : "s"} (set by hand: Zoom is not read).</p>
+                  <p className={cx(vx.note, "mb-2")}>Status of the {booked} booked session{booked === 1 ? "" : "s"} (Zoom sessions are set by hand; Google Meet sessions are read from Meet).</p>
                   <ul>
                     <Share label="Done" n={data.status.done} of={booked} tone="bg-vx-green/70" />
                     <Share label="No-show" n={data.status.no_show} of={booked} tone="bg-vx-red/70" />
