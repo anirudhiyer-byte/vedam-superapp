@@ -13,6 +13,7 @@ import { offerPayable, type EnrollApp } from "@/lib/payments/enroll-fee";
 import { ArrowLeft, ArrowRight, BookOpen, Books, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPen, FileText, GraduationCap, Hourglass, Lock, Mail, MailCheck, Receipt, Award, Target, Timer, Users, Zap } from "@/components/vsat/icons";
 import { LaunchMessages, MockCard, SlotCard, StartExamButton, ui, useExamDates, useExamLaunch, useNow } from "@/components/vsat/vsat-exam-block";
 import { examWindow, istParts, timeLeft } from "@/lib/vsat/exam-window";
+import { couponErrorText, parseQuoteReferral, referralAppliedText, type QuoteReferral } from "@/lib/referral/checkout-view";
 
 type IconC = typeof ArrowRight;
 
@@ -107,6 +108,8 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   const [coupon, setCoupon] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | undefined>(undefined);
   const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Phase 4: the friend's referral offer (prefilled code + countdown), only after the server matched them to the invite
+  const [referral, setReferral] = useState<QuoteReferral | null>(null);
   // Prefilled from the server? Then render populated immediately; load() still runs to
   // refresh and fetch the (best-effort) quote, but it no longer blocks first paint.
   const [loading, setLoading] = useState(initialApp === null);
@@ -164,7 +167,16 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       if (meR.status === "fulfilled") { const j = await meR.value.json(); if (j.ok) { setApp(j.app); setLead(j.lead); setSecondEligible(j.secondAttemptEligible === true); setPipe(j.pipeline ?? null);setExamFlags(j.examFlags ?? { mock: false, exam: true }); setEmailState(j.emailStatus ?? null); } }
     } catch { /* ignore */ }
     try {
-      if (qR.status === "fulfilled") { const qj = await qR.value.json(); if (qj.ok) setQuote({ base: qj.base, discount: qj.discount, net: qj.net, within24h: qj.within24h, windowEndsAt: qj.windowEndsAt, earlyReg: qj.earlyReg, earlyRegDiscount: qj.earlyRegDiscount, autoDiscount: qj.autoDiscount }); }
+      if (qR.status === "fulfilled") {
+        const qj = await qR.value.json();
+        if (qj.ok) {
+          const ref = parseQuoteReferral(qj.referral);
+          setQuote({ base: qj.base, discount: qj.discount, net: qj.net, within24h: qj.within24h, windowEndsAt: qj.windowEndsAt, earlyReg: qj.earlyReg, earlyRegDiscount: qj.earlyRegDiscount, autoDiscount: qj.autoDiscount, couponCode: ref?.code ?? null, couponDiscount: ref ? qj.couponDiscount : 0 });
+          // the invite link this browser opened: prefill the code (the server re-checks it at payment)
+          setReferral(ref);
+          if (ref) { setCoupon(ref.code); setAppliedCode(ref.code); setCouponMsg({ ok: true, text: referralAppliedText(ref) }); }
+        }
+      }
     } catch { /* banner is best-effort */ }
     setLoading(false);
   }, [supabase]);
@@ -241,14 +253,15 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       if (!qj.ok) { setCouponMsg({ ok: false, text: "Couldn't check that code." }); return; }
       setQuote({ base: qj.base, discount: qj.discount, net: qj.net, within24h: qj.within24h, windowEndsAt: qj.windowEndsAt, couponCode: qj.coupon?.code ?? null, couponDiscount: qj.couponDiscount, earlyReg: qj.earlyReg, earlyRegDiscount: qj.earlyRegDiscount, autoDiscount: qj.autoDiscount });
       const c = qj.coupon;
-      if (!code) { setAppliedCode(undefined); setCouponMsg(null); return; }
+      const ref = parseQuoteReferral(qj.referral);
+      setReferral(ref);
+      if (!code) { setAppliedCode(ref?.code); setCouponMsg(ref ? { ok: true, text: referralAppliedText(ref) } : null); if (ref) setCoupon(ref.code); return; }
       if (c?.accepted) {
         setAppliedCode(c.code);
-        setCouponMsg({ ok: true, text: c.extraOff > 0 ? `Coupon applied — ₹${c.extraOff} extra off` : "Valid, but your early-bird discount is already higher." });
+        setCouponMsg({ ok: true, text: ref ? referralAppliedText(ref) : c.extraOff > 0 ? `Coupon applied — ₹${c.extraOff} extra off` : "Valid, but your early-bird discount is already higher." });
       } else {
         setAppliedCode(undefined);
-        const map: Record<string, string> = { not_found: "Invalid code.", expired: "This code has expired.", inactive: "This code isn't active.", exhausted: "This code has been fully used.", not_started: "This code isn't active yet." };
-        setCouponMsg({ ok: false, text: map[c?.error] || "Invalid code." });
+        setCouponMsg({ ok: false, text: couponErrorText(c?.error) });
       }
     } catch { setCouponMsg({ ok: false, text: "Couldn't check that code." }); }
   }
@@ -317,6 +330,8 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
   // live 24h countdown, shown for everyone while the early-bird window is open
   // (hook must run before any early return)
   const countdown = useCountdown(quote?.within24h ? quote?.windowEndsAt ?? null : null);
+  // Phase 4: time left on the friend's referral offer
+  const referralLeft = useCountdown(referral?.expiresAt ?? null);
   // #3 live countdown to the booked exam slot (null until a date is picked / after it passes)
   const examLeft = useCountdown(app ? ((app as Record<string, string>).vsat_slot_datetime_1 || null) : null);
   // Exam dates / clock / test launcher — shared by the hero card and the slot + mock cards (hooks stay above the early returns).
@@ -652,7 +667,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                     </span>
                   </p>
                 )}
-                {/* manual coupon — codes are never shown here; the student types one in if they have it */}
+                {/* manual coupon — codes are never shown here (the student types one in), except a referral code that the server matched to this friend (Phase 4) */}
                 <div className="mt-3">
                   <div className="flex gap-2">
                     <input value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Have a coupon code?" aria-label="Coupon code"
@@ -660,6 +675,11 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                     <button onClick={applyCoupon} type="button" className="shrink-0 rounded-xl border border-[#8a18ff]/35 bg-[#f6f0ff] px-4 py-2 text-sm font-bold text-[#7312e0] transition hover:bg-[#efe6ff]">Apply</button>
                   </div>
                   {couponMsg && <p className={`mt-1.5 text-xs font-semibold ${couponMsg.ok ? "text-[#177a46]" : "text-[#c53a3a]"}`}>{couponMsg.text}</p>}
+                  {referral && referralLeft && appliedCode === referral.code && (
+                    <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#b26a00]">
+                      <Hourglass size={14} /><span>Referral offer ends in <b className="tabular-nums">{referralLeft}</b></span>
+                    </p>
+                  )}
                 </div>
                 <button onClick={startPayment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : `Pay ₹${payAmount}`}</button>
                 {pay === "payment_initiated" && <p className="mt-3 text-xs text-[#b26a00]">Payment initiated — if you didn&apos;t complete it, click Pay to try again.</p>}

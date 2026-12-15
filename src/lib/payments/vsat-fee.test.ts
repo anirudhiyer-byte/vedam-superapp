@@ -160,3 +160,18 @@ describe("computeVsatFee — VSAT early-registration floor (₹500, merges not s
     expect(f.earlyReg).toBe(true);
   });
 });
+
+describe("computeVsatFee — a coupon's own source (referral, Phase 4)", () => {
+  const base = { fee: 1000, discount24h: 0, applicantCreatedAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-12-15T00:00:00Z") };
+  it("a winning referral coupon is recorded as referral_invite", () => {
+    const f = computeVsatFee({ ...base, coupon: { code: "REFABCD234", amount: 800, discount_type: "flat", source: "referral_invite" } });
+    expect(f).toMatchObject({ net: 200, discount: 800, couponCode: "REFABCD234", coupon: "REFABCD234", source: "referral_invite" });
+  });
+  it("a coupon without a source stays manual_coupon", () => {
+    expect(computeVsatFee({ ...base, coupon: { code: "SUMMER500", amount: 500, discount_type: "flat" } }).source).toBe("manual_coupon");
+  });
+  it("best discount still wins: a bigger early-registration floor beats the referral code", () => {
+    const f = computeVsatFee({ ...base, earlyReg: true, earlyRegDiscount: 900, coupon: { code: "REFABCD234", amount: 800, discount_type: "flat", source: "referral_invite" } });
+    expect(f).toMatchObject({ discount: 900, couponCode: null, source: "early_registration" });
+  });
+});
