@@ -1,17 +1,19 @@
 /**
- * VSAT · the Acceptance Letter PDF (offer-letter-pdf.ts), drawn on request, never stored.
+ * VSAT · the offer letter PDFs (offer-letter-pdf.ts, Early Intake templates), drawn on request, never stored.
  *
- *   GET /api/vsat/offer-letter                     the signed-in student's own current offer
- *   GET /api/vsat/offer-letter?application_id=…    admin / admissions, a released offer on a campus they manage
+ *   GET /api/vsat/offer-letter?letter=ol1|ol2                   the signed-in student's own current offer
+ *   GET /api/vsat/offer-letter?letter=…&application_id=…        admin / admissions, a released offer on a campus they manage
+ *
+ *   letter=ol1 · the university's provisional offer (ADYPU / Sushant University)
+ *   letter=ol2 · Vedam's provisional offer (the default, so older links still open a letter)
  *
  * Who may see what is decided in the database (vsat_offer_letter, migration 0156): the route only passes the
  * request on as the signed-in user and draws what comes back. Read-only, so no CSRF check is needed.
  */
 import { NextResponse } from "next/server";
 import { createClient as createCookieClient } from "@/lib/supabase/server";
-import { campusKey, letterFileName, offerDays } from "@/lib/vsat/offer-letter";
+import { campusKey, letterFileName, letterKind } from "@/lib/vsat/offer-letter";
 import { buildOfferLetterPdf } from "@/lib/vsat/offer-letter-pdf";
-import { siteUrl } from "@/lib/vsat/interview-sync";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -30,6 +32,9 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const appId = url.searchParams.get("application_id");
   if (appId !== null && !/^[A-Za-z0-9._:-]{1,80}$/.test(appId)) return json({ ok: false, code: "INVALID" }, 400);
+  const rawKind = url.searchParams.get("letter");
+  const kind = rawKind === null ? "ol2" : letterKind(rawKind);
+  if (!kind) return json({ ok: false, code: "INVALID" }, 400);
 
   const sb = await createCookieClient();
   const { data: auth } = await sb.auth.getUser();
@@ -46,19 +51,17 @@ export async function GET(req: Request) {
 
   try {
     const pdf = await buildOfferLetterPdf({
+      kind,
       name: (d.name ?? "").trim() || "Student",
       campus,
       pct: d.scholarship_pct,
-      programmeFee: d.programme_fee,
-      seatBlock: d.seat_block ?? 50000,
-      days: offerDays(d.released_at, d.expires_at, d.offer_days ?? 5),
-      dashboardLink: `${siteUrl()}/apply/dashboard`,
+      releasedAt: d.released_at,
     });
     return new Response(new Uint8Array(pdf), {
       status: 200,
       headers: {
         "content-type": "application/pdf",
-        "content-disposition": `${url.searchParams.get("view") === "1" ? "inline" : "attachment"}; filename="${letterFileName(d.name)}"`,
+        "content-disposition": `${url.searchParams.get("view") === "1" ? "inline" : "attachment"}; filename="${letterFileName(kind, campus, d.name)}"`,
         "cache-control": "private, no-store",
         "x-content-type-options": "nosniff",
       },

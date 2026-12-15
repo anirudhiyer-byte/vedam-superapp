@@ -87,6 +87,16 @@ function useCountdown(endsAt: string | null): string | null {
 // ink #1b1030 · muted #6c6485 · grey text #7a7291 (≥ 4.5:1) · line #ece8f4 · violet #8a18ff · page #f6f4fa
 const HERO_GRAD = "linear-gradient(104deg,#f97d03 0%,#c200db 52%,#8a18ff 100%)";
 const card = ui.card;
+
+/** The two offer letters (Early Intake): the university's provisional offer (OL1) and Vedam's (OL2). */
+function OfferLetterLinks({ className }: { className: string }) {
+  return (
+    <div className="flex flex-wrap gap-x-5">
+      <a href="/api/vsat/offer-letter?letter=ol1" className={className}>Download University Offer Letter (PDF)</a>
+      <a href="/api/vsat/offer-letter?letter=ol2" className={className}>Download Vedam Offer Letter (PDF)</a>
+    </div>
+  );
+}
 const leadCard = `${card} border-t-[3px] border-t-[#8a18ff]`;
 const btn = "inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#8a18ff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2 disabled:opacity-50";
 const btnGhost = "inline-flex items-center justify-center gap-2 rounded-[12px] border border-[#ece8f4] bg-white px-4 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff] disabled:opacity-50";
@@ -420,7 +430,9 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
       { label: "Pune campus brochure", icon: BookOpen, href: bHref("adypu-pune-brochure.pdf.pdf"), ext: true },
       { label: "Gurugram campus brochure", icon: BookOpen, href: bHref("sushant-gurugram-brochure.pdf.pdf"), ext: true },
       ...(formSubmitted ? [{ label: "Application PDF", icon: Receipt, onClick: downloadApplicationPdf } as Res] : []),
-      offerActive ? { label: "Offer letter", icon: Award, href: "/api/vsat/offer-letter" } : { label: "Offer letter", icon: Lock, locked: true, aside: "After counselling" },
+      ...(offerActive
+        ? [{ label: "University offer letter", icon: Award, href: "/api/vsat/offer-letter?letter=ol1" } as Res, { label: "Vedam offer letter", icon: Award, href: "/api/vsat/offer-letter?letter=ol2" } as Res]
+        : [{ label: "Offer letters", icon: Lock, locked: true, aside: "After counselling" } as Res]),
     ] },
     { group: "Account", items: [
       ...(!emailState ? [] : emailState.verified
@@ -702,7 +714,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#1f9d57]/30 bg-[#f1fbf5]`}>
                 <h2 className="font-display text-[19px] font-extrabold text-[#177a46]">You&apos;re enrolled</h2>
                 <p className="mt-2 text-sm text-[#2b135c]/70">Welcome to Vedam! Our team will reach out with your joining details.</p>
-                {offerActive && <a href="/api/vsat/offer-letter" className={letterLink}>Download your Acceptance Letter (PDF)</a>}
+                {offerActive && <OfferLetterLinks className={letterLink} />}
               </div>
             ) : canEnroll ? (
               <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
@@ -714,7 +726,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 <button onClick={startEnrollment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : `Enroll · pay ₹${Number(ao.enrollment_amount ?? 50000)}`}</button>
                 {ao.enrollment_stage === "initiated" && <p className="mt-3 text-xs text-[#b26a00]">Enrollment payment initiated — click Enroll to complete it.</p>}
                 {ao.enrollment_stage === "failed" && <p className="mt-3 text-xs text-[#c53a3a]">Last enrollment payment failed. You can try again.</p>}
-                <a href="/api/vsat/offer-letter" className={letterLink}>Download your Acceptance Letter (PDF)</a>
+                <OfferLetterLinks className={letterLink} />
               </div>
             ) : offerIssued ? (
               <div id="vsat-action" className={`${card} scroll-mt-4 border-[#f3d79a] bg-[#fff6e6]`}>

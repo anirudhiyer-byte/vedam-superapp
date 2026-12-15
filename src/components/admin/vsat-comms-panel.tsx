@@ -23,7 +23,7 @@ const isInterviewStep = (key: string) => /^(interview(er)?|counselling|counsello
 const isOfferStep = (key: string) => OFFER_STEPS.includes(key);
 /** When each offer step goes out (shown under its placeholders). */
 const OFFER_STEP_NOTE: Record<string, string> = {
-  [OFFER_STEP]: "Sent once when an offer is released (Counselling panel). The student's Acceptance Letter (PDF) is attached.",
+  [OFFER_STEP]: "Sent once when an offer is released (Counselling panel). Both offer letters (PDFs) are attached: the university's and Vedam's.",
   [OFFER_REMINDER_1_STEP]: "Sent once at 10:00 am IST, 3 days before the offer's last date, only if the enrollment fee is not paid yet. Not sent for an offer released after that time (e.g. a 2-day offer).",
   [OFFER_REMINDER_2_STEP]: "Sent once at 10:00 am IST, 1 day before the offer's last date, only if the enrollment fee is not paid yet.",
   [OFFER_LAPSED_STEP]: "Sent once when the offer lapses (the deadline passed without payment). Not sent if the student paid after all.",
