@@ -77,32 +77,35 @@ export function validTill(iso: string): string {
 }
 
 /**
- * The WhatsApp template to submit to TrustSignal / Meta (category MARKETING: it is an offer). Its variables
- * must stay in the order of waBodyvar(). Submit it as it is, then set app_flags.referral_wa_template to the
- * approved template name.
+ * The WhatsApp template for the invite: ref_15dec (TrustSignal, category MARKETING: it is an offer), made by the team on
+ * 15 Dec 2026. It has an IMAGE header (the image is stored with the template, so nothing is sent for it: message_type
+ * "media") and four body variables, which must stay in the order of waBodyvar(). Set app_flags.referral_wa_template to
+ * the approved template name. The text says "valid for 48 hours" as fixed words: if referral_valid_hours changes, a new
+ * template is needed (the e-mail shows the real end time and discount).
  */
 export const WA_TEMPLATE = {
-  name: "vedam_referral_invite",
+  name: "ref_15dec",
   category: "MARKETING",
+  header: "image",
+  messageType: "media",
   body:
-    "Hi {{1}}, {{2}} has referred you to Vedam School of Technology for its CS & AI program. " +
-    "You get {{3}} off the VSAT fee with your personal code {{4}}. Claim it here: {{5}}\n\n" +
-    "This offer is only for you and ends on {{6}}. Reply STOP to opt out.",
-  samples: ["Rahul", "Riya Sharma", "₹800", "REFABCD234", "https://one.vedam.org/r/0123456789abcdef0123456789abcdef", "16 Dec, 7:00 pm IST"],
+    "Hi {{1}}, you have been referred by {{2}} for the 4 year on-campus *CS & AI programme at Vedam School of Technology.*\n\n" +
+    "*Referral Code*: {{3}}\n*Complete your application here*: {{4}}\n\n" +
+    "This referral is valid for 48 hours.",
+  footer: "Reply STOP to pause messages.",
+  samples: ["Rahul", "Riya Sharma", "REFABCD234", "https://one.vedam.org/r/0123456789abcdef0123456789abcdef"],
 } as const;
 
 /** WhatsApp variables can't hold line breaks, tabs or long space runs (Meta refuses them). */
 const waSafe = (s: string, max = 80): string => s.replace(/\s+/g, " ").trim().slice(0, max);
 
-/** The six template variables, in order. */
+/** The four template variables, in order: friend's name, referrer's name, referral code, personal link. */
 export function waBodyvar(job: SendJob, site: string): string[] {
   return [
     waSafe(safeName(job.friendName, "there")),
     waSafe(safeName(job.referrerName, "Your friend")),
-    waSafe(rupees(job.discount)),
     job.couponCode,
     inviteLink(site, job.token),
-    waSafe(validTill(job.expiresAt)),
   ];
 }
 
