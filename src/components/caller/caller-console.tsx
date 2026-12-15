@@ -45,9 +45,13 @@ export function CallerConsole() {
   const [nextOn, setNextOn] = useState(false);
   useEffect(() => {
     let on = true;
-    void supabase.rpc("calling_next_lead_flags").then(({ data }) => {
-      if (on && (data as { next_lead?: boolean } | null)?.next_lead === true) { setNextOn(true); setTab("next"); }
-    });
+    void (async () => {
+      const { data } = await supabase.rpc("calling_next_lead_flags");
+      if (!on || (data as { next_lead?: boolean } | null)?.next_lead !== true) return;
+      // Next Lead is for callers only: an admin without the caller role keeps the console as before.
+      const { error } = await supabase.rpc("calling_next_lead", { p: { peek: true } });
+      if (on && error?.code !== "42501") { setNextOn(true); setTab("next"); }
+    })();
     return () => { on = false; };
   }, [supabase]);
 
