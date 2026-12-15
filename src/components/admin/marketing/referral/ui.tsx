@@ -21,7 +21,8 @@ export const REF_CSS = `
 .vrf-opts{display:grid;gap:8px}@media (min-width:640px){.vrf-opts{grid-template-columns:repeat(3,1fr)}}
 .vrf-opt{display:block;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--bd);background:none;color:var(--fg);cursor:pointer}
 .vrf-opt b{display:block;font-size:14px;line-height:20px}.vrf-opt span{display:block;font-size:12px;line-height:17px;color:var(--fg60);margin-top:2px}
-.vrf-opt[aria-pressed="true"]{border-color:var(--a);background:#f97d0314}.vrf-opt:disabled{opacity:.6;cursor:default}
+.vrf-opt[aria-pressed="true"]{border-color:var(--a);background:#f97d0314;cursor:default}.vrf-opt:disabled:not([aria-pressed="true"]){opacity:.6;cursor:default}
+.vrf-cur{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:999px;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--a);color:#fff;vertical-align:middle}
 .vrf-form{display:grid;gap:12px}@media (min-width:640px){.vrf-form.two{grid-template-columns:1fr 1fr}}
 .vrf-form label{display:block}
 .vrf-in{width:100%;height:auto;padding:8px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--inp);color:var(--fg);font:400 14px/20px var(--ui);outline:none}
