@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { DarkSelect } from "@/components/admin/dark-select";
 import { callingStageLabel, stageMovedSinceAssignment } from "@/lib/calling/stage";
+import {
+  QUEUE_SETTING_FIELDS, STAGE_KIND_LABEL, checkQueueSettings, queueSettingsError, toDraft, type QueueSettingsDraft,
+} from "@/lib/calling/queue-settings";
 
 /**
  * Calling CRM — admin panel for the Growth → Calling channel (3 pages).
@@ -610,6 +613,129 @@ function CallersManage({ supabase }: { supabase: Client }) {
       </div>
 
       <TelecmiAgents supabase={supabase} />
+      <QueueSettings supabase={supabase} />
+    </div>
+  );
+}
+
+/** Admin · Smart Queue settings + the stage rules, read-only (migration 0241). Flags are shown, not switched, here. */
+function QueueSettings({ supabase }: { supabase: Client }) {
+  const [saved, setSaved] = useState<QueueSettingsDraft | null>(null);
+  const [draft, setDraft] = useState<QueueSettingsDraft | null>(null);
+  const [flags, setFlags] = useState<{ autofill: string; nextLead: string }>({ autofill: "off", nextLead: "off" });
+  const [rules, setRules] = useState<Json[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<{ t: "ok" | "err"; s: string } | null>(null);
+
+  const apply = useCallback((s: Json | undefined) => {
+    const d = toDraft(s);
+    setSaved(d); setDraft(d); setErrs({});
+    setFlags({ autofill: str(s?.calling_autofill) || "off", nextLead: str(s?.calling_next_lead) || "off" });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [{ data: s, error: e1 }, { data: r, error: e2 }] = await Promise.all([
+      supabase.rpc("calling_settings_get"),
+      supabase.rpc("calling_stage_rules_list"),
+    ]);
+    if (e1 || e2) setMsg({ t: "err", s: (e1 ?? e2)?.message ?? "Couldn't load the queue settings" });
+    apply((s as Json | null)?.settings as Json | undefined);
+    setRules(Array.isArray(r) ? (r as Json[]) : []);
+    setLoading(false);
+  }, [supabase, apply]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function save() {
+    if (!draft || !saved) return;
+    setMsg(null);
+    const c = checkQueueSettings(draft, saved);
+    if (!c.ok) { setErrs(c.errors as Record<string, string>); return; }
+    setErrs({});
+    if (Object.keys(c.patch).length === 0) { setMsg({ t: "ok", s: "Nothing changed." }); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc("calling_settings_save", { p: c.patch });
+    setBusy(false);
+    const d = (data ?? {}) as Json;
+    if (error) { setMsg({ t: "err", s: error.message }); return; }
+    if (!d.ok) { setMsg({ t: "err", s: queueSettingsError(d.error, d.key) }); return; }
+    apply(d.settings as Json | undefined);
+    setMsg({ t: "ok", s: "Saved." });
+  }
+
+  const pill = (label: string, v: string) => (
+    <span className={v === "on" ? "cl-pill cl-pill-on" : "cl-pill cl-pill-off"}>{label}: {v === "on" ? "ON" : "OFF"}</span>
+  );
+
+  return (
+    <div className="cl-tele">
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Smart queue <span className="cl-mut2">· settings</span></h3>
+          <p className="cl-sub2">
+            {pill("Auto-fill from VSAT leads", flags.autofill)} {pill("Next Lead for callers", flags.nextLead)}{" "}
+            These values are used once Next Lead is switched on; while both are OFF, saving changes nothing callers see.
+          </p>
+        </div>
+      </div>
+      {msg && <div className={msg.t === "ok" ? "cl-ok-banner" : "cl-err"} onClick={() => setMsg(null)}>{msg.s} · dismiss</div>}
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="cl-tablewrap">
+          <table className="cl-table">
+            <thead><tr><th>Setting</th><th>Value</th><th>What it does</th></tr></thead>
+            <tbody>
+              {(loading || !draft) && <tr><td colSpan={3} className="cl-mid">Loading…</td></tr>}
+              {!loading && draft && QUEUE_SETTING_FIELDS.map((f) => (
+                <tr key={f.key}>
+                  <td className="cl-name">{f.label}</td>
+                  <td>
+                    <input
+                      className="cl-tele-in mono"
+                      aria-label={f.label}
+                      inputMode={f.kind === "int" ? "numeric" : "text"}
+                      placeholder={f.kind === "time" ? "HH:MM" : `${f.min}–${f.max}`}
+                      value={draft[f.key]}
+                      onChange={(e) => setDraft((s) => (s ? { ...s, [f.key]: e.target.value } : s))}
+                    />
+                    {errs[f.key] && <div className="cl-err">{errs[f.key]}</div>}
+                  </td>
+                  <td className="cl-sub2">{f.hint} <span className="cl-mut2">({f.min}–{f.max})</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="cl-sub2 cl-tele-foot">
+          <button type="submit" className="cl-add sm" disabled={busy || loading}>{busy ? "…" : "Save settings"}</button>
+        </p>
+      </form>
+
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Stage rules <span className="cl-mut2">· read-only</span></h3>
+          <p className="cl-sub2">Which students the queue offers first. Hot = call now, Fresh = new lead, Waiting = check in later, Closed = not called.</p>
+        </div>
+      </div>
+      <div className="cl-tablewrap">
+        <table className="cl-table">
+          <thead><tr><th>Stage</th><th className="cl-c">Kind</th><th className="cl-c">Weight</th><th>Why call</th><th>What to say</th></tr></thead>
+          <tbody>
+            {loading && <tr><td colSpan={5} className="cl-mid">Loading…</td></tr>}
+            {!loading && rules.length === 0 && <tr><td colSpan={5} className="cl-mid">No rules found.</td></tr>}
+            {!loading && rules.map((r) => (
+              <tr key={str(r.stage)}>
+                <td className="cl-name">{callingStageLabel(r.stage)}</td>
+                <td className="cl-c">{STAGE_KIND_LABEL[str(r.kind)] ?? str(r.kind)}</td>
+                <td className="cl-c">{str(r.weight)}</td>
+                <td>{str(r.reason)}</td>
+                <td className="cl-sub2">{str(r.script)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
