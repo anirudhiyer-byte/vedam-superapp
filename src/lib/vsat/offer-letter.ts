@@ -1,72 +1,138 @@
 /**
- * VSAT offer (Acceptance) letter · content and fee numbers. Pure, no I/O: the PDF is drawn by
+ * VSAT offer letters (Early Intake, class of 2027) · content and numbers. Pure, no I/O: the PDFs are drawn by
  * offer-letter-pdf.ts (server-only) from what this file returns.
  *
- * The wording, campus details, fee rows and due dates are copied from the two approved sample letters
- * (Pune / ADYPU and Gurugram / Sushant University), moved one year on for the class of 2027 (23 Nov 2026). They change once a season: update
- * SEASON and CAMPUS_LETTER below and the unit tests.
+ * Every student with a released offer gets TWO letters (approved templates, 15 Dec 2026, followed word for word):
+ *   OL1 · the university's provisional offer (ADYPU for Pune, Sushant University for Gurugram): college fee only,
+ *         no scholarship, "system generated".
+ *   OL2 · Vedam's provisional offer: scholarship, steps to pay the seat blocking fee, hostel, laptop, the Early
+ *         Intake refund policy, the 12 T&C, the signature lines and Annexure 1 (Vedam + tuition fee split).
  *
- * Fee table (decided 23 Nov 2026):
- *   - Rows and amounts as in the sample letters (Gurugram keeps its own semester amounts on purpose).
- *   - Total = the campus programme fee (VSAT settings, vsat_campus_settings.programme_fee; else the season's).
- *   - Scholarship = scholarship % × programme fee, spread equally over the 8 semesters (whole rupees,
- *     the odd rupees on the first semesters), never more than a semester's fee. Year 1 = semesters 1 + 2.
- *   - Seat blocking amount and the security deposit get no scholarship.
- *   - The offer is valid for the campus "Days to pay"; the seat blocking amount is due in the same days.
+ * All wording, fee rows, totals and dates are copied exactly from the four approved PDFs. The Gurugram Annexure 1
+ * totals are printed as the template prints them (its rows add up to ₹4 more; the owner chose "follow the OL").
+ * Only these change per student: name, the date (offer release, IST), campus, and the scholarship:
+ *   total = scholarship % × the campus course fee (₹18,85,000 Pune, ₹18,35,000 Gurugram), whole rupees;
+ *   Year 1 = total ÷ 4 ("released in four equal parts at the start of each academic year").
  */
 
 export type CampusKey = "pune" | "gurugram";
+export type LetterKind = "ol1" | "ol2";
 
 export const SEASON = {
   classOf: 2027,
-  feeYears: "2027 - 2031",
-  joining: "First Week of August’ 2027 (Tentative and subject to change). You will keep getting regular updates about the induction program and reporting date from us via email.",
-  depositAmount: 30000,
-  depositDue: "Jul 26, 2027",
+  /** "BTech in … Program 2027–31" (OL1 heading), "Course Fee Structure of 2027–2031" (OL2 Annexure 1) */
+  shortYears: "2027–31",
+  longYears: "2027–2031",
   semesterDue: ["Jul 26, 2027", "Nov 15, 2027", "Apr 15, 2028", "Nov 15, 2028", "Apr 15, 2029", "Nov 15, 2029", "Apr 15, 2030", "Nov 15, 2030"],
+  /** Annexure 1 due dates, as the template writes them */
+  semesterDueShort: ["26 Jul 27", "15 Nov 27", "15 Apr 28", "15 Nov 28", "15 Apr 29", "15 Nov 29", "15 Apr 30", "15 Nov 30"],
+  validDays: 7,
+  seatBlock: 50000,
+  deposit: 30000,
+  applyLink: "https://one.vedam.org/apply",
 } as const;
+
+export type FeeRow = { label: string; amount: number; when: string };
 
 export type CampusLetter = {
   key: CampusKey;
-  /** "you are eligible to get a <degree> from <university>." (both bold) */
-  degree: string;
+  /** "Ajeenkya DY Patil University, Pune" */
   university: string;
-  location: string;
-  semesters: number[];
-  /** the season's programme fee (the table total) when the VSAT settings have none */
-  programmeFee: number;
-  /** the "Other fees" paragraph under the fee table: bold lead-in + text */
-  otherFees: { lead: string; text: string };
-  /** T&C line: "The B.Tech in Computer Science [AI] degree is being offered by <x>." */
+  /** short code in the file name: ADYPU / SU */
+  code: "ADYPU" | "SU";
+  /** logo file in offer-letter-assets/ and its drawn size (pt) */
+  logo: { file: string; w: number; h: number };
+  /** "University Address: …" (OL1) and "Campus Location: …" (OL2) */
+  address: string;
+  /** OL2 T&C 3: "The B.Tech in Computer Science [AI] degree is being offered by <x>." */
   tcUniversity: string;
+  /** OL1 college fee per semester (= OL2 "Tuition Fee" row), total as printed */
+  collegeFees: number[];
+  collegeTotal: number;
+  /** OL1 Annexure B: lead-in line (Gurugram only), column heading and rows */
+  ol1AddOn: { intro: string | null; whenHead: string; rows: FeeRow[] };
+  /** OL2 Annexure 1 */
+  upskilling: number[];
+  upskillingTotal: number;
+  subTotals: number[];
+  subTotal: number;
+  payable: number[];
+  /** the course fee (Annexure 1 "Payable Course Fee" total); the scholarship % applies to this */
+  courseFee: number;
+  ol2AddOn: { intro: string | null; rows: FeeRow[] };
 };
+
+const one = "One-time";
+const everySem = "Every semester";
 
 export const CAMPUS_LETTER: Record<CampusKey, CampusLetter> = {
   pune: {
     key: "pune",
-    degree: "B.Tech CSE [AI] degree",
-    university: "Ajeenkya DY Patil University, Pune.",
-    location: "Ajeenkya DY Patil University, DY Patil Knowledge City Road Via Lohgaon, Airport Rd, Charholi Budruk, Pune, Maharashtra - 412105",
-    semesters: [221250, 221250, 221250, 221250, 221250, 221250, 221250, 221250],
-    programmeFee: 1850000,
-    otherFees: {
-      lead: "Other Fees:",
-      text: " The following are additional fees payable directly to the University, over and above the course fee. These include One-time component of Application Fee (₹1,500), Registration Fee (₹5,000), Uniform Fee (₹5,000) and Sports Activity Fee (₹5,000); the Examination Fee is ₹3,000 per semester.",
-    },
+    university: "Ajeenkya DY Patil University, Pune",
+    code: "ADYPU",
+    logo: { file: "adypu-logo.png", w: 186, h: 53.75 },
+    address: "Ajeenkya DY Patil University, DY Patil Knowledge City Road Via Lohgaon, Airport Rd, Charholi Budruk, Pune, Maharashtra - 412105.",
     tcUniversity: "ADYPU, Pune",
+    collegeFees: [150000, 150000, 150000, 150000, 150000, 150000, 150000, 150000],
+    collegeTotal: 1200000,
+    ol1AddOn: {
+      intro: null,
+      whenHead: "Due Date (Tentative)",
+      rows: [
+        { label: "Application Fee", amount: 600, when: "Jul 15, 2027" },
+        { label: "Caution Money", amount: 5000, when: "Jul 15, 2027" },
+        { label: "Uniform Fee", amount: 5000, when: "Jul 15, 2027" },
+        { label: "Exam Fee (per semester)", amount: 3000, when: everySem },
+      ],
+    },
+    upskilling: [106250, 71250, 71250, 71250, 71250, 71250, 71250, 71250],
+    upskillingTotal: 605000,
+    subTotals: [186250, 71250, 71250, 71250, 71250, 71250, 71250, 71250],
+    subTotal: 685000,
+    payable: [336250, 221250, 221250, 221250, 221250, 221250, 221250, 221250],
+    courseFee: 1885000,
+    ol2AddOn: {
+      intro: null,
+      rows: [
+        { label: "Application Fee", amount: 1500, when: one },
+        { label: "Registration Fee", amount: 5000, when: one },
+        { label: "Sports Activity Fee", amount: 5000, when: one },
+        { label: "Examination Fee", amount: 3000, when: everySem },
+      ],
+    },
   },
   gurugram: {
     key: "gurugram",
-    degree: "B.Tech in Computer Science with specialisation in Artificial Intelligence",
-    university: "Sushant University, Gurugram.",
-    location: "Golf Course Rd, Huda, Sushant Lok 2, Sector 55, Gurugram, Haryana 122011.",
-    semesters: [264813, 219313, 219313, 219313, 219313, 219313, 219313, 219313],
-    programmeFee: 1800000,
-    otherFees: {
-      lead: "Other Fees:",
-      text: " Additional fees payable directly to the University, over and above the course fee: one-time Application Fee (₹1,500) and Admission Fee (₹45,000); The Examination Fee (₹4,000 per semester).",
+    university: "Sushant University, Gurgaon",
+    code: "SU",
+    logo: { file: "su-logo.png", w: 112, h: 59.25 },
+    address: "Sushant University, Golf Course Rd, Huda, Sushant Lok 2, Sector 55, Gurugram, Haryana - 122011.",
+    tcUniversity: "Sushant University, Gurgaon",
+    collegeFees: [100000, 134500, 134500, 134500, 134500, 134500, 134500, 134500],
+    collegeTotal: 1041500,
+    ol1AddOn: {
+      intro: "Additional fees payable directly to the University, over and above the course fee:",
+      whenHead: "Payable",
+      rows: [
+        { label: "Application Fee", amount: 1500, when: one },
+        { label: "Admission Fee", amount: 45000, when: one },
+        { label: "Examination Fee", amount: 4000, when: everySem },
+      ],
     },
-    tcUniversity: "Sushant University, Gurugram",
+    upskilling: [119813, 84813, 84813, 84813, 84813, 84813, 84813, 84813],
+    upskillingTotal: 713500,
+    subTotals: [199813, 84813, 84813, 84813, 84813, 84813, 84813, 84813],
+    subTotal: 793500,
+    payable: [299813, 219313, 219313, 219313, 219313, 219313, 219313, 219313],
+    courseFee: 1835000,
+    ol2AddOn: {
+      intro: "Additional fees payable directly to the University, over and above the course fee:",
+      rows: [
+        { label: "Application Fee", amount: 1500, when: one },
+        { label: "Admission Fee", amount: 45000, when: one },
+        { label: "Examination Fee", amount: 4000, when: everySem },
+      ],
+    },
   },
 };
 
@@ -75,6 +141,10 @@ export function campusKey(v: unknown): CampusKey | null {
   if (s.includes("pune")) return "pune";
   if (s.includes("gurugram") || s.includes("gurgaon")) return "gurugram";
   return null;
+}
+
+export function letterKind(v: unknown): LetterKind | null {
+  return v === "ol1" || v === "ol2" ? v : null;
 }
 
 const toNum = (v: unknown): number | null => {
@@ -87,42 +157,18 @@ export function inr(n: number): string {
   return Math.round(n).toLocaleString("en-IN");
 }
 
-export type FeeLine = { label: string; fee: number; scholarship: number | null; payable: number; due: string };
+/** The OL2 scholarship: total (% of the course fee, whole rupees) and the Year 1 part (a quarter). */
+export function scholarship(c: CampusLetter, pctIn: unknown): { pct: number; total: number; year1: number } {
+  const pct = Math.min(100, Math.max(0, toNum(pctIn) ?? 0));
+  const total = Math.round((pct * c.courseFee) / 100);
+  return { pct, total, year1: Math.round(total / 4) };
+}
 
-export type LetterNumbers = {
-  pct: number;
-  programmeFee: number;
-  totalScholarship: number;
-  year1Scholarship: number;
-  payableTotal: number;
-  rows: FeeLine[];
-};
-
-/** The fee table and scholarship amounts for one student. */
-export function letterNumbers(c: CampusLetter, opts: { pct: unknown; programmeFee: unknown; seatBlock: unknown; days: number }): LetterNumbers {
-  const pct = Math.min(100, Math.max(0, toNum(opts.pct) ?? 0));
-  const programmeFee = toNum(opts.programmeFee) ?? c.programmeFee;
-  const seatBlock = toNum(opts.seatBlock) ?? 50000;
-  const target = Math.round((pct * programmeFee) / 100);
-  const n = c.semesters.length;
-  const base = Math.floor(target / n);
-  const extra = target - base * n;
-  const perSem = c.semesters.map((fee, i) => Math.min(fee, base + (i < extra ? 1 : 0)));
-  const totalScholarship = perSem.reduce((a, b) => a + b, 0);
-  const days = Math.max(0, Math.round(opts.days));
-  const rows: FeeLine[] = [
-    { label: "Seat Blocking Amount", fee: seatBlock, scholarship: null, payable: seatBlock, due: `${days} day${days === 1 ? "" : "s"} from the date of issue of Acceptance Letter` },
-    { label: "Refundable Security Deposit", fee: SEASON.depositAmount, scholarship: null, payable: SEASON.depositAmount, due: SEASON.depositDue },
-    ...c.semesters.map((fee, i) => ({ label: `Semester ${i + 1}`, fee, scholarship: perSem[i], payable: fee - perSem[i], due: SEASON.semesterDue[i] ?? "" })),
-  ];
-  return {
-    pct,
-    programmeFee,
-    totalScholarship,
-    year1Scholarship: (perSem[0] ?? 0) + (perSem[1] ?? 0),
-    payableTotal: programmeFee - totalScholarship,
-    rows,
-  };
+/** "15 December 2026": the offer's release day in IST (today when there is none). */
+export function letterDate(releasedAt: string | null | undefined, now: Date = new Date()): string {
+  const d = releasedAt ? new Date(releasedAt) : now;
+  const ok = Number.isFinite(d.getTime()) ? d : now;
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(ok);
 }
 
 /** Whole IST days between release and the deadline (the offer is valid until 11:59 pm IST of the last day). */
@@ -134,18 +180,19 @@ export function offerDays(releasedAt: string | null | undefined, expiresAt: stri
   return Math.round((b - a) / 86_400_000);
 }
 
-/** "LABANA PRINCEKUMAR" → "Acceptance_Letter_LABANA_PRINCEKUMAR.pdf" (letters, digits and _ only). */
-export function letterFileName(name: string | null | undefined): string {
+/** File names as in the approved samples: EarlyIntake_OL1_ADYPU_Provisional_Offer_Chiranth_Gowda.pdf (letters, digits and _ only). */
+export function letterFileName(kind: LetterKind, campus: CampusKey, name: string | null | undefined): string {
   const slug = String(name ?? "").trim().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
-  return `Acceptance_Letter${slug ? "_" + slug : ""}.pdf`;
+  const who = kind === "ol1" ? CAMPUS_LETTER[campus].code : "Vedam";
+  return `EarlyIntake_${kind.toUpperCase()}_${who}_Provisional_Offer${slug ? "_" + slug : ""}.pdf`;
 }
 
 export type LetterInput = {
+  kind: LetterKind;
   name: string;
   campus: CampusKey;
+  /** scholarship % (OL2 only) */
   pct: unknown;
-  programmeFee: unknown;
-  seatBlock: unknown;
-  days: number;
-  dashboardLink: string;
+  /** offer release time (the letter date) */
+  releasedAt: string | null | undefined;
 };
