@@ -89,6 +89,31 @@ A stage change clears retries, attempts and backlog. Callbacks and leads a calle
 
 New audit kinds: claim, lease_expired, disposition, callback_set, reassign.
 
+## Part 3 · Shifts, distribution, SLA, reassign (migration 0245)
+
+Runs only when `calling_autofill` **and** `calling_next_lead` are ON, inside calling hours (IST). No new flag.
+
+**Caller.** With `calling_next_lead` ON the console shows only **Next Lead**, **My callbacks** and a **Start / End shift** button (My Queue and My Stats are hidden). Flag OFF = the console as before.
+- Start shift needs: both flags ON, not paused by an admin, inside calling hours.
+- End shift: the caller keeps their leads; the lead they hold right now is released.
+
+**The job, step e (every 2 minutes):**
+1. Shifts end on their own outside calling hours, for a paused caller, or one who lost the caller role. (The lead held right then is not cut off; its lease runs out on its own.)
+2. SLA: an L1 / L3 lead not called (no call and no outcome) within `sla_min` of being assigned goes to another on-shift caller under capacity, with an admin alert. Assigned overnight → the clock starts at opening. Not for a lead held right now or with a callback. One reroute per lead; no free caller → the lead stays and one alert.
+3. Distribution: ready pool leads, best first (L1 → L5), at most 200 per run, to on-shift active callers under capacity — least loaded first, then the one who got a lead longest ago. Load = open leads owned (callbacks included). Capacity is never crossed. An owner keeps their leads.
+
+One realtime broadcast per run, not per lead. The job never waits for a row a caller is using (SKIP LOCKED).
+
+**Admin.**
+- Calling → Callers → *Shifts & capacity*: pause / un-pause, end shift, capacity per caller (blank = `caller_capacity`), **Move all open leads A → B**.
+- Calling Data: bulk *Assign to…* moves leads with `calling_reassign`. Leads with a promised callback ask for a confirm; the callback moves to the new caller. *Unassign* is unchanged.
+- Calling Data: the Source column also shows the live source from the student's Vedam One lead (read, never copied).
+- *+ Add (CSV)*: optional *Assign to*; the report shows imported / linked to Vedam One / skipped / assigned.
+- Calling → Dashboard: **Live board** on top — per caller shift, load / capacity, ready, callbacks today, calls today, connected, last outcome, idle (on shift, no outcome for 15 min); totals: calls, connect rate, callbacks due today, SLA breaches, pool.
+- Alerts list: also *Not called in time · moved* and *Not called in time · no free caller*.
+
+Every reassign writes one `reassign` event per lead (who, from, to, callback moved).
+
 ## Tests
 
 - `supabase/tests/calling_queue_foundation.test.sql` (0241)
@@ -104,14 +129,16 @@ New audit kinds: claim, lease_expired, disposition, callback_set, reassign.
 - `supabase/tests/calling_next_lead.test.sql` (0243): 63 checks, including the smoke path lead_manager → job → Next Lead → callback → owner's L0.
 - `scripts/staging/calling-next-lead-load/`: 10 callers × 20 parallel calls per round → zero duplicate leads (run from a machine that can reach staging; see its README).
 - `src/lib/calling/next-lead.test.ts`
+- `supabase/tests/calling_distribution.test.sql` (0245): shifts, distribution (capacity never crossed, off-shift / paused get nothing, tie-break), SLA reroute / no-target alert / once only, reassign with callbacks (confirm, lock moves, audit, one broadcast), CSV counts, live board, security.
+- `src/lib/calling/distribution.test.ts`
 
 ## Rollback
 
+0. `supabase/rollback/0245_calling_distribution_down.sql` restores the 0243 job, the 0241 import and the 0182 admin list, and drops shifts / capacity / pause / SLA markers. Leads keep the owner they have.
 0. `supabase/rollback/0243_calling_next_lead_down.sql` restores the 0242 job and removes Next Lead. Holds, callbacks, attempts and alerts are lost; outcomes already written to `calling_leads` stay.
 1. `supabase/rollback/0242_calling_tick_down.sql` stops the job. Leads it already created stay in the pool.
 2. Then `supabase/rollback/0241_calling_queue_foundation_down.sql`.
 
-## Not in parts 1–2
+## Not in parts 1–3
 
-- Shifts, auto-distribution, SLA, reassign, reports (part 3).
 - Write-back to lead_manager, WhatsApp, the TeleCMI webhook, AI summaries.

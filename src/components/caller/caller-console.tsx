@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/client";
 import { DarkSelect } from "@/components/admin/dark-select";
 import { SoftphoneBar, useSoftphone } from "@/components/caller/softphone";
 import { MyCallbacks, NextLead } from "@/components/caller/next-lead";
+import { shiftError } from "@/lib/calling/distribution";
+import { formatIst } from "@/lib/calling/next-lead";
 
 /**
  * Calling Console — the caller's own surface. Shows ONLY leads assigned to the
@@ -63,16 +65,58 @@ export function CallerConsole() {
         <nav className="cc-tabs">
           {nextOn && <button className={tab === "next" ? "on" : ""} onClick={() => setTab("next")}>Next Lead</button>}
           {nextOn && <button className={tab === "callbacks" ? "on" : ""} onClick={() => setTab("callbacks")}>My callbacks</button>}
-          <button className={tab === "queue" ? "on" : ""} onClick={() => setTab("queue")}>My Queue</button>
-          <button className={tab === "stats" ? "on" : ""} onClick={() => setTab("stats")}>My Stats</button>
+          {/* 0245: with Next Lead on, callers work only from Next Lead + My callbacks */}
+          {!nextOn && <button className={tab === "queue" ? "on" : ""} onClick={() => setTab("queue")}>My Queue</button>}
+          {!nextOn && <button className={tab === "stats" ? "on" : ""} onClick={() => setTab("stats")}>My Stats</button>}
         </nav>
+        {nextOn && <ShiftToggle supabase={supabase} />}
         <button className="cc-out" onClick={async () => { await supabase.auth.signOut(); router.push("/login"); }}>Sign out</button>
       </header>
       <main className="cc-main">
         {tab === "next" && nextOn ? <NextLead supabase={supabase} />
           : tab === "callbacks" && nextOn ? <MyCallbacks supabase={supabase} />
+          : nextOn ? null
           : tab === "stats" ? <Stats supabase={supabase} /> : <Queue supabase={supabase} />}
       </main>
+    </div>
+  );
+}
+
+/** Start / End shift (calling_shift, 0245). Leads are handed out only to callers on shift. */
+function ShiftToggle({ supabase }: { supabase: ReturnType<typeof createClient> }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [since, setSince] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const apply = (d: Json) => { setOn(d.on_shift === true); setSince(d.shift_started_at ? str(d.shift_started_at) : null); };
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const { data, error } = await supabase.rpc("calling_shift", { p: {} });
+      if (!live) return;
+      const d = (data ?? {}) as Json;
+      if (error || !d.ok) { setErr("Couldn't read your shift"); setOn(false); return; }
+      apply(d);
+    })();
+    return () => { live = false; };
+  }, [supabase]);
+  async function toggle() {
+    if (on === null || busy) return;
+    if (on && !window.confirm("End your shift? Your leads stay yours; new leads stop coming to you.")) return;
+    setBusy(true); setErr(null);
+    const { data, error } = await supabase.rpc("calling_shift", { p: { on: !on } });
+    setBusy(false);
+    const d = (data ?? {}) as Json;
+    if (error || !d.ok) { setErr(error ? "Something went wrong. Try again." : shiftError(str(d.error), d.opens_at ? str(d.opens_at) : null)); return; }
+    apply(d);
+  }
+  return (
+    <div className="cc-shift">
+      {on && since && <span className="cc-mut">On shift since {formatIst(since)}</span>}
+      <button className={on ? "cc-shift-end" : "cc-shift-start"} disabled={on === null || busy} onClick={() => void toggle()}>
+        {on === null ? "…" : busy ? "Saving…" : on ? "End shift" : "Start shift"}
+      </button>
+      {err && <span className="cc-shift-err" role="alert">{err}</span>}
     </div>
   );
 }
@@ -331,6 +375,13 @@ const CSS = `
 .cc-tabs button.on{color:#04101a;background:linear-gradient(90deg,var(--green),var(--cyan))}
 .cc-out{margin-left:auto;border:1px solid var(--line);background:rgba(130,150,255,.06);color:var(--mut);border-radius:10px;padding:8px 14px;font-size:12.5px;cursor:pointer}
 .cc-out:hover{color:var(--ink)}
+.cc-shift{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12.5px}
+.cc-shift + .cc-out{margin-left:0}
+.cc-shift-start,.cc-shift-end{border:0;border-radius:10px;padding:8px 14px;font-family:var(--display);font-weight:700;font-size:12.5px;cursor:pointer}
+.cc-shift-start{color:#04101a;background:linear-gradient(90deg,var(--green),var(--cyan))}
+.cc-shift-end{color:var(--ink);background:rgba(255,107,107,.16);border:1px solid rgba(255,107,107,.4)}
+.cc-shift-start:disabled,.cc-shift-end:disabled{opacity:.6;cursor:default}
+.cc-shift-err{color:#ff8a8a;max-width:260px}
 .cc-main{max-width:1100px;margin:0 auto}
 .cc-page{padding:18px 20px 48px;display:flex;flex-direction:column;gap:14px}
 .cc-err{background:rgba(255,90,120,.14);border:1px solid rgba(255,90,120,.4);color:#ffd4dc;font-size:12.5px;padding:9px 13px;border-radius:10px;cursor:pointer}
