@@ -722,7 +722,7 @@ function LiveBoard({ supabase }: { supabase: Client }) {
             ))}
           </div>
           <div className="cl-tablewrap">
-            <table className="cl-table">
+            <table className="cl-table cl-table-fit">
               <thead><tr><th>Caller</th><th>Shift</th><th className="cl-c">Load / cap</th><th className="cl-c">Ready now</th><th className="cl-c">Callbacks today</th><th className="cl-c">Calls today</th><th className="cl-c">Connected</th><th>Last outcome (IST)</th></tr></thead>
               <tbody>
                 {board.callers.length === 0 && <tr><td colSpan={8} className="cl-mid">No callers yet.</td></tr>}
@@ -1247,6 +1247,7 @@ const CSS = `
 .cl-name{color:var(--ink);font-weight:500;display:flex;flex-direction:column;line-height:1.3;min-width:120px}
 .cl-sub{color:var(--mut2);font-size:11px;font-weight:400}
 .cl-srccell{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.cl-srccell .cl-sub{white-space:nowrap}
 .cl-mono{font-family:var(--mono);font-size:12px;color:var(--ink)}
 .cl-min{min-width:124px}
 .cl-tag{font-size:10.5px;padding:2px 8px;border-radius:999px;background:rgba(130,150,255,.1);border:1px solid var(--line);color:var(--mut);white-space:nowrap}
