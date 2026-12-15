@@ -203,9 +203,11 @@ begin
     t_det := t_det || format('%s | mode=%s link=%s sync=%s', left(coalesce(r->>'message', 'ok'), 80), ca.meet_mode, coalesce(ca.zoom_link, '-'), ca.meet_sync);
     t_pass := t_pass || coalesce(not (r ? 'sqlstate') and ca.meet_mode = 'offline' and ca.zoom_link is null and ca.meet_sync = 'none', false);
     -- 0244 (owner's decision, 15 Dec 2026): a counsellor without a Zoom link gets Google Meet (was NO_ZOOM_LINK). The booking
-    -- is undone right after the check, so every step below runs on the same data as before.
+    -- is undone right after the check, so every step below runs on the same data as before. Two hours later than `slot`:
+    -- c2 already has a4's offline session at `slot` (NO_ZOOM_LINK used to be raised before the busy check).
     begin
-      r := pg_temp.call_as(adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', a2, 'counsellor_id', c2, 'slot_datetime', slot)));
+      r := pg_temp.call_as(adm, pg_temp.rpc('vsat_assign_counsellor', jsonb_build_object('application_id', a2, 'counsellor_id', c2,
+             'slot_datetime', to_char(now() + interval '4 days 2 hours', 'YYYY-MM-DD"T"HH24:00:00"Z"'))));
       select * into ca from public.counselling_assignments x where x.application_id = a2;
       raise exception using errcode = 'ZUNDO';
     exception when sqlstate 'ZUNDO' then null;
