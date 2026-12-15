@@ -138,7 +138,7 @@ function CallingData({ supabase }: { supabase: Client }) {
   async function bulkAssign(assignee: string) {
     if (sel.size === 0) return;
     setNote(null);
-    if (!assignee) {   // Unassign: as before (calling_assign)
+    if (assignee === UNASSIGN) {   // Unassign: as before (calling_assign)
       setBusy(true);
       const { data, error } = await supabase.rpc("calling_assign", { p: { ids: [...sel], assignee: null } });
       setBusy(false);
@@ -228,7 +228,7 @@ function CallingData({ supabase }: { supabase: Client }) {
       {sel.size > 0 && (
         <div className="cl-bulk">
           <span>{sel.size} selected</span>
-          <div className="cl-filt cl-w180"><DarkSelect value="" placeholder="Assign to…" onChange={bulkAssign} options={[{ value: "", label: "Unassign" }, ...callers.map((c) => ({ value: c.id, label: c.email }))]} /></div>
+          <div className="cl-filt cl-w180"><DarkSelect value="" placeholder="Assign to…" onChange={bulkAssign} options={[{ value: UNASSIGN, label: "Unassign" }, ...callers.map((c) => ({ value: c.id, label: c.email }))]} /></div>
           <div className="cl-filt cl-w160"><DarkSelect value="" placeholder="Set status…" onChange={(v) => bulkPatch({ call_status: v })} options={CALL_STATUS.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} /></div>
           {!f.trashed
             ? <button className="cl-ghost" onClick={() => bulkPatch({ is_trashed: true })}>Trash</button>
@@ -261,8 +261,8 @@ function CallingData({ supabase }: { supabase: Client }) {
                   <td className="cl-name">{str(r.name) || "—"}{str(r.email) && <span className="cl-sub">{str(r.email)}</span>}</td>
                   <td className="cl-mono">{str(r.phone)}</td>
                   <td>{str(r.stream) || "—"}</td>
-                  <td><span className="cl-tag">{str(r.source).replace("_", " ")}</span>
-                    {sourceLine(r.live_source as LeadSource) && <span className="cl-sub" title="Live from the student's Vedam One lead">{sourceLine(r.live_source as LeadSource)}</span>}</td>
+                  <td><div className="cl-srccell"><span className="cl-tag">{str(r.source).replace("_", " ")}</span>
+                    {sourceLine(r.live_source as LeadSource) && <span className="cl-sub" title="Live from the student's Vedam One lead">{sourceLine(r.live_source as LeadSource)}</span>}</div></td>
                   <td className="cl-min"><DarkSelect value={str(r.call_status)} onChange={(v) => inlineUpdate(id, { call_status: v })} options={CALL_STATUS.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} /></td>
                   <td className="cl-min"><DarkSelect value={str(r.interested)} placeholder="—" onChange={(v) => inlineUpdate(id, { interested: v })} options={INTERESTED.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} /></td>
                   <td>{r.assigned_to ? <span className="cl-tag cl-tag-a">{callerEmail[str(r.assigned_to)] ?? str(r.assignee_email) ?? "caller"}</span> : <span className="cl-muted">—</span>}</td>
@@ -292,7 +292,7 @@ function CallingData({ supabase }: { supabase: Client }) {
         </div>
       </div>
 
-      {showCsv && <CsvAdd supabase={supabase} callers={callers} onClose={() => setShowCsv(false)} onDone={() => { setShowCsv(false); void load(); }} setErr={setErr} />}
+      {showCsv && <CsvAdd supabase={supabase} callers={callers} onClose={() => setShowCsv(false)} onDone={(summary) => { setShowCsv(false); setErr(null); setNote(summary); void load(); }} setErr={setErr} />}
     </div>
   );
 
@@ -321,7 +321,10 @@ function Remarks({ value, onSave }: { value: string; onSave: (v: string) => void
 }
 
 /* CSV add modal */
-function CsvAdd({ supabase, callers, onClose, onDone, setErr }: { supabase: Client; callers: { id: string; email: string }[]; onClose: () => void; onDone: () => void; setErr: (s: string | null) => void }) {
+/** Bulk "Assign to…" value for Unassign. Not "" so the select shows its placeholder, not a ticked Unassign. */
+const UNASSIGN = "__unassign__";
+
+function CsvAdd({ supabase, callers, onClose, onDone, setErr }: { supabase: Client; callers: { id: string; email: string }[]; onClose: () => void; onDone: (summary: string) => void; setErr: (s: string | null) => void }) {
   const [text, setText] = useState("");
   const [source, setSource] = useState<string>("csv");
   const [dedupe, setDedupe] = useState(true);
@@ -361,8 +364,7 @@ function CsvAdd({ supabase, callers, onClose, onDone, setErr }: { supabase: Clie
     const { data, error } = await supabase.rpc("calling_import", { p: { rows: parsed, source, dedupe, ...(assignee ? { assignee } : {}) } });
     setBusy(false);
     if (error || !(data as Json)?.ok) { setErr(error?.message ?? `Import failed: ${adminError(str((data as Json)?.error))}`); return; }
-    setErr(importSummary(data as ImportResult));
-    onDone();
+    onDone(importSummary(data as ImportResult));   // shown as the green note: load() clears err, so it can't live there
   }
 
   return (
@@ -1244,6 +1246,7 @@ const CSS = `
 .cl-c{text-align:center}
 .cl-name{color:var(--ink);font-weight:500;display:flex;flex-direction:column;line-height:1.3;min-width:120px}
 .cl-sub{color:var(--mut2);font-size:11px;font-weight:400}
+.cl-srccell{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
 .cl-mono{font-family:var(--mono);font-size:12px;color:var(--ink)}
 .cl-min{min-width:124px}
 .cl-tag{font-size:10.5px;padding:2px 8px;border-radius:999px;background:rgba(130,150,255,.1);border:1px solid var(--line);color:var(--mut);white-space:nowrap}
