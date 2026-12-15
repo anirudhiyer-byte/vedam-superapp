@@ -26,9 +26,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Dashboard card (hidden unless the person may refer) | `src/components/referral/refer-friend-card.tsx` |
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
 
-Not built yet: credit on payment and rewards (Phase 5), admin pages (Phase 6). Until Phase 5 a paid referral code is
-not marked used (`vsat_coupon_increment_use` counts `coupon_type = 'vsat'` only); it stays safe because the code works
-only for its own friend, and a friend who has paid is refused.
+Not built yet: admin pages (Phase 6: rewards queue, slabs, switch, block).
 
 ## Rules that must not be broken
 
@@ -134,7 +132,7 @@ Campus students are matched by their **verified login e-mail** against `referral
 - Unit + route + render: `pnpm exec vitest run src/lib/referral src/app/api/referral src/components/referral`
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
   `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
-  `supabase/tests/referral_friend_link.test.sql`
+  `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`
 
 ## The friend's link and the code at checkout (Phase 4, migration 0238)
 
@@ -162,11 +160,28 @@ Campus students are matched by their **verified login e-mail** against `referral
 | Stealing the code from the page | The browser holds only the token (httpOnly); the code is shown only to the matched friend |
 | Price from the browser | Amount always worked out on the server; unknown request keys are refused by the database |
 
+## Friend paid / enrolled, rewards and the "your friend paid" notice (Phase 5, migration 0239)
+
+- Runs in the database, so every payment path is covered: a `vsat_payments` insert (write-once) calls
+  `referral__on_paid`; `application_manager.enrollment_stage → approved` calls `referral__on_enrolled`. A failure in the
+  referral step never blocks the payment or the enrolment; it is logged in `referral_invite_attempts` (`*_HOOK_ERROR`).
+- Credit: the open invite bound to this friend (0238), preferring the one whose code they paid with. It counts if they
+  paid with that code, or while the invite was still live. Internal friends (`app__is_internal_email`, e.g. @vedam.org)
+  and blocked referrers: the invite becomes Paid but earns nothing and sends nothing. The coupon is counted once and
+  switched off.
+- Rewards (`referral_slabs`, active only), all **earned** (an admin approves in Phase 6): `each_paid` per paid friend,
+  `paid_milestone` once when the paid count reaches it, `each_enrolled` per enrolled friend.
+- Notice: one `referral_notifications` row per paid friend, sent by **`/api/cron/referral-notify`** (every 5 minutes on
+  production; on staging call it by hand like `referral-send`). Same `referral_send` off | test | live and test
+  recipients. E-mail kind `referral_update` (an unsubscribe is respected). WhatsApp only after
+  `referral_paid_wa_template` is set to an approved template; text in `src/lib/referral/notify.ts` (`PAID_WA_TEMPLATE`).
+- The VSAT fee is non-refundable (0032), so there is no refund step.
+
 ## Production release (later, in one step)
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
-`0238_referral_friend_link`.
-Rollbacks, newest first: `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0238_referral_friend_link`, `0239_referral_paid_rewards`.
+Rollbacks, newest first: `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

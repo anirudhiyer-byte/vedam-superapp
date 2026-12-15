@@ -24,7 +24,7 @@ export type SendDeps = { deliver?: Deliver; wa?: WaSend; templates?: WaTemplates
 export type SendSummary = { mode: string; jobs: number; sent: number; failed: number; bad: number };
 
 /** A short, code-like reason for the invite row (no addresses, no provider text). */
-const reason = (channel: "email" | "whatsapp", detail: string | number): string =>
+export const reason = (channel: "email" | "whatsapp", detail: string | number): string =>
   `${channel}_${String(detail).toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 40)}`;
 
 /**
@@ -48,13 +48,24 @@ export function wabaByTemplate(list: unknown): Map<string, string> {
 }
 
 /** TrustSignal's own error code (e.g. 114 = invalid sender), if the response has one. */
-function providerCode(data: unknown): string | null {
+export function providerCode(data: unknown): string | null {
   const errs = (data as { errors?: { code?: unknown }[] } | null)?.errors;
   const code = Array.isArray(errs) ? errs[0]?.code : undefined;
   return typeof code === "string" || typeof code === "number" ? String(code) : null;
 }
 
 type WaCtx = { wabaFor: (template: string) => Promise<string | undefined> };
+
+/** Template name → its WABA, from one template-list fetch per run (lazy: only when asked; cached 5 min in the client). */
+export function wabaLookup(templates: WaTemplates): (template: string) => Promise<string | undefined> {
+  let map: Promise<Map<string, string>> | null = null;
+  return async (template) => {
+    map ??= templates()
+      .then((r) => (r.ok ? wabaByTemplate(r.data) : new Map<string, string>()))
+      .catch(() => new Map<string, string>());
+    return (await map).get(template);
+  };
+}
 
 async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Required<SendDeps>, ctx: WaCtx) {
   const sent: ("email" | "whatsapp")[] = [];
@@ -129,15 +140,8 @@ export async function sendReferralInvites(
   const full: Required<SendDeps> = { deliver: deps.deliver ?? deliverEmail, wa: deps.wa ?? waSendSingle, templates: deps.templates ?? waListTemplates };
 
   // the template list is fetched at most once per run, and only if a WhatsApp job needs it
-  let wabaMap: Promise<Map<string, string>> | null = null;
-  const ctx: WaCtx = {
-    wabaFor: async (template) => {
-      wabaMap ??= full.templates()
-        .then((r) => (r.ok ? wabaByTemplate(r.data) : new Map<string, string>()))
-        .catch(() => new Map<string, string>());
-      return (await wabaMap).get(template);
-    },
-  };
+  const ctx: WaCtx = { wabaFor: wabaLookup(full.templates) };
+
 
   for (const raw of Array.isArray(res.jobs) ? res.jobs : []) {
     out.jobs++;
