@@ -807,7 +807,7 @@ function CallerControls({ supabase }: { supabase: Client }) {
       {err && <div className="cl-err">{err}</div>}
       {msg && <div className={msg.t === "ok" ? "cl-ok-banner" : "cl-err"} onClick={() => setMsg(null)}>{msg.s} · dismiss</div>}
       <div className="cl-tablewrap">
-        <table className="cl-table">
+        <table className="cl-table cl-table-fit">
           <thead><tr><th>Caller</th><th>Status</th><th className="cl-c">Load</th><th>Capacity</th><th></th></tr></thead>
           <tbody>
             {!board && !err && <tr><td colSpan={5} className="cl-mid">Loading…</td></tr>}
@@ -875,7 +875,7 @@ function QueueAlerts({ supabase }: { supabase: Client }) {
       </div>
       {err && <div className="cl-err">{err}</div>}
       <div className="cl-tablewrap">
-        <table className="cl-table">
+        <table className="cl-table cl-table-fit">
           <thead><tr><th>When (IST)</th><th>Lead</th><th>Why</th><th>Note</th></tr></thead>
           <tbody>
             {loading && <tr><td colSpan={4} className="cl-mid">Loading…</td></tr>}
@@ -1314,6 +1314,7 @@ const CSS = `
 .cl-tele-in.mono{font-family:var(--mono);font-size:12px}
 .cl-tele-in:focus{border-color:rgba(52,226,176,.4)}
 .cl-cap{width:110px;min-width:90px;display:inline-block;margin-right:6px}
+.cl-table.cl-table-fit{min-width:0}
 .cl-tele-sel{background:rgba(130,150,255,.06);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12.5px;padding:7px 8px;outline:none}
 .cl-add.sm{padding:6px 11px;font-size:12px}
 .cl-tele-foot{max-width:none;margin-top:12px}
