@@ -15,7 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverEmail } from "@/lib/email/deliver";
 import { waListTemplates, waReceipt, waSendSingle } from "@/lib/whatsapp/client";
 import { vsatSender } from "@/lib/vsat/sender";
-import { emailHtml, emailSubject, parseSendJob, waBodyvar, type SendJob } from "@/lib/referral/messages";
+import { WA_TEMPLATE, emailHtml, emailSubject, parseSendJob, waBodyvar, type SendJob } from "@/lib/referral/messages";
 
 type Deliver = typeof deliverEmail;
 type WaSend = typeof waSendSingle;
@@ -95,7 +95,8 @@ async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Req
   if (job.phone && job.waTemplate) {
     try {
       const wabaId = await ctx.wabaFor(job.waTemplate);
-      const res = await deps.wa({ to: job.phone, templateId: job.waTemplate, messageType: "text", wabaId, sample: { bodyvar: waBodyvar(job, site) } });
+      // image header stored with the template → "media"; the body variables still go in sample.bodyvar
+      const res = await deps.wa({ to: job.phone, templateId: job.waTemplate, messageType: WA_TEMPLATE.messageType, wabaId, sample: { bodyvar: waBodyvar(job, site) } });
       const d = waReceipt(res.data); // TrustSignal puts it in results[0]
       if (res.ok) sent.push("whatsapp");
       else {
@@ -106,7 +107,7 @@ async function sendOne(db: SupabaseClient, job: SendJob, site: string, deps: Req
       try {
         // same log as every other WhatsApp send (delivery receipts come back through /api/whatsapp/webhook)
         await db.from("whatsapp_sends").insert({
-          to_number: job.phone, template_id: job.waTemplate, message_type: "text",
+          to_number: job.phone, template_id: job.waTemplate, message_type: WA_TEMPLATE.messageType,
           status: res.ok ? "sent" : "failed", http_status: res.status,
           transaction_id: d.transaction_id, cost: d.cost, campaign_name: "Referral invite",
         });

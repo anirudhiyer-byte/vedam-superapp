@@ -106,16 +106,18 @@ select public.referral_admin_setting_set('{"key":"referral_test_email","value":"
 select public.referral_admin_setting_set('{"key":"referral_send","value":"test"}');
 ```
 
-WhatsApp template to submit (category **MARKETING**, language `en`; the text and samples are `WA_TEMPLATE` in
-`src/lib/referral/messages.ts`; variables in this order):
+WhatsApp invite template: **`ref_15dec`** (made by the team on 15 Dec 2026, category **MARKETING**). It replaces
+`vedam_referral_invite`, which is no longer used. Definition and variable order: `WA_TEMPLATE` / `waBodyvar` in
+`src/lib/referral/messages.ts`.
 
-> Hi {{1}}, {{2}} has referred you to Vedam School of Technology for its CS & AI program. You get {{3}} off the
-> VSAT fee with your personal code {{4}}. Claim it here: {{5}}
->
-> This offer is only for you and ends on {{6}}. Reply STOP to opt out.
-
-1 friend's name · 2 referrer's name · 3 discount (₹800) · 4 code · 5 personal link · 6 end time (IST).
-Once approved, set `referral_wa_template` to its name.
+- Header: **image**, stored with the template, so the send uses `message_type = "media"` and sends no image link.
+- Body (4 variables): Hi {{1}}, you have been referred by {{2}} for the 4 year on-campus CS & AI programme at Vedam School
+  of Technology. Referral Code: {{3}}. Complete your application here: {{4}}. This referral is valid for 48 hours.
+  Footer: Reply STOP to pause messages.
+- 1 friend's name · 2 referrer's name · 3 referral code · 4 personal link (`/r/<token>`).
+- **"48 hours" is fixed text** in the template. Before changing `referral_valid_hours`, make and approve a new template.
+  The ₹800 discount and the exact end time are in the e-mail only.
+- Set `referral_wa_template` to `ref_15dec` (Referral Settings page, or `referral_admin_setting_set`).
 
 ## Switching it on (staging first; production only with the owner's OK)
 

@@ -45,21 +45,25 @@ describe("names in Vedam's message", () => {
 });
 
 describe("WhatsApp", () => {
-  it("fills the six template variables in order", () => {
+  it("fills the four ref_15dec variables in order: friend, referrer, code, link", () => {
     expect(waBodyvar(job(), SITE)).toEqual([
-      "Rahul", "Riya Sharma", "₹800", "REFABCD234", "https://one.vedam.org/r/0123456789abcdef0123456789abcdef", "16 Dec, 7:00 pm IST",
+      "Rahul", "Riya Sharma", "REFABCD234", "https://one.vedam.org/r/0123456789abcdef0123456789abcdef",
     ]);
   });
-  it("the template has exactly six variables and says the right things", () => {
+  it("the template is ref_15dec: image header (sent as media), exactly four variables, the right words", () => {
+    expect(WA_TEMPLATE.name).toBe("ref_15dec");
+    expect(WA_TEMPLATE.header).toBe("image");
+    expect(WA_TEMPLATE.messageType).toBe("media");
     const vars = WA_TEMPLATE.body.match(/\{\{\d\}\}/g) ?? [];
-    expect(vars).toEqual(["{{1}}", "{{2}}", "{{3}}", "{{4}}", "{{5}}", "{{6}}"]);
-    expect(WA_TEMPLATE.samples).toHaveLength(6);
+    expect(vars).toEqual(["{{1}}", "{{2}}", "{{3}}", "{{4}}"]);
+    expect(WA_TEMPLATE.samples).toHaveLength(4);
+    expect(waBodyvar(job(), SITE)).toHaveLength(vars.length);
     expect(WA_TEMPLATE.body).toContain("Vedam School of Technology");
-    expect(WA_TEMPLATE.body).toContain("Reply STOP");
-    expect(WA_TEMPLATE.body).not.toMatch(/B\.?\s?Tech/i);
+    expect(WA_TEMPLATE.footer).toContain("STOP");
+    expect(WA_TEMPLATE.body + WA_TEMPLATE.footer).not.toMatch(/B\.?\s?Tech/i);
   });
   it("never puts a line break or a typed link into a variable", () => {
-    const v = waBodyvar(job({ referrer_name: "Win prizes at evil.com" }), SITE);
+    const v = waBodyvar(job({ referrer_name: "Win prizes at evil.com", friend_name: "Ra\nhul" }), SITE);
     expect(v[1]).toBe("Your friend");
     for (const x of v) expect(x).not.toMatch(/[\r\n\t]| {4,}/);
   });

@@ -61,10 +61,11 @@ describe("sendReferralInvites", () => {
     expect(done).toEqual({ id: ID, claimed_at: JOB.claimed_at, sent: ["email", "whatsapp"], failed: [] });
     const mail = deliverOk.mock.calls[0][0] as Record<string, unknown>;
     expect(mail).toMatchObject({ to: "rahul@example.com", kind: "referral_invite", refId: ID });
-    const wa = waOk.mock.calls[0][0] as { to: string; templateId: string; sample: { bodyvar: string[] } };
+    const wa = waOk.mock.calls[0][0] as { to: string; templateId: string; messageType: string; sample: { bodyvar: string[] } };
     expect(wa.to).toBe("919876543210");
     expect(wa.templateId).toBe("vedam_referral_invite_v1");
-    expect(wa.sample.bodyvar).toHaveLength(6);
+    expect(wa.messageType).toBe("media");           // ref_15dec has an image header
+    expect(wa.sample.bodyvar).toHaveLength(4);
   });
 
   it("the WhatsApp log row never holds the invite link or the coupon code", async () => {
@@ -72,7 +73,7 @@ describe("sendReferralInvites", () => {
     await sendReferralInvites(f.db, { site: "https://one.vedam.org" }, { deliver: deliverOk, wa: waOk });
     expect(f.inserts).toHaveLength(1);
     expect(JSON.stringify(f.inserts)).not.toMatch(/REFABCD234|0123456789abcdef0123456789abcdef/);
-    expect(f.inserts[0]).toMatchObject({ to_number: "919876543210", status: "sent", campaign_name: "Referral invite" });
+    expect(f.inserts[0]).toMatchObject({ to_number: "919876543210", status: "sent", campaign_name: "Referral invite", message_type: "media" });
   });
 
   it("a failed channel is reported as failed with a short code; the other still counts as sent", async () => {
