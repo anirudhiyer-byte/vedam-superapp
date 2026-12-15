@@ -71,7 +71,7 @@ export function ReferralSettings({ sb }: { sb: Client }) {
             <div className="vrf-opts" role="group" aria-labelledby="vrf-live">
               {LIVE_OPTIONS.map((o) => (
                 <button key={o.v} type="button" className="vrf-opt" aria-pressed={live === o.v} disabled={live === o.v}
-                  onClick={() => setConfirm({ key: "referral_live", v: o.v })}><b>{o.label}</b><span>{o.hint}</span></button>
+                  onClick={() => setConfirm({ key: "referral_live", v: o.v })}><b>{o.label}{live === o.v && <i className="vrf-cur">Current</i>}</b><span>{o.hint}</span></button>
               ))}
             </div>
           </section>
@@ -81,7 +81,7 @@ export function ReferralSettings({ sb }: { sb: Client }) {
             <div className="vrf-opts" role="group" aria-labelledby="vrf-send">
               {SEND_OPTIONS.map((o) => (
                 <button key={o.v} type="button" className="vrf-opt" aria-pressed={send === o.v} disabled={send === o.v}
-                  onClick={() => setConfirm({ key: "referral_send", v: o.v })}><b>{o.label}</b><span>{o.hint}</span></button>
+                  onClick={() => setConfirm({ key: "referral_send", v: o.v })}><b>{o.label}{send === o.v && <i className="vrf-cur">Current</i>}</b><span>{o.hint}</span></button>
               ))}
             </div>
           </section>
@@ -92,9 +92,9 @@ export function ReferralSettings({ sb }: { sb: Client }) {
             <h2 id="vrf-tpl">WhatsApp templates and test contacts</h2>
             <p>Use only templates approved in TrustSignal. Leave a template empty to send e-mail only. Test contacts are used when sending is set to Test.</p>
             <div className="vrf-form two">
-              <TextSetting label="Invite template" k="referral_wa_template" value={s.referral_wa_template} placeholder="vedam_referral_invite" onSave={save} />
-              <TextSetting label="Friend-paid template" k="referral_paid_wa_template" value={s.referral_paid_wa_template} placeholder="vedam_referral_friend_paid" onSave={save} />
-              <TextSetting label="Test e-mail" k="referral_test_email" value={s.referral_test_email} placeholder="you@vedam.org" onSave={save} />
+              <TextSetting label="Invite template" k="referral_wa_template" value={s.referral_wa_template} placeholder="e.g. vedam_referral_invite" onSave={save} />
+              <TextSetting label="Friend-paid template" k="referral_paid_wa_template" value={s.referral_paid_wa_template} placeholder="e.g. vedam_referral_friend_paid" onSave={save} />
+              <TextSetting label="Test e-mail" k="referral_test_email" value={s.referral_test_email} placeholder="e.g. you@vedam.org" onSave={save} />
               <TextSetting label="Test phone" k="referral_test_phone" value={s.referral_test_phone} placeholder="10-digit mobile" onSave={save} />
             </div>
           </section>
@@ -149,7 +149,7 @@ function TextSetting({ label, k, value, placeholder, onSave }: {
     <label htmlFor={id}>
       <span className="vcn-fl">{label}</span>
       <span className="vrf-row" style={{ flexWrap: "nowrap" }}>
-        <input id={id} className="vrf-in" value={v} placeholder={placeholder} maxLength={254} onChange={(e) => setV(e.target.value)}
+        <input id={id} className="vrf-in" value={v} placeholder={placeholder} maxLength={254} onChange={(e) => { setV(e.target.value); if (err) setErr(""); }}
           onKeyDown={(e) => { if (e.key === "Enter" && changed) void go(); }} aria-invalid={!!err} />
         <button type="button" className="vcn-b acc" onClick={() => void go()} disabled={!changed || busy}>{busy ? <Icon n="loader" spin size="s" /> : "Save"}</button>
       </span>
