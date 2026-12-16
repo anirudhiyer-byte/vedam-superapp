@@ -85,17 +85,18 @@ export function MyReferrals() {
 
   return (
     <div className="min-h-screen bg-[#f6f4fa] text-[#1b1030]">
-      {/* The dark stage ends 48px under the reward stream. The cards start below it on the light page: nothing
-          is drawn over the stage (owner, 16 Dec 2026). */}
-      <section className="relative bg-[#160a30] pb-12 text-white" style={{ backgroundImage: STAGE_BG }}>
+      {/* The dark stage ends 24px under the reward stream. The cards start below it on the light page: nothing
+          is drawn over the stage (owner, 16 Dec 2026). The stage is kept short (about half a laptop screen: one-line
+          heading, one stream row) so the invite form shows on the first screen (owner, 16 Dec 2026). */}
+      <section className="relative bg-[#160a30] pb-6 text-white" style={{ backgroundImage: STAGE_BG }}>
         <div className="mx-auto flex max-w-[1080px] items-center justify-between gap-3 px-5 pt-5">
           <Image src="/vedam-logo-dark.png" alt="Vedam School of Technology" width={700} height={247} className="h-9 w-auto" priority />
           <Link href={back} className="inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-white/30 px-4 text-sm font-bold text-white transition hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"><ArrowLeft size={16} />Dashboard</Link>
         </div>
-        <div className="mx-auto max-w-[720px] px-5 pt-9 text-center sm:pt-14">
-          <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#dcc6ff]">Refer and earn</p>
-          <h1 className="mt-3.5 font-display text-[34px] font-bold leading-[1.1] tracking-[-0.02em] [text-wrap:balance] sm:text-[48px]">Refer a friend. Unlock real rewards.</h1>
-          <p className="mx-auto mt-4 max-w-[520px] text-[17px] leading-[1.55] text-[#ddd3f2] [text-wrap:pretty]">
+        <div className="mx-auto max-w-[900px] px-5 pt-5 text-center sm:pt-3">
+          <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-[#dcc6ff]">Refer and earn</p>
+          <h1 className="mt-2 font-display text-[28px] font-bold leading-[1.15] tracking-[-0.02em] [text-wrap:balance] sm:text-[40px]">Refer a friend. Unlock real rewards.</h1>
+          <p className="mx-auto mt-2.5 max-w-[640px] text-[15px] leading-[1.5] text-[#ddd3f2] [text-wrap:pretty] sm:text-[16px]">
             {discount > 0
               ? <>Your friend gets <strong className="font-bold text-white">{rupees(discount)} off</strong> the VSAT fee.{perFriend ? " You earn a reward for every friend who pays." : chips.length > 0 ? " You earn rewards as your friends pay." : ""}</>
               : <>Invite a friend to take the VSAT with a personal offer.</>}
@@ -104,7 +105,7 @@ export function MyReferrals() {
         <RewardStream items={chips} />
       </section>
 
-      <div className="relative mx-auto flex max-w-[760px] flex-col gap-6 px-4 pb-[72px] pt-8">
+      <div className="relative mx-auto flex max-w-[760px] flex-col gap-6 px-4 pb-[72px] pt-6">
         {loading ? (
           <section className={CARD} aria-busy="true"><div className="py-10 text-center text-[14px] text-[#5f5778]">Loading…</div></section>
         ) : loadError || !status ? (
