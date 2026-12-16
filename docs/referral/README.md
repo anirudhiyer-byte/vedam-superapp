@@ -26,6 +26,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Dashboard card (hidden unless the person may refer) | `src/components/referral/refer-friend-card.tsx` |
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
 | Reward menu for the referrer's page (reward stage, Your rewards) | `supabase/migrations/0247_referral_reward_menu.sql`, `src/lib/referral/reward-menu.ts`, `src/components/referral/reward-stream.tsx`, `reward-list.tsx` |
+| Reward photos (admin upload, shown in Your rewards) | `supabase/migrations/0248_referral_reward_photos.sql`, `src/app/api/admin/referral/reward-image/route.ts`, `src/lib/referral/reward-image.ts` |
 
 | Admin pages (Growth → Marketing channels → Referral Channel) | `src/components/admin/marketing/referral/`, `src/lib/referral/admin.ts`, `supabase/migrations/0240_referral_admin.sql` |
 
@@ -136,7 +137,7 @@ Campus students are matched by their **verified login e-mail** against `referral
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
   `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
   `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`, `supabase/tests/referral_admin.test.sql`,
-  `supabase/tests/referral_reward_menu.test.sql`
+  `supabase/tests/referral_reward_menu.test.sql`, `supabase/tests/referral_reward_photos.test.sql`
 
 ## The friend's link and the code at checkout (Phase 4, migration 0238)
 
@@ -216,11 +217,34 @@ slowly behind the invite form, then **Your rewards** (next reward with progress 
 - **If the menu cannot be read** (function missing, error) the page still works: no stream, no rewards list.
 - Rollback: `supabase/rollback/0247_referral_reward_menu_down.sql` (drops the one function; deploy the web app first).
 
+## Reward photos (migration 0248)
+
+Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward, shown only in the **Your rewards** list
+(the flowing chips stay text), uploaded by an admin in **Referral Settings → Rewards for referrers → Edit / Add reward**.
+
+- **Upload**: `POST /api/admin/referral/reward-image` (multipart, one field `file`). Order: CSRF (Origin or Bearer) →
+  multipart + Content-Length ≤ 2 MB → per-IP limit (60/hour, trusted Vercel IP) → login → admin → exactly one file,
+  1 byte–2 MB → type from the file's **first bytes** (PNG / JPEG / WebP only; SVG, HTML, GIF refused whatever the name) →
+  the server makes the name `slabs/<uuid>.<ext>` and writes it with the service role (`upsert: false`). Answer: `{ ok, path }`.
+- **Bucket `referral-rewards`**: public read, 2 MB, PNG / JPEG / WebP. **No write policy**, so browsers can never write;
+  the route above is the only way in.
+- **Save**: `referral_admin_slab_save` takes an optional `image_path`: left out → photo kept (the On/Off switch);
+  `null` or `""` → removed; a path → must be the server-made shape **and** exist in the bucket, else `bad_image`.
+  The column has the same CHECK. No trimming or other clean-up of the path.
+- **Show**: `referral_my_reward_menu` adds `image` to a reward only when it has a photo (a reward without one keeps the
+  exact 0247 keys). The page builds the public URL itself (https project URL only) and shows a 48/56 px photo with the
+  state kept visible (violet ring = next, green tick = earned, lock = locked). No photo → the icon, as before.
+- **Which photos**: only photos Vedam may use (its own, or from the brand's press kit within its terms); no brand logos.
+  Check with whoever handles brand / legal before production.
+- **Not done**: an old photo stays in the bucket when it is replaced or removed (small files; a cleanup can come later).
+- Rollback: `supabase/rollback/0248_referral_reward_photos_down.sql` restores the exact 0231 / 0247 functions, drops the
+  column and the bucket. It **refuses while the bucket holds photos** (empty it in the Storage dashboard first).
+
 ## Production release (later, in one step)
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
-`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`.
-Rollbacks, newest first: `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`, `0248_referral_reward_photos`.
+Rollbacks, newest first: `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

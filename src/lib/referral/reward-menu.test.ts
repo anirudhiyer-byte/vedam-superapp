@@ -63,6 +63,21 @@ describe("parseRewardMenu", () => {
     const m = parseRewardMenu({ ok: true, slabs: [RAW.slabs[5], RAW.slabs[3], RAW.slabs[0], RAW.slabs[1]] })!;
     expect(m.slabs.map((s) => s.threshold ?? s.kind)).toEqual(["each_paid", 3, 10, "each_enrolled"]);
   });
+  it("photo (0248): keeps a server-made path, drops anything else, and adds no key when there is none", () => {
+    const P = "slabs/63116b7a-bc8c-4f8c-9a97-51801d4746aa.webp";
+    const m = parseRewardMenu({ ok: true, slabs: [
+      { kind: "each_paid", label: "A", value: 1, image: P },
+      { kind: "paid_milestone", threshold: 3, label: "B", value: 1, image: "javascript:alert(1)" },
+      { kind: "paid_milestone", threshold: 5, label: "C", value: 1, image: "https://evil.example/x.png" },
+      { kind: "paid_milestone", threshold: 7, label: "D", value: 1, image: "../slabs/x.png" },
+      { kind: "each_enrolled", label: "E", value: 1 },
+    ] })!;
+    expect(m.slabs[0].image).toBe(P);
+    for (const s of m.slabs.slice(1)) expect("image" in s).toBe(false);
+    const rows = rewardRows(m);
+    expect(rows[0].image).toBe(P);
+    expect(rows.slice(1).every((r) => !("image" in r))).toBe(true);
+  });
   it("reads at most 30 rows", () => {
     const many = Array.from({ length: 80 }, (_, i) => ({ kind: "paid_milestone", threshold: i + 1, label: `M${i}`, value: 1 }));
     expect(parseRewardMenu({ ok: true, slabs: many })!.slabs).toHaveLength(30);

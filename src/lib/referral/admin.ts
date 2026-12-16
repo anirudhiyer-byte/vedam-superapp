@@ -5,6 +5,7 @@
  * file only turns the answers into words, works out rates for the screen, and reads a pasted campus list before it is
  * sent (the database checks every row again).
  */
+import { isRewardImagePath } from "./reward-image";
 
 // ───────────────────────────── answers from the database ─────────────────────────────
 
@@ -36,7 +37,8 @@ export type Reward = {
 export type RewardList = { ok: true; total: number; counts: Record<RewardStatus, number>; rows: Reward[] };
 
 export type SlabKind = "each_paid" | "paid_milestone" | "each_enrolled";
-export type Slab = { id: string; kind: SlabKind; threshold: number | null; reward_label: string; reward_value: number | null; active: boolean; updated_at: string };
+/** image_path (0248): the reward's product photo in the referral-rewards bucket, or null. */
+export type Slab = { id: string; kind: SlabKind; threshold: number | null; reward_label: string; reward_value: number | null; active: boolean; updated_at: string; image_path?: string | null };
 
 export type CampusStudent = { id: string; email: string; full_name: string | null; campus: string | null; added_at: string };
 export type CampusList = { ok: true; total: number; rows: CampusStudent[] };
@@ -59,6 +61,7 @@ export function adminError(code: string | null | undefined): string {
     case "not_found": return "That item no longer exists. Refresh the page.";
     case "bad_transition": return "That step is not allowed any more (someone may have changed it). Refresh the page.";
     case "duplicate_slab": return "A reward like this already exists. Edit that one instead.";
+    case "bad_image": return "That photo could not be used. Upload it again.";
     case "bad_kind": return "Pick when the reward is earned.";
     case "bad_threshold": return "Enter the number of paid friends (1 to 1000).";
     case "bad_label": return "Enter what the reward is (1 to 120 characters).";
@@ -310,7 +313,11 @@ export function parseCampusPaste(text: string): CampusParse {
 
 // ───────────────────────────── slab form ─────────────────────────────
 
-export type SlabDraft = { id?: string; kind: SlabKind; threshold: string; reward_label: string; reward_value: string; active: boolean };
+/**
+ * image_path (0248): leave it out to keep the reward's photo as it is (the On/Off switch does this); null removes the
+ * photo; a server-made path (from the upload route) sets it.
+ */
+export type SlabDraft = { id?: string; kind: SlabKind; threshold: string; reward_label: string; reward_value: string; active: boolean; image_path?: string | null };
 /** A quick check of the reward form (the database checks again). */
 export function checkSlab(d: SlabDraft): { ok: true; body: Record<string, unknown> } | { ok: false; error: string } {
   const label = d.reward_label.trim();
@@ -327,9 +334,13 @@ export function checkSlab(d: SlabDraft): { ok: true; body: Record<string, unknow
     if (!/^\d{1,9}(\.\d{1,2})?$/.test(rv)) return { ok: false, error: "Enter the reward's value in rupees, or leave it empty." };
     val = Number(rv);
   }
+  if (d.image_path !== undefined && d.image_path !== null && !isRewardImagePath(d.image_path)) {
+    return { ok: false, error: "That photo could not be used. Upload it again." };
+  }
   const body: Record<string, unknown> = { kind: d.kind, reward_label: label, active: d.active };
   if (d.id) body.id = d.id;
   if (thr !== null) body.threshold = thr;
   if (val !== null) body.reward_value = val;
+  if (d.image_path !== undefined) body.image_path = d.image_path;
   return { ok: true, body };
 }

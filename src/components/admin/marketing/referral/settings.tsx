@@ -5,6 +5,7 @@ import {
   CAMPUS_IMPORT_MAX, LIVE_OPTIONS, READONLY_SETTINGS, SEND_OPTIONS, SLAB_KIND_LABEL, checkSetting, checkSlab, fmtInr, fmtInt, fmtWhen,
   parseCampusPaste, settingShown, slabRule, type CampusList, type CampusParse, type EditableKey, type Settings, type Slab, type SlabDraft, type SlabKind,
 } from "@/lib/referral/admin";
+import { REWARD_IMAGE_ACCEPT, REWARD_IMAGE_API, checkImageFile, parseUploadResult, rewardImageUrl, uploadMessage } from "@/lib/referral/reward-image";
 import { rpc, type Client } from "./api";
 import { Icon } from "../consultants/icons";
 import { ErrBanner, Loading, Modal, ModalHead } from "../consultants/perf-ui";
@@ -166,7 +167,7 @@ function Slabs({ sb }: { sb: Client }) {
   const [rows, setRows] = useState<Slab[] | null>(null);
   const [err, setErr] = useState("");
   const [tick, setTick] = useState(0);
-  const [edit, setEdit] = useState<SlabDraft | null>(null);
+  const [edit, setEdit] = useState<{ d: SlabDraft; image: string | null } | null>(null);
   useEffect(() => {
     let on = true;
     void rpc<Slab[]>(sb, "referral_admin_slabs").then((r) => {
@@ -189,7 +190,7 @@ function Slabs({ sb }: { sb: Client }) {
       <div className="vrf-row" style={{ justifyContent: "space-between" }}>
         <div><h2 id="vrf-slabs">Rewards for referrers</h2>
           <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--fg70)" }}>Only switched-on rewards are earned. A change applies to friends who pay from now on; rewards already earned stay as they are.</p></div>
-        <button type="button" className="vcn-b acc" onClick={() => setEdit({ ...EMPTY })}><Icon n="plus" size="s" /> Add reward</button>
+        <button type="button" className="vcn-b acc" onClick={() => setEdit({ d: { ...EMPTY }, image: null })}><Icon n="plus" size="s" /> Add reward</button>
       </div>
       {err && <ErrBanner msg={err} onClose={() => setErr("")} />}
       {!rows && !err && <Loading text="Loading rewards…" />}
@@ -201,12 +202,14 @@ function Slabs({ sb }: { sb: Client }) {
             <tbody>
               {rows.map((x) => (
                 <tr key={x.id}>
-                  <td>{slabRule(x)}</td><td><b>{x.reward_label}</b></td><td className="r vcn-num">{fmtInr(x.reward_value)}</td>
+                  <td>{slabRule(x)}</td>
+                  <td><span className="vrf-row" style={{ flexWrap: "nowrap" }}><Thumb path={x.image_path ?? null} size={32} /><b>{x.reward_label}</b></span></td>
+                  <td className="r vcn-num">{fmtInr(x.reward_value)}</td>
                   <td><Pill k={x.active ? "active" : "cancelled"}>{x.active ? "On" : "Off"}</Pill></td>
                   <td>{fmtWhen(x.updated_at)}</td>
                   <td className="act"><div className="vcn-acts">
-                    <button type="button" className="vcn-ab" onClick={() => setEdit({ id: x.id, kind: x.kind, threshold: x.threshold === null ? "" : String(x.threshold),
-                      reward_label: x.reward_label, reward_value: x.reward_value === null ? "" : String(x.reward_value), active: x.active })} aria-label={`Edit ${x.reward_label}`}>
+                    <button type="button" className="vcn-ab" onClick={() => setEdit({ d: { id: x.id, kind: x.kind, threshold: x.threshold === null ? "" : String(x.threshold),
+                      reward_label: x.reward_label, reward_value: x.reward_value === null ? "" : String(x.reward_value), active: x.active }, image: x.image_path ?? null })} aria-label={`Edit ${x.reward_label}`}>
                       <Icon n="pencil" size="s" /> Edit</button>
                     <button type="button" className={`vcn-ab${x.active ? " dan" : " res"}`} onClick={() => void toggle(x)} aria-label={`${x.active ? "Switch off" : "Switch on"} ${x.reward_label}`}>
                       {x.active ? "Switch off" : "Switch on"}</button>
@@ -217,18 +220,50 @@ function Slabs({ sb }: { sb: Client }) {
           </table>
         </div>
       )}
-      {edit && <SlabDialog sb={sb} draft={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); setTick((t) => t + 1); }} />}
+      {edit && <SlabDialog sb={sb} draft={edit.d} image={edit.image} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); setTick((t) => t + 1); }} />}
     </section>
   );
 }
 
-function SlabDialog({ sb, draft, onClose, onSaved }: { sb: Client; draft: SlabDraft; onClose: () => void; onSaved: () => void }) {
+/** A reward's product photo (or an empty box). The path is checked again before it becomes a URL. */
+function Thumb({ path, size }: { path: string | null; size: number }) {
+  const url = rewardImageUrl(path);
+  const box = { width: size, height: size, flex: "none", borderRadius: 8, border: "1px solid var(--bd)", background: "#ffffff", overflow: "hidden" } as const;
+  if (!url) return <span aria-hidden="true" style={{ ...box, background: "var(--surfh)" }} />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt="" width={size} height={size} style={{ ...box, objectFit: "contain", padding: 2 }} />;
+}
+
+function SlabDialog({ sb, draft, image, onClose, onSaved }: { sb: Client; draft: SlabDraft; image: string | null; onClose: () => void; onSaved: () => void }) {
   const [d, setD] = useState<SlabDraft>(draft);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState("");
+  // the photo shown in the form; `changed` decides whether the save sends image_path at all (left out = keep it)
+  const [img, setImg] = useState<{ path: string | null; changed: boolean }>({ path: image, changed: false });
   const id = useId();
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    const bad = checkImageFile(file);
+    if (bad) return setErr(bad);
+    setUploading(true); setErr("");
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return setErr(uploadMessage("NOT_LOGGED_IN"));
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch(REWARD_IMAGE_API, { method: "POST", body, cache: "no-store", headers: { Authorization: `Bearer ${session.access_token}` } });
+      const out = parseUploadResult(await res.json().catch(() => null));
+      if (!out.ok) return setErr(uploadMessage(out.code));
+      setImg({ path: out.path, changed: true });
+    } catch {
+      setErr(uploadMessage("SERVER"));
+    } finally {
+      setUploading(false);
+    }
+  }
   async function go() {
-    const c = checkSlab(d);
+    const c = checkSlab(img.changed ? { ...d, image_path: img.path } : d);
     if (!c.ok) return setErr(c.error);
     setBusy(true); setErr("");
     const r = await rpc(sb, "referral_admin_slab_save", c.body);
@@ -236,7 +271,7 @@ function SlabDialog({ sb, draft, onClose, onSaved }: { sb: Client; draft: SlabDr
     if (r.error) return setErr(r.error);
     onSaved();
   }
-  const close = busy ? () => undefined : onClose;
+  const close = busy || uploading ? () => undefined : onClose;
   return (
     <Modal size="mid" label={d.id ? "Edit reward" : "Add reward"} onClose={close}>
       <ModalHead eyebrow="Rewards for referrers" title={d.id ? "Edit reward" : "Add reward"} onClose={close} />
@@ -258,10 +293,26 @@ function SlabDialog({ sb, draft, onClose, onSaved }: { sb: Client; draft: SlabDr
           <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <input type="checkbox" className="vcn-chk" checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} /> <span>Switched on</span></label>
         </div>
+        <div style={{ marginTop: 16 }}>
+          <span className="vcn-fl" id={`${id}-p`}>Product photo (optional)</span>
+          <div className="vrf-row" style={{ marginTop: 6, alignItems: "center", gap: 12 }} aria-labelledby={`${id}-p`}>
+            <Thumb path={img.path} size={72} />
+            <label className={`vcn-b${uploading ? "" : " acc"}`} style={{ position: "relative", cursor: uploading || busy ? "default" : "pointer" }}>
+              {uploading ? <><Icon n="loader" spin size="s" /> Uploading…</> : <><Icon n="upload" size="s" /> {img.path ? "Change photo" : "Upload photo"}</>}
+              <input type="file" accept={REWARD_IMAGE_ACCEPT} disabled={uploading || busy} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void upload(f); }} />
+            </label>
+            {img.path && (
+              <button type="button" className="vcn-ab dan" disabled={uploading || busy} onClick={() => setImg({ path: null, changed: true })}>
+                <Icon n="trash" size="s" /> Remove photo</button>
+            )}
+          </div>
+          <p className="vrf-mut" style={{ margin: "8px 0 0" }}>PNG, JPG or WebP, up to 2 MB. A product photo on a plain or see-through background looks best. Use only photos Vedam may use (our own, or from the brand&apos;s press kit). No brand logos.</p>
+        </div>
       </div>
       <div className="vcn-df">
-        <button type="button" className="vcn-cancel s" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" className="vcn-go" onClick={() => void go()} disabled={busy}>{busy ? <><Icon n="loader" spin size="s" /> Saving…</> : <><Icon n="save" size="s" /> Save</>}</button>
+        <button type="button" className="vcn-cancel s" onClick={onClose} disabled={busy || uploading}>Cancel</button>
+        <button type="button" className="vcn-go" onClick={() => void go()} disabled={busy || uploading}>{busy ? <><Icon n="loader" spin size="s" /> Saving…</> : <><Icon n="save" size="s" /> Save</>}</button>
       </div>
     </Modal>
   );

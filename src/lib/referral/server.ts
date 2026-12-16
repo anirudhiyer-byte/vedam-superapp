@@ -1,8 +1,9 @@
 /**
  * Referral · server-only helpers for /api/referral/* (never imported by a client component).
  *
- * The service-role key is used for TWO things only: the private limiter pp_rate_hit (not
- * callable by browsers) and writing a per-IP block into referral_invite_attempts. It never
+ * The service-role key is used for THREE things only: the private limiter pp_rate_hit (not
+ * callable by browsers), writing a per-IP block into referral_invite_attempts, and (0248) writing
+ * an admin's reward photo into the referral-rewards bucket after the admin check. It never
  * reads or returns a referrer's data — that always runs AS THE USER.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
