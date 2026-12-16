@@ -76,13 +76,18 @@ export function streamItems(menu: RewardMenu | null, friendDiscount: number): St
   return items;
 }
 
-/** One row of the stream: starts at a different reward per row and is long enough to fill a wide screen. */
+/**
+ * One row of the stream: starts at a different reward per row and is long enough to fill a wide screen.
+ * The row is always whole rounds of the rewards (7 rewards → 14 chips, never 8): the stream draws a row
+ * several times back to back, so a row that stopped mid-round would end on the chip it starts with and
+ * show the same reward twice side by side where the copies meet (owner, 16 Dec 2026).
+ */
 export function streamRow(items: StreamItem[], row: number, min = 8): StreamItem[] {
-  if (items.length === 0) return [];
-  const start = (row * 3) % items.length;
-  const out: StreamItem[] = [];
-  for (let i = 0; out.length < Math.max(min, items.length); i++) out.push(items[(start + i) % items.length]);
-  return out;
+  const n = items.length;
+  if (n === 0) return [];
+  const start = (row * 3) % n;
+  const length = n * Math.ceil(Math.max(min, n) / n);
+  return Array.from({ length }, (_, i) => items[(start + i) % n]);
 }
 
 export type NextReward = { name: string; value: string | null; threshold: number; have: number; toGo: number; pct: number };

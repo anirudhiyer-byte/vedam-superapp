@@ -137,6 +137,26 @@ describe("streamItems / streamRow", () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ value: null, name: `R${i}` }));
     expect(streamRow(many, 1)).toHaveLength(12);
   });
+  it("never shows the same reward twice side by side, also where the drawn copies of a row meet", () => {
+    // RewardStream draws each row 4 times back to back; check the joined track, not one copy.
+    for (let n = 2; n <= 12; n++) {
+      const items = Array.from({ length: n }, (_, i) => ({ value: null, name: `R${i}` }));
+      for (const r of [0, 1, 2]) {
+        const row = streamRow(items, r);
+        expect(row.length % n).toBe(0);
+        expect(row.length).toBeGreaterThanOrEqual(8);
+        const track = [...row, ...row, ...row, ...row];
+        for (let i = 1; i < track.length; i++) expect(track[i]).not.toBe(track[i - 1]);
+      }
+    }
+  });
+  it("the staging menu (6 rewards + the friend's offer): 14 chips a row, each reward twice", () => {
+    const items = streamItems(MENU, 800);
+    const row = streamRow(items, 2);
+    expect(row).toHaveLength(14);
+    expect(row[0]).toEqual({ value: "₹800 off", name: "for your friend" });
+    expect(row[13]).not.toBe(row[0]);
+  });
 });
 
 describe("nextReward", () => {

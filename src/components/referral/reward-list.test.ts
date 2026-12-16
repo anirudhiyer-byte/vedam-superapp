@@ -117,7 +117,8 @@ describe("RewardStream", () => {
   it("draws three rows, each reward four times per row so the loop has no seam", () => {
     const h = stream(items);
     expect(h.match(/class="vrs-track"/g)).toHaveLength(3);
-    const perRow = Math.max(8, items.length);
+    // a row is whole rounds of the rewards (owner, 16 Dec 2026: no reward twice side by side where the copies meet)
+    const perRow = items.length * Math.ceil(Math.max(8, items.length) / items.length);
     expect(h.match(/Amazon voucher/g)!.length).toBeGreaterThanOrEqual(3 * 4);
     expect(h.match(/rounded-full/g)).toHaveLength(3 * 4 * perRow);
     expect(text(h)).toContain("₹800 off for your friend");
