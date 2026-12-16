@@ -1,0 +1,124 @@
+/**
+ * Referral · the reward menu on the referrer's page (referral_my_reward_menu, 0247).
+ *
+ * The answer comes from the database through the Supabase API and is still parsed strictly:
+ * an odd row is dropped, an odd number becomes 0, an odd shape becomes null (= "not available",
+ * the page then simply leaves the rewards out). Everything here is pure and unit-tested; the
+ * components only draw what these functions return.
+ */
+import { rupees } from "./view";
+
+export type SlabKind = "each_paid" | "paid_milestone" | "each_enrolled";
+export type Slab = { kind: SlabKind; threshold: number | null; label: string; value: number; earned: number };
+export type RewardMenu = { countedPaid: number; slabs: Slab[] };
+
+const KIND_ORDER: Record<SlabKind, number> = { each_paid: 0, paid_milestone: 1, each_enrolled: 2 };
+const MAX_SLABS = 30;
+
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const int = (v: unknown, max: number): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^[0-9]{1,9}$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : 0;
+};
+/** A ₹ value as the admin typed it (numeric in the database): whole rupees, 0 when missing or odd. */
+const money = (v: unknown): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^[0-9]{1,9}(\.[0-9]{1,4})?$/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? Math.round(n) : 0;
+};
+
+export function parseRewardMenu(data: unknown): RewardMenu | null {
+  const d = obj(data);
+  if (!d || d.ok !== true || !Array.isArray(d.slabs)) return null;
+  const slabs: Slab[] = [];
+  for (const raw of d.slabs.slice(0, MAX_SLABS)) {
+    const r = obj(raw);
+    if (!r) continue;
+    const kind = r.kind;
+    if (kind !== "each_paid" && kind !== "paid_milestone" && kind !== "each_enrolled") continue;
+    const label = typeof r.label === "string" ? r.label.trim().slice(0, 120) : "";
+    if (!label) continue;
+    const threshold = kind === "paid_milestone" ? int(r.threshold, 1000) : null;
+    if (kind === "paid_milestone" && !threshold) continue; // a milestone without a friend count cannot be shown
+    slabs.push({ kind, threshold, label, value: money(r.value), earned: int(r.earned, 100_000) });
+  }
+  // the database already sends reading order; sorting again keeps the page right if that ever changes (stable sort)
+  slabs.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.threshold ?? 0) - (b.threshold ?? 0));
+  return { countedPaid: int(d.counted_paid, 1_000_000), slabs };
+}
+
+const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Split a reward into its ₹ value and its name for display, without saying the amount twice:
+ *   ("₹500 Amazon voucher", 500)                          → ₹500 · "Amazon voucher"
+ *   ("Apple iPad A16 or ₹30,000 Amazon gift card", 30000) → ₹30,000 · "Apple iPad A16 or Amazon gift card"
+ *   ("OnePlus Nord Buds", 5000)                           → ₹5,000 · "OnePlus Nord Buds"
+ *   (anything, 0)                                         → no value · the label as written
+ */
+export function rewardParts(label: string, value: number): { value: string | null; name: string } {
+  if (!(value > 0)) return { value: null, name: label };
+  const forms = [value.toLocaleString("en-IN"), value.toLocaleString("en-US"), String(value)].map(esc).join("|");
+  const name = label.replace(new RegExp(`₹\\s?(?:${forms})(?![0-9,])`), " ").replace(/\s+/g, " ").trim();
+  return name ? { value: rupees(value), name } : { value: null, name: label };
+}
+
+export type StreamItem = { value: string | null; name: string };
+
+/** The chips that flow behind the invite form: every active reward, then the friend's own offer. */
+export function streamItems(menu: RewardMenu | null, friendDiscount: number): StreamItem[] {
+  if (!menu || menu.slabs.length === 0) return [];
+  const items: StreamItem[] = menu.slabs.map((s) => rewardParts(s.label, s.value));
+  if (friendDiscount > 0) items.push({ value: `${rupees(friendDiscount)} off`, name: "for your friend" });
+  return items;
+}
+
+/** One row of the stream: starts at a different reward per row and is long enough to fill a wide screen. */
+export function streamRow(items: StreamItem[], row: number, min = 8): StreamItem[] {
+  if (items.length === 0) return [];
+  const start = (row * 3) % items.length;
+  const out: StreamItem[] = [];
+  for (let i = 0; out.length < Math.max(min, items.length); i++) out.push(items[(start + i) % items.length]);
+  return out;
+}
+
+export type NextReward = { name: string; value: string | null; threshold: number; have: number; toGo: number; pct: number };
+
+/** The first milestone the referrer has not reached yet (null: no milestone left, or none set). */
+export function nextReward(menu: RewardMenu | null): NextReward | null {
+  if (!menu) return null;
+  const s = menu.slabs.find((x) => x.kind === "paid_milestone" && (x.threshold ?? 0) > menu.countedPaid);
+  if (!s || !s.threshold) return null;
+  const have = menu.countedPaid;
+  return { ...rewardParts(s.label, s.value), threshold: s.threshold, have, toGo: s.threshold - have, pct: Math.round((have / s.threshold) * 100) };
+}
+
+export type RewardState = "earned" | "next" | "locked" | "open";
+export type RewardRow = { key: string; when: string; name: string; value: string | null; state: RewardState; tag: string | null; top: boolean };
+
+const whenText = (s: Slab): string =>
+  s.kind === "each_paid" ? "Every paid friend" : s.kind === "each_enrolled" ? "Every enrolled friend" : `${s.threshold} paid ${s.threshold === 1 ? "friend" : "friends"}`;
+
+/**
+ * The rewards list. A reward reads "earned" only when the referrer really has one from that slab
+ * (never from the friend count alone: a cancelled reward, or a milestone added later, is not earned).
+ */
+export function rewardRows(menu: RewardMenu | null): RewardRow[] {
+  if (!menu) return [];
+  const next = menu.slabs.find((x) => x.kind === "paid_milestone" && (x.threshold ?? 0) > menu.countedPaid) ?? null;
+  const max = Math.max(0, ...menu.slabs.map((s) => s.value));
+  const topIdx = max > 0 && menu.slabs.filter((s) => s.value === max).length === 1 ? menu.slabs.findIndex((s) => s.value === max) : -1;
+  return menu.slabs.map((s, i) => {
+    const top = i === topIdx;
+    let state: RewardState, tag: string | null;
+    if (s.earned > 0) { state = "earned"; tag = s.kind === "paid_milestone" ? "Earned" : `${s.earned} earned`; }
+    else if (s === next) { state = "next"; tag = `Next · ${(s.threshold ?? 0) - menu.countedPaid} to go`; }
+    else if (s.kind === "paid_milestone" && (s.threshold ?? 0) > menu.countedPaid) { state = "locked"; tag = top ? "Top reward" : null; }
+    else { state = "open"; tag = top ? "Top reward" : null; }
+    return { key: `${s.kind}-${s.threshold ?? "x"}-${i}`, when: whenText(s), ...rewardParts(s.label, s.value), state, tag, top };
+  });
+}
+
+/** "No paid friends yet" · "1 friend has paid so far" · "4 friends have paid so far". */
+export function paidLine(n: number): string {
+  return n <= 0 ? "No paid friends yet" : n === 1 ? "1 friend has paid so far" : `${n.toLocaleString("en-IN")} friends have paid so far`;
+}

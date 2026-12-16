@@ -25,6 +25,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Result codes, input rules, answer parsing (pure, unit-tested) | `src/lib/referral/` |
 | Dashboard card (hidden unless the person may refer) | `src/components/referral/refer-friend-card.tsx` |
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
+| Reward menu for the referrer's page (reward stage, Your rewards) | `supabase/migrations/0247_referral_reward_menu.sql`, `src/lib/referral/reward-menu.ts`, `src/components/referral/reward-stream.tsx`, `reward-list.tsx` |
 
 | Admin pages (Growth → Marketing channels → Referral Channel) | `src/components/admin/marketing/referral/`, `src/lib/referral/admin.ts`, `supabase/migrations/0240_referral_admin.sql` |
 
@@ -134,7 +135,8 @@ Campus students are matched by their **verified login e-mail** against `referral
 - Unit + route + render: `pnpm exec vitest run src/lib/referral src/app/api/referral src/components/referral`
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
   `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
-  `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`, `supabase/tests/referral_admin.test.sql`
+  `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`, `supabase/tests/referral_admin.test.sql`,
+  `supabase/tests/referral_reward_menu.test.sql`
 
 ## The friend's link and the code at checkout (Phase 4, migration 0238)
 
@@ -196,11 +198,29 @@ Counting rules on Referral Performance: invites by the day they were made; payme
 the day they were earned; cost = approved + sent rewards. Successful events (`OK`, `PAID`, `ENROLLED`, `ALREADY_DONE`) are
 not listed as refused attempts. The Listing counts every invite as it stands (staff friends included).
 
+## The referrer's page: reward stage (migration 0247)
+
+Design picked by the owner on 16 Dec 2026 ("A2 · Reward stage"): a dark stage with the headline, the reward values drifting
+slowly behind the invite form, then **Your rewards** (next reward with progress + every active reward), My referrals, My rewards.
+
+- **Data is live** (owner's choice): `referral_my_reward_menu()` returns the ACTIVE rewards from Referral Settings, the
+  caller's own counted paid friends and how many rewards they hold per slab. A reward an admin switches off leaves the page
+  at once. Only people who may refer get a menu (program on, eligible, not blocked); everyone else gets an empty one.
+  The function takes no arguments and reads by `auth.uid()` only. The ₹ value shown is `referral_slabs.reward_value`
+  (owner's choice: students see it).
+- **Never says an amount twice**: `rewardParts` shows the value once and takes the same amount out of the label
+  ("₹500 Amazon voucher" → ₹500 · Amazon voucher).
+- **"Earned" comes from the database only** (a reward row that is not cancelled), never from the friend count alone.
+- **The stream is decoration**: `aria-hidden`, no pointer events, `transform`-only animation, stops for
+  `prefers-reduced-motion`; one row on phones, three from 640px. The same rewards are real text in "Your rewards".
+- **If the menu cannot be read** (function missing, error) the page still works: no stream, no rewards list.
+- Rollback: `supabase/rollback/0247_referral_reward_menu_down.sql` (drops the one function; deploy the web app first).
+
 ## Production release (later, in one step)
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
-`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`.
-Rollbacks, newest first: `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`.
+Rollbacks, newest first: `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).
