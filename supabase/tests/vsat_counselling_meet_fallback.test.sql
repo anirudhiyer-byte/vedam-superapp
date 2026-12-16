@@ -173,8 +173,10 @@ begin
     -- ── H. the emails ──
     select string_agg(x.step_key, ',' order by x.step_key) into s from public.vsat_comm_steps x
      where x.step_key in ('counselling_invite', 'counselling_rescheduled', 'counsellor_invite', 'counsellor_rescheduled')
-       and (x.email_body not like '%{{meeting_place}}%' or x.email_body like '%<b>Where:</b> Zoom%' or x.email_body like '%<b>Zoom:</b>%');
-    t_name := t_name || text 'H the 4 counselling emails that named Zoom now say {{meeting_place}}';
+       -- 0252 (16 Dec 2026): the student's invite has the admissions wording, which gives the Meeting Link and names no place
+       and ((x.step_key <> 'counselling_invite' and x.email_body not like '%{{meeting_place}}%')
+            or x.email_body like '%<b>Where:</b> Zoom%' or x.email_body like '%<b>Zoom:</b>%');
+    t_name := t_name || text 'H no counselling email names Zoom as the only place; the 3 that name the place say {{meeting_place}}';
     t_det := t_det || coalesce(s, 'ok'); t_pass := t_pass || (s is null);
 
     -- ── I. access ──

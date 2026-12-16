@@ -284,6 +284,7 @@ begin
     t_det := t_det || coalesce(s, left(r::text, 200)); t_pass := t_pass || (s = 'ZZT-IE-20');
 
     -- ════ F. the PI-cleared email queue ════
+    -- 0252 (16 Dec 2026): VSAT cleared now queues its own email, so every count below looks at the PI-cleared job only
     perform public.vsat__move(s20, 'interviewed', 'active', 'zz test', 'system', null, null);
     perform public.vsat__move(s20, 'pi_cleared', 'active', 'zz test', 'system', null, null);
     t_name := t_name || text 'F becoming PI cleared (active) queues one email';
@@ -292,15 +293,15 @@ begin
     perform public.vsat__move(s20, 'interviewed', 'active', 'zz back', 'system', null, null);
     perform public.vsat__move(s20, 'pi_cleared', 'active', 'zz again', 'system', null, null);
     t_name := t_name || text 'F moving back and forth does not queue a second email';
-    select count(*) into n from public.vsat_stage_notices sn where sn.application_id = s20;
+    select count(*) into n from public.vsat_stage_notices sn where sn.application_id = s20 and sn.stage = 'pi_cleared';
     t_det := t_det || n::text; t_pass := t_pass || (n = 1);
     perform public.vsat__move(s16, 'interviewed', 'active', 'zz test', 'system', null, null);
     perform public.vsat__move(s16, 'pi_cleared', 'on_hold', 'zz hold', 'system', null, null);
-    select count(*) into n from public.vsat_stage_notices sn where sn.application_id = s16;
+    select count(*) into n from public.vsat_stage_notices sn where sn.application_id = s16 and sn.stage = 'pi_cleared';
     perform public.vsat__move(s16, 'pi_cleared', 'active', 'zz active', 'system', null, null);
     t_name := t_name || text 'F PI cleared on hold queues nothing; when made active it does';
-    t_det := t_det || format('hold=%s active=%s', n, (select count(*) from public.vsat_stage_notices sn where sn.application_id = s16));
-    t_pass := t_pass || (n = 0 and (select count(*) from public.vsat_stage_notices sn where sn.application_id = s16) = 1);
+    t_det := t_det || format('hold=%s active=%s', n, (select count(*) from public.vsat_stage_notices sn where sn.application_id = s16 and sn.stage = 'pi_cleared'));
+    t_pass := t_pass || (n = 0 and (select count(*) from public.vsat_stage_notices sn where sn.application_id = s16 and sn.stage = 'pi_cleared') = 1);
     perform public.vsat__move(s12, 'interviewed', 'active', 'zz test', 'system', null, null);
     perform public.vsat__move(s12, 'pi_cleared', 'active', 'zz test', 'system', null, null);
     perform public.vsat__move(s12, 'interviewed', 'active', 'zz back', 'system', null, null);
@@ -308,13 +309,13 @@ begin
     r := public.vsat_stage_notices_claim(jsonb_build_object('application_ids', jsonb_build_array(s20, s16, s12)));
     t_name := t_name || text 'F claim: hands out the two current ones with the student''s email; the one moved away is skipped';
     select string_agg(e->'student'->>'application_no' || ':' || (e->'student'->>'email'), ',' order by e->'student'->>'application_no') into s from jsonb_array_elements(r) e;
-    t_det := t_det || (coalesce(s, 'none') || ' | ' || (select notify_status || '/' || coalesce(notify_detail->>'why', '') from public.vsat_stage_notices where application_id = s12));
+    t_det := t_det || (coalesce(s, 'none') || ' | ' || (select notify_status || '/' || coalesce(notify_detail->>'why', '') from public.vsat_stage_notices where application_id = s12 and stage = 'pi_cleared'));
     t_pass := t_pass || (s = 'ZZT-IE-16:zzt-ie-16@example.invalid,ZZT-IE-20:zzt-ie-20@example.invalid'
-                         and (select notify_status from public.vsat_stage_notices where application_id = s12) = 'skipped');
+                         and (select notify_status from public.vsat_stage_notices where application_id = s12 and stage = 'pi_cleared') = 'skipped');
     r2 := public.vsat_stage_notice_done(jsonb_build_object('id', r->0->>'id', 'status', 'sent', 'detail', jsonb_build_object('sent_to', jsonb_build_array('student'))));
     r2 := public.vsat_stage_notice_done(jsonb_build_object('id', r->1->>'id', 'status', 'failed', 'detail', '{}'::jsonb));
     t_name := t_name || text 'F done: sent stays sent; a failed one goes back to the queue (retried by the cron)';
-    select string_agg(notify_status, ',' order by notify_status) into s from public.vsat_stage_notices where application_id in (s20, s16);
+    select string_agg(notify_status, ',' order by notify_status) into s from public.vsat_stage_notices where application_id in (s20, s16) and stage = 'pi_cleared';
     t_det := t_det || s; t_pass := t_pass || (s = 'pending,sent');
     r := public.vsat_stage_notices_claim(jsonb_build_object('application_ids', jsonb_build_array(s20)));
     t_name := t_name || text 'F a sent email is never handed out again';
