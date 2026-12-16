@@ -1,30 +1,39 @@
 "use client";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle, Mail, Phone, Users } from "@/components/vsat/icons";
+import { ArrowLeft, CheckCircle, Mail, Phone } from "@/components/vsat/icons";
 import { Referrals } from "@/components/referral/referral-list";
+import { RewardList } from "@/components/referral/reward-list";
+import { RewardStream } from "@/components/referral/reward-stream";
+import { CARD, H2 } from "@/components/referral/styles";
 import { INVITE_API, REFERRALS_PATH } from "@/lib/referral/constants";
 import { inviteField, inviteMessage, parseInviteResult, type InviteFailCode } from "@/lib/referral/invite-codes";
 import { checkInviteForm } from "@/lib/referral/invite-request";
+import { parseRewardMenu, streamItems, type RewardMenu } from "@/lib/referral/reward-menu";
 import { canRefer, invitesLeft, parseMyInvites, parseMyStatus, rupees, validityText, type MyInvites, type MyStatus } from "@/lib/referral/view";
 
 /**
  * Refer a friend + My referrals (the referrer's page).
  *
- * Reads run as the logged-in user (referral_my_status, referral_my_invites: own rows only).
- * The invite goes through /api/referral/invite. Everything shown here is plain text from
- * those answers; nothing is rendered as HTML. The form's own checks are only for a quick
- * answer: the database decides.
+ * Layout: a dark "reward stage" (headline + the reward stream) with the invite form resting on
+ * its lower edge, then Your rewards, My referrals and My rewards on the light page.
+ *
+ * Reads run as the logged-in user (referral_my_status, referral_my_invites, referral_my_reward_menu:
+ * own rows only). The invite goes through /api/referral/invite. Everything shown here is plain text
+ * from those answers; nothing is rendered as HTML. The form's own checks are only for a quick
+ * answer: the database decides. The reward menu is an extra: if it cannot be read, the page works
+ * without the stream and the rewards list.
  */
 
-const card = "rounded-2xl border border-[#e9e4f2] bg-white p-5 shadow-[0_10px_30px_-22px_rgba(43,19,92,0.38)]";
-const input = "mt-1.5 w-full rounded-[12px] border border-[#e0d9ee] bg-white px-3.5 py-2.5 text-[15px] text-[#1b1030] outline-none transition placeholder:text-[#a79fbd] focus:border-[#8a18ff] focus:ring-2 focus:ring-[#8a18ff]/20 aria-[invalid=true]:border-[#c53a3a]";
-const btn = "inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#8a18ff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const tab = "inline-flex flex-1 items-center justify-center gap-2 rounded-[10px] px-3 py-2 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40";
-const tabOn = "bg-white text-[#1b1030] shadow-[0_1px_2px_rgba(27,16,48,0.12)]";
-const tabOff = "text-[#6c6485] hover:text-[#1b1030]";
+const STAGE_BG = "radial-gradient(900px 420px at 50% -90px, rgba(138,24,255,.5), rgba(138,24,255,0) 70%), linear-gradient(180deg, #2b135c 0%, #160a30 100%)";
+const input = "w-full min-h-[48px] rounded-[12px] border border-[#d9d1ea] bg-white px-3.5 py-2.5 text-[15px] text-[#1b1030] outline-none transition placeholder:text-[#756d8f] focus:border-[#8a18ff] focus:ring-2 focus:ring-[#8a18ff]/20 aria-[invalid=true]:border-[#c53a3a]";
+const label = "block text-[13.5px] font-bold text-[#1b1030]";
+const btn = "inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-[12px] bg-[#8a18ff] px-6 text-[15px] font-bold text-white transition hover:bg-[#7312e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto";
+const tab = "inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-[9px] px-3 text-[13.5px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8a18ff]/40";
+const tabOn = "bg-white text-[#1b1030] shadow-[0_1px_2px_rgba(27,16,48,0.16)]";
+const tabOff = "text-[#5f5778] hover:text-[#1b1030]";
 
 type Via = "phone" | "email";
 type Notice = { field: "name" | "contact" | null; text: string; login?: boolean };
@@ -43,6 +52,7 @@ export function MyReferrals() {
   const [supabase] = useState(() => createClient());
   const [status, setStatus] = useState<MyStatus | null>(null);
   const [list, setList] = useState<MyInvites | null>(null);
+  const [menu, setMenu] = useState<RewardMenu | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const now = useNow();
@@ -51,10 +61,11 @@ export function MyReferrals() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { setLoadError(true); return; }
-      const [s, l] = await Promise.all([supabase.rpc("referral_my_status"), supabase.rpc("referral_my_invites")]);
+      const [s, l, m] = await Promise.all([supabase.rpc("referral_my_status"), supabase.rpc("referral_my_invites"), supabase.rpc("referral_my_reward_menu")]);
       const st = s.error ? null : parseMyStatus(s.data);
       setStatus(st);
       setList(l.error ? null : parseMyInvites(l.data));
+      setMenu(m.error ? null : parseRewardMenu(m.data));
       setLoadError(!st);
     } catch {
       setLoadError(true);
@@ -67,32 +78,49 @@ export function MyReferrals() {
 
   const back = status?.kind === "campus" ? "/dashboard" : "/apply/dashboard";
   const allowed = canRefer(status);
+  const discount = allowed && status ? status.friendDiscount : 0;
+  const shownMenu = allowed ? menu : null;
+  const chips = useMemo(() => streamItems(shownMenu, discount), [shownMenu, discount]);
+  const perFriend = !!shownMenu?.slabs.some((s) => s.kind === "each_paid");
 
   return (
     <div className="min-h-screen bg-[#f6f4fa] text-[#1b1030]">
-      <div className="mx-auto max-w-[760px] px-4 py-5">
-        <div className="mb-4 flex items-center justify-between">
-          <Image src="/vedam-logo.png" alt="Vedam School of Technology" width={200} height={70} className="h-8 w-auto" priority />
-          <Link href={back} className="inline-flex items-center gap-2 rounded-[10px] border border-[#e9e4f2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b1030] transition hover:border-[#8a18ff]"><ArrowLeft size={16} />Dashboard</Link>
+      <section className="relative bg-[#160a30] pb-[120px] text-white sm:pb-14" style={{ backgroundImage: STAGE_BG }}>
+        <div className="mx-auto flex max-w-[1080px] items-center justify-between gap-3 px-5 pt-5">
+          <Image src="/vedam-logo-dark.png" alt="Vedam School of Technology" width={700} height={247} className="h-9 w-auto" priority />
+          <Link href={back} className="inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-white/30 px-4 text-sm font-bold text-white transition hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"><ArrowLeft size={16} />Dashboard</Link>
         </div>
+        <div className="mx-auto max-w-[720px] px-5 pt-9 text-center sm:pt-14">
+          <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#dcc6ff]">Refer and earn</p>
+          <h1 className="mt-3.5 font-display text-[34px] font-bold leading-[1.1] tracking-[-0.02em] [text-wrap:balance] sm:text-[48px]">Refer a friend. Unlock real rewards.</h1>
+          <p className="mx-auto mt-4 max-w-[520px] text-[17px] leading-[1.55] text-[#ddd3f2] [text-wrap:pretty]">
+            {discount > 0
+              ? <>Your friend gets <strong className="font-bold text-white">{rupees(discount)} off</strong> the VSAT fee.{perFriend ? " You earn a reward for every friend who pays." : chips.length > 0 ? " You earn rewards as your friends pay." : ""}</>
+              : <>Invite a friend to take the VSAT with a personal offer.</>}
+          </p>
+        </div>
+        <RewardStream items={chips} />
+      </section>
 
+      <div className="relative mx-auto -mt-[100px] flex max-w-[760px] flex-col gap-6 px-4 pb-[72px] sm:-mt-[164px]">
         {loading ? (
-          <section className={card} aria-busy="true"><div className="py-10 text-center text-[13px] text-[#a79fbd]">Loading…</div></section>
+          <section className={CARD} aria-busy="true"><div className="py-10 text-center text-[14px] text-[#5f5778]">Loading…</div></section>
         ) : loadError || !status ? (
-          <section className={card} role="alert">
-            <h1 className="font-display text-[19px] font-extrabold">Refer a friend</h1>
-            <p className="mt-2 text-sm text-[#6c6485]">We couldn&apos;t load this page just now. Please refresh, or log in again.</p>
+          <section className={CARD} role="alert">
+            <h2 className={H2}>Invite a friend</h2>
+            <p className="mt-2 text-sm text-[#5f5778]">We couldn&apos;t load this page just now. Please refresh, or log in again.</p>
           </section>
         ) : (
           <>
             {allowed ? (
               <InviteForm status={status} onDone={load} />
             ) : (
-              <section className={card}>
-                <h1 className="font-display text-[19px] font-extrabold">Refer a friend</h1>
-                <p className="mt-2 text-sm text-[#6c6485]">Referrals are not available on your account right now.</p>
+              <section className={CARD}>
+                <h2 className={H2}>Invite a friend</h2>
+                <p className="mt-2 text-sm text-[#5f5778]">Referrals are not available on your account right now.</p>
               </section>
             )}
+            <RewardList menu={shownMenu} />
             <Referrals list={list} now={now} />
           </>
         )}
@@ -150,67 +178,70 @@ function InviteForm({ status, onDone }: { status: MyStatus; onDone: () => Promis
   const offer = status.friendDiscount > 0 && status.validHours > 0;
 
   return (
-    <section className={card} aria-labelledby={`${ids}-title`}>
-      <div className="flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-[#f3ecfe] text-[#8a18ff]"><Users size={20} /></span>
-        <div className="min-w-0">
-          <h1 id={`${ids}-title`} className="font-display text-[19px] font-extrabold">Refer a friend</h1>
-          <p className="mt-1 text-sm text-[#6c6485]">
-            {offer
-              ? <>Your friend gets <strong className="font-semibold text-[#1b1030]">{rupees(status.friendDiscount)} off</strong> the VSAT fee. The offer is only for them and is valid for <strong className="font-semibold text-[#1b1030]">{validityText(status.validHours)}</strong>.</>
-              : <>Invite a friend to take the VSAT with a personal offer.</>}
-          </p>
+    <section className={CARD} aria-labelledby={`${ids}-title`}>
+      <h2 id={`${ids}-title`} className={H2}>Invite a friend</h2>
+      <p className="mt-1.5 text-[14.5px] leading-normal text-[#5f5778]">
+        {offer
+          ? <>The offer is only for them and is valid for <strong className="font-bold text-[#1b1030]">{validityText(status.validHours)}</strong>.</>
+          : <>Invite a friend to take the VSAT with a personal offer.</>}
+      </p>
+
+      <form onSubmit={submit} noValidate className="mt-[22px]">
+        <div className="grid gap-x-5 gap-y-[18px] sm:grid-cols-2">
+          <div className="min-w-0">
+            <label htmlFor={`${ids}-name`} className={label}>Friend&apos;s name</label>
+            <input
+              id={`${ids}-name`} name="friend-name" type="text" value={name} maxLength={60} autoComplete="off" autoCapitalize="words" spellCheck={false}
+              placeholder="e.g. Rahul Sharma" className={`mt-1.5 ${input}`} disabled={busy}
+              aria-invalid={nameErr ? true : undefined} aria-describedby={nameErr ? `${ids}-name-err` : undefined}
+              onChange={(e) => { setName(e.target.value); if (notice?.field === "name") setNotice(null); }}
+            />
+            {nameErr && <p id={`${ids}-name-err`} role="alert" className="mt-1.5 text-[13px] text-[#b42c2c]">{nameErr}</p>}
+          </div>
+
+          <div className="min-w-0">
+            <div className={label} id={`${ids}-via`}>Send the invite by</div>
+            <div role="radiogroup" aria-labelledby={`${ids}-via`} className="mt-1.5 flex gap-1 rounded-[12px] bg-[#f1eef6] p-1">
+              <button type="button" role="radio" aria-checked={via === "phone"} disabled={busy} className={`${tab} ${via === "phone" ? tabOn : tabOff}`}
+                onClick={() => { if (via !== "phone") { setVia("phone"); setContact(""); setNotice(null); } }}><Phone size={15} />WhatsApp</button>
+              <button type="button" role="radio" aria-checked={via === "email"} disabled={busy} className={`${tab} ${via === "email" ? tabOn : tabOff}`}
+                onClick={() => { if (via !== "email") { setVia("email"); setContact(""); setNotice(null); } }}><Mail size={15} />Email</button>
+            </div>
+          </div>
+
+          <div className="min-w-0 sm:col-span-2">
+            <label htmlFor={`${ids}-contact`} className={label}>{via === "phone" ? "Friend's WhatsApp number" : "Friend's email"}</label>
+            <div className="mt-1.5 flex flex-col gap-3 sm:flex-row sm:gap-5">
+              <input
+                id={`${ids}-contact`} name="friend-contact" value={contact} autoComplete="off" spellCheck={false} disabled={busy} className={`min-w-0 sm:flex-1 ${input}`}
+                {...(via === "phone"
+                  ? { type: "tel", inputMode: "numeric" as const, maxLength: 20, placeholder: "10-digit mobile number" }
+                  : { type: "email", inputMode: "email" as const, maxLength: 254, placeholder: "name@example.com", autoCapitalize: "none" })}
+                aria-invalid={contactErr ? true : undefined} aria-describedby={contactErr ? `${ids}-contact-err` : `${ids}-contact-hint`}
+                onChange={(e) => { setContact(e.target.value); if (notice?.field === "contact") setNotice(null); }}
+              />
+              <button type="submit" className={btn} disabled={busy || left <= 0}>{busy ? "Sending…" : "Send invite"}</button>
+            </div>
+            {contactErr
+              ? <p id={`${ids}-contact-err`} role="alert" className="mt-1.5 text-[13px] text-[#b42c2c]">{contactErr}</p>
+              : <p id={`${ids}-contact-hint`} className="mt-2 text-[13px] leading-normal text-[#5f5778]">Only invite a friend who is happy to hear from Vedam. We message them once about this offer.</p>}
+          </div>
         </div>
-      </div>
-
-      <form onSubmit={submit} noValidate className="mt-5">
-        <label htmlFor={`${ids}-name`} className="block text-[13px] font-semibold text-[#1b1030]">Friend&apos;s name</label>
-        <input
-          id={`${ids}-name`} name="friend-name" type="text" value={name} maxLength={60} autoComplete="off" autoCapitalize="words" spellCheck={false}
-          placeholder="e.g. Rahul Sharma" className={input} disabled={busy}
-          aria-invalid={nameErr ? true : undefined} aria-describedby={nameErr ? `${ids}-name-err` : undefined}
-          onChange={(e) => { setName(e.target.value); if (notice?.field === "name") setNotice(null); }}
-        />
-        {nameErr && <p id={`${ids}-name-err`} role="alert" className="mt-1.5 text-[12.5px] text-[#c53a3a]">{nameErr}</p>}
-
-        <div className="mt-4 text-[13px] font-semibold text-[#1b1030]" id={`${ids}-via`}>Send the invite by</div>
-        <div role="radiogroup" aria-labelledby={`${ids}-via`} className="mt-1.5 flex gap-1 rounded-[12px] bg-[#f1eef6] p-1">
-          <button type="button" role="radio" aria-checked={via === "phone"} disabled={busy} className={`${tab} ${via === "phone" ? tabOn : tabOff}`}
-            onClick={() => { if (via !== "phone") { setVia("phone"); setContact(""); setNotice(null); } }}><Phone size={15} />WhatsApp</button>
-          <button type="button" role="radio" aria-checked={via === "email"} disabled={busy} className={`${tab} ${via === "email" ? tabOn : tabOff}`}
-            onClick={() => { if (via !== "email") { setVia("email"); setContact(""); setNotice(null); } }}><Mail size={15} />Email</button>
-        </div>
-
-        <label htmlFor={`${ids}-contact`} className="mt-4 block text-[13px] font-semibold text-[#1b1030]">{via === "phone" ? "Friend's WhatsApp number" : "Friend's email"}</label>
-        <input
-          id={`${ids}-contact`} name="friend-contact" value={contact} autoComplete="off" spellCheck={false} disabled={busy} className={input}
-          {...(via === "phone"
-            ? { type: "tel", inputMode: "numeric" as const, maxLength: 20, placeholder: "10-digit mobile number" }
-            : { type: "email", inputMode: "email" as const, maxLength: 254, placeholder: "name@example.com", autoCapitalize: "none" })}
-          aria-invalid={contactErr ? true : undefined} aria-describedby={contactErr ? `${ids}-contact-err` : `${ids}-contact-hint`}
-          onChange={(e) => { setContact(e.target.value); if (notice?.field === "contact") setNotice(null); }}
-        />
-        {contactErr
-          ? <p id={`${ids}-contact-err`} role="alert" className="mt-1.5 text-[12.5px] text-[#c53a3a]">{contactErr}</p>
-          : <p id={`${ids}-contact-hint`} className="mt-1.5 text-[12.5px] text-[#7a7291]">Only invite a friend who is happy to hear from Vedam. We message them once about this offer.</p>}
 
         {formErr && (
-          <p role="alert" className="mt-4 rounded-[12px] border border-[#f3d2d2] bg-[#fdf3f3] px-3.5 py-2.5 text-[13px] text-[#a12f2f]">
+          <p role="alert" className="mt-4 rounded-[12px] border border-[#f3d2d2] bg-[#fdf3f3] px-3.5 py-2.5 text-[14px] text-[#a12f2f]">
             {formErr.text}{formErr.login && <> <Link href={`/login?next=${encodeURIComponent(REFERRALS_PATH)}`} className="font-semibold underline">Log in</Link></>}
           </p>
         )}
         {sentTo && (
-          <p role="status" className="mt-4 flex items-start gap-2 rounded-[12px] border border-[#cfeedd] bg-[#f1fbf5] px-3.5 py-2.5 text-[13px] text-[#177a46]">
-            <CheckCircle size={17} className="mt-px" /><span>Invite created for <strong className="font-semibold">{sentTo}</strong>. We are sending it now{offer ? <> — they have {validityText(status.validHours)} to use it</> : null}.</span>
+          <p role="status" className="mt-4 flex items-start gap-2 rounded-[12px] bg-[#eef9f3] px-3.5 py-2.5 text-[14px] leading-normal text-[#136339]">
+            <CheckCircle size={17} className="mt-0.5" /><span>Invite created for <strong className="font-bold">{sentTo}</strong>. We are sending it now{offer ? <> — they have {validityText(status.validHours)} to use it</> : null}.</span>
           </p>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[12.5px] text-[#7a7291]" aria-live="polite">
-            {left > 0 ? `You can send ${left} more ${left === 1 ? "invite" : "invites"} right now.` : "You have reached your invite limit for now. Please come back later."}
-          </p>
-          <button type="submit" className={btn} disabled={busy || left <= 0}>{busy ? "Sending…" : "Send invite"}</button>
-        </div>
+        <p className="mt-3.5 text-[13px] text-[#5f5778]" aria-live="polite">
+          {left > 0 ? `You can send ${left} more ${left === 1 ? "invite" : "invites"} right now.` : "You have reached your invite limit for now. Please come back later."}
+        </p>
       </form>
     </section>
   );
