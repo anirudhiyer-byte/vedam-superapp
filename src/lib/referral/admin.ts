@@ -40,7 +40,7 @@ export type SlabKind = "each_paid" | "paid_milestone" | "each_enrolled";
 /** image_path (0248): the reward's product photo in the referral-rewards bucket, or null. */
 export type Slab = { id: string; kind: SlabKind; threshold: number | null; reward_label: string; reward_value: number | null; active: boolean; updated_at: string; image_path?: string | null };
 
-export type CampusStudent = { id: string; email: string; full_name: string | null; campus: string | null; added_at: string };
+export type CampusStudent = { id: string; email: string | null; mobile: string | null; full_name: string | null; campus: string | null; linked: boolean; linked_at: string | null; added_at: string };
 export type CampusList = { ok: true; total: number; rows: CampusStudent[] };
 
 export type Funnel = { invites: number; sent: number; opened: number; signed_up: number; paid: number; enrolled: number; expired: number; not_sent: number; cancelled: number };
@@ -272,42 +272,69 @@ export function splitCsvLine(line: string): string[] {
   return out.map((c) => c.trim());
 }
 
-export type CampusRow = { email: string; full_name?: string; campus?: string };
+export type CampusRow = { email?: string; mobile?: string; full_name?: string; campus?: string };
 export type CampusParse = { rows: CampusRow[]; bad: { line: number; text: string }[]; dupes: number; tooMany: boolean };
 
+/** A typed Indian mobile → its 10 digits, or null. Same rule as the database (comm__phone91, 0061): digits only, then
+ *  10 digits starting 6–9, or 91 + those 10, or 0 + those 10. */
+export function campusMobile(v: string): string | null {
+  const d = v.replace(/[^0-9]/g, "");
+  if (/^[6-9]\d{9}$/.test(d)) return d;
+  if (/^91[6-9]\d{9}$/.test(d)) return d.slice(2);
+  if (/^0[6-9]\d{9}$/.test(d)) return d.slice(1);
+  return null;
+}
+
+const MOBILE_HEADS = new Set(["mobile", "mobileno", "mobilenumber", "phone", "phoneno", "phonenumber", "contact", "contactno", "contactnumber", "whatsapp"]);
+
 /**
- * Pasted text (one student per line: e-mail, name, campus — or a CSV with a header that names those columns)
- * → rows to import. E-mails are trimmed and lower-cased; a repeated e-mail keeps its last line.
+ * Pasted text (one student per line: e-mail, name, campus, mobile — or a CSV with a header that names those columns)
+ * → rows to import. Each line needs a valid e-mail or a valid mobile (0250); a cell that is filled in but not valid makes
+ * the line invalid (never silently dropped). E-mails are trimmed and lower-cased, mobiles kept as 10 digits.
+ * A repeated student (same e-mail, or same mobile when there is no e-mail) keeps its last line; the same mobile on two
+ * different e-mails in one paste is invalid (two students cannot share a number).
+ * One pass: O(n) lines, two maps (student key → row, mobile → student key).
  */
 export function parseCampusPaste(text: string): CampusParse {
   const lines = text.split(/\r?\n/).map((l, i) => ({ n: i + 1, t: l })).filter((l) => l.t.trim() !== "");
-  let idx = { email: 0, name: 1, campus: 2 };
+  let idx = { email: 0, name: 1, campus: 2, mobile: 3 };
   if (lines.length) {
     const head = splitCsvLine(lines[0].t).map((c) => c.toLowerCase().replace(/[^a-z]/g, ""));
     const e = head.findIndex((c) => c === "email" || c === "emailid" || c === "emailaddress");
-    if (e >= 0) {
+    const mb = head.findIndex((c) => MOBILE_HEADS.has(c));
+    if (e >= 0 || mb >= 0) {
       const nm = head.findIndex((c) => c === "name" || c === "fullname" || c === "studentname");
       const cp = head.findIndex((c) => c === "campus");
-      idx = { email: e, name: nm, campus: cp };
+      idx = { email: e, name: nm, campus: cp, mobile: mb };
       lines.shift();
     }
   }
-  const byEmail = new Map<string, CampusRow>();
+  const byKey = new Map<string, CampusRow>();
+  const mobileOwner = new Map<string, string>();
   const bad: CampusParse["bad"] = [];
   let dupes = 0;
   for (const l of lines) {
     const cells = splitCsvLine(l.t);
-    const email = (cells[idx.email] ?? "").trim().toLowerCase();
-    if (!email || email.length > 254 || !EMAIL.test(email)) { bad.push({ line: l.n, text: l.t.slice(0, 80) }); continue; }
-    const row: CampusRow = { email };
-    const name = idx.name >= 0 ? (cells[idx.name] ?? "").trim().slice(0, 120) : "";
-    const campus = idx.campus >= 0 ? (cells[idx.campus] ?? "").trim().slice(0, 60) : "";
+    const cell = (i: number) => (i >= 0 ? (cells[i] ?? "").trim() : "");
+    const rawEmail = cell(idx.email).toLowerCase();
+    const rawMobile = cell(idx.mobile);
+    const emailOk = rawEmail !== "" && rawEmail.length <= 254 && EMAIL.test(rawEmail);
+    const mobile = rawMobile ? campusMobile(rawMobile) : null;
+    if ((rawEmail && !emailOk) || (rawMobile && !mobile) || (!rawEmail && !rawMobile)) { bad.push({ line: l.n, text: l.t.slice(0, 80) }); continue; }
+    const key = emailOk ? rawEmail : `m:${mobile}`;
+    if (mobile && mobileOwner.has(mobile) && mobileOwner.get(mobile) !== key) { bad.push({ line: l.n, text: l.t.slice(0, 80) }); continue; }
+    const row: CampusRow = {};
+    if (emailOk) row.email = rawEmail;
+    if (mobile) row.mobile = mobile;
+    const name = cell(idx.name).slice(0, 120);
+    const campus = cell(idx.campus).slice(0, 60);
     if (name) row.full_name = name;
     if (campus) row.campus = campus;
-    if (byEmail.has(email)) dupes++;
-    byEmail.set(email, row);
+    if (byKey.has(key)) dupes++;
+    byKey.set(key, row);
+    if (mobile) mobileOwner.set(mobile, key);
   }
-  const rows = [...byEmail.values()];
+  const rows = [...byKey.values()];
   return { rows, bad, dupes, tooMany: rows.length > CAMPUS_IMPORT_MAX };
 }
 

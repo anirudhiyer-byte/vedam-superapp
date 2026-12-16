@@ -27,6 +27,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Refer a friend + My referrals page | `src/app/apply/dashboard/referrals/page.tsx`, `src/components/referral/` |
 | Reward menu for the referrer's page (reward stage, Your rewards) | `supabase/migrations/0247_referral_reward_menu.sql`, `src/lib/referral/reward-menu.ts`, `src/components/referral/reward-stream.tsx`, `reward-list.tsx` |
 | Reward photos (admin upload, shown in Your rewards) | `supabase/migrations/0248_referral_reward_photos.sql`, `src/app/api/admin/referral/reward-image/route.ts`, `src/lib/referral/reward-image.ts` |
+| Campus students by verified mobile + account link | `supabase/migrations/0250_referral_campus_mobile.sql`, `src/lib/referral/admin.ts` (`parseCampusPaste`, `campusMobile`), `src/components/referral/my-referrals.tsx` (claim) |
 
 | Admin pages (Growth → Marketing channels → Referral Channel) | `src/components/admin/marketing/referral/`, `src/lib/referral/admin.ts`, `supabase/migrations/0240_referral_admin.sql` |
 
@@ -128,8 +129,9 @@ WhatsApp invite template: **`ref_15dec`** (made by the team on 15 Dec 2026, cate
 select public.referral_admin_setting_set('{"key":"referral_live","value":"campus"}');   -- as an admin
 ```
 
-Campus students are matched by their **verified login e-mail** against `referral_campus_students`
-(import with `referral_admin_campus_import`). A `@vedam.org` e-mail alone is not enough.
+Campus students are matched against `referral_campus_students` (import with `referral_admin_campus_import`) by their
+**verified login e-mail or verified login mobile** (0250). A typed e-mail or phone never counts. See "Campus students
+(migration 0250)" below.
 
 ## Tests
 
@@ -240,11 +242,30 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 - Rollback: `supabase/rollback/0248_referral_reward_photos_down.sql` restores the exact 0231 / 0247 functions, drops the
   column and the bucket. It **refuses while the bucket holds photos** (empty it in the Storage dashboard first).
 
+## Campus students (migration 0250)
+
+- **One table**, `referral_campus_students`: e-mail (optional), mobile (optional, 10 digits, unique), name, campus, and
+  `user_id` (the student's account, foreign key to `auth.users`, `ON DELETE SET NULL`, unique) + `linked_at`.
+  Every row needs an e-mail or a mobile.
+- **Matching** (`referral__campus_row`, one rule used by eligibility and by the sender name): a row linked to this
+  account → else an unlinked row whose e-mail is the account's verified login e-mail → else an unlinked row whose
+  mobile is the account's verified login mobile. Three index lookups, O(log n). A linked row matches only its own
+  account, so nobody can take it over later with the same e-mail or mobile.
+- **Linking**: `referral_campus_claim()` runs when the referral page opens (alongside the other reads) and pins the
+  matched row to the account once. An account links to at most one row.
+- **Import** (Referral Settings → Add students): columns `email, name, campus, mobile` (or a header naming them). A row is
+  matched to an existing student by e-mail, else by mobile; a row whose e-mail and mobile belong to two different
+  students is refused (`conflict`). Re-importing the same file changes nothing twice. The import never links accounts.
+- **Remove** a student = delete the row (its link goes with it). **Deleting an account** only clears `user_id`.
+- Rollback: `supabase/rollback/0250_referral_campus_mobile_down.sql` restores the exact 0231 / 0235 functions and drops
+  the new columns. It **refuses while any row has no e-mail** (add e-mails or remove those rows first).
+
 ## Production release (later, in one step)
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
-`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`, `0248_referral_reward_photos`.
-Rollbacks, newest first: `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`, `0248_referral_reward_photos`,
+`0250_referral_campus_mobile`.
+Rollbacks, newest first: `0250_referral_campus_mobile_down.sql`, `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

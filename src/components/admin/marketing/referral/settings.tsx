@@ -331,7 +331,7 @@ function Campus({ sb }: { sb: Client }) {
   const [ok, setOk] = useState("");
   const [tick, setTick] = useState(0);
   const [importing, setImporting] = useState(false);
-  const [remove, setRemove] = useState<{ id: string; email: string } | null>(null);
+  const [remove, setRemove] = useState<{ id: string; label: string } | null>(null);
   useEffect(() => { const t = setTimeout(() => setSearch(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   useEffect(() => setPage(0), [search]);
   useEffect(() => {
@@ -350,25 +350,26 @@ function Campus({ sb }: { sb: Client }) {
       <div className="vrf-row" style={{ justifyContent: "space-between" }}>
         <div><h2 id="vrf-campus">Campus students who may refer</h2>
           <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--fg70)" }}>
-            Matched with the student&apos;s verified login e-mail. Removing a student stops new invites; invites already sent stay valid.{data ? ` ${fmtInt(total)} on the list.` : ""}</p></div>
+            Matched with the student&apos;s verified login e-mail or mobile; their account is linked the first time they open the referral page. Removing a student stops new invites; invites already sent stay valid.{data ? ` ${fmtInt(total)} on the list.` : ""}</p></div>
         <button type="button" className="vcn-b acc" onClick={() => setImporting(true)}><Icon n="upload" size="s" /> Add students</button>
       </div>
       {err && <ErrBanner msg={err} onClose={() => setErr("")} />}
       {ok && <OkBanner msg={ok} onClose={() => setOk("")} />}
       <div className="vcn-search" style={{ marginBottom: 12, maxWidth: 420 }}>
         <Icon n="search" />
-        <input className="vcn-in" type="search" placeholder="Search e-mail or name" aria-label="Search campus students" value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} />
+        <input className="vcn-in" type="search" placeholder="Search e-mail, mobile or name" aria-label="Search campus students" value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} />
       </div>
       {!data && !err && <Loading text="Loading campus list…" />}
       {data && rows.length === 0 && <div className="vcn-empty"><b>{search ? "No student matches." : "The list is empty."}</b><span>{search ? "" : "Add students so the campus pilot can start."}</span></div>}
       {rows.length > 0 && (
         <div className="vcn-scroll">
-          <table className="vcn-t vrf-t" style={{ minWidth: 640 }} aria-label="Campus students">
-            <thead><tr><th scope="col">E-mail</th><th scope="col">Name</th><th scope="col">Campus</th><th scope="col">Added</th><th scope="col" className="r">Actions</th></tr></thead>
+          <table className="vcn-t vrf-t" style={{ minWidth: 820 }} aria-label="Campus students">
+            <thead><tr><th scope="col">E-mail</th><th scope="col">Mobile</th><th scope="col">Name</th><th scope="col">Campus</th><th scope="col">Account</th><th scope="col">Added</th><th scope="col" className="r">Actions</th></tr></thead>
             <tbody>
               {rows.map((c) => (
-                <tr key={c.id}><td>{c.email}</td><td>{c.full_name || "—"}</td><td>{c.campus || "—"}</td><td>{fmtWhen(c.added_at)}</td>
-                  <td className="act"><div className="vcn-acts"><button type="button" className="vcn-ab dan" onClick={() => setRemove({ id: c.id, email: c.email })} aria-label={`Remove ${c.email}`}>
+                <tr key={c.id}><td>{c.email || "—"}</td><td>{c.mobile || "—"}</td><td>{c.full_name || "—"}</td><td>{c.campus || "—"}</td>
+                  <td title={c.linked && c.linked_at ? `Linked ${fmtWhen(c.linked_at)}` : "Not linked to an account yet"}>{c.linked ? "Linked" : "Not yet"}</td><td>{fmtWhen(c.added_at)}</td>
+                  <td className="act"><div className="vcn-acts"><button type="button" className="vcn-ab dan" onClick={() => setRemove({ id: c.id, label: c.email || c.mobile || "this student" })} aria-label={`Remove ${c.email || c.mobile || "student"}`}>
                     <Icon n="trash" size="s" /> Remove</button></div></td></tr>
               ))}
             </tbody>
@@ -387,7 +388,7 @@ function Campus({ sb }: { sb: Client }) {
       )}
       {importing && <CampusImport sb={sb} onClose={() => setImporting(false)} onDone={(msg) => { setImporting(false); setOk(msg); setTick((t) => t + 1); }} />}
       {remove && (
-        <ConfirmBox title={`Remove ${remove.email}?`} confirm="Remove" danger onClose={() => setRemove(null)}
+        <ConfirmBox title={`Remove ${remove.label}?`} confirm="Remove" danger onClose={() => setRemove(null)}
           body="This student can no longer send new invites. Invites they already sent stay valid until they end."
           onConfirm={async () => {
             const r = await rpc<{ removed: number }>(sb, "referral_admin_campus_remove", { ids: [remove.id] });
@@ -407,14 +408,14 @@ function CampusImport({ sb, onClose, onDone }: { sb: Client; onClose: () => void
   const id = useId();
   const parsed: CampusParse | null = text.trim() ? parseCampusPaste(text) : null;
   async function go() {
-    if (!parsed || parsed.rows.length === 0) return setErr("Paste at least one valid e-mail.");
+    if (!parsed || parsed.rows.length === 0) return setErr("Paste at least one student with a valid e-mail or mobile.");
     if (parsed.tooMany) return setErr(`Too many rows: import up to ${fmtInt(CAMPUS_IMPORT_MAX)} at a time.`);
     setBusy(true); setErr("");
     const r = await rpc<{ inserted: number; updated: number; invalid: unknown[] }>(sb, "referral_admin_campus_import", { rows: parsed.rows });
     setBusy(false);
     if (r.error || !r.data) return setErr(r.error ?? "Could not import.");
     const bad = (r.data.invalid?.length ?? 0) + parsed.bad.length;
-    onDone(`${fmtInt(r.data.inserted)} added, ${fmtInt(r.data.updated)} updated${bad ? `, ${fmtInt(bad)} skipped (not a valid e-mail)` : ""}.`);
+    onDone(`${fmtInt(r.data.inserted)} added, ${fmtInt(r.data.updated)} updated${bad ? `, ${fmtInt(bad)} skipped (no valid e-mail or mobile, or the e-mail and mobile belong to two different students)` : ""}.`);
   }
   const close = busy ? () => undefined : onClose;
   return (
@@ -425,10 +426,10 @@ function CampusImport({ sb, onClose, onDone }: { sb: Client; onClose: () => void
         <label htmlFor={id}>
           <span className="vcn-fl">Paste from a sheet or CSV</span>
           <textarea id={id} className="vrf-in" value={text} onChange={(e) => setText(e.target.value)} rows={10}
-            placeholder={"email, name, campus\nriya.sharma@vedam.org, Riya Sharma, Pune\naman.gupta@vedam.org, Aman Gupta, Gurugram"} />
+            placeholder={"email, name, campus, mobile\nriya.sharma@example.com, Riya Sharma, Pune, 9876543210\n, Aman Gupta, Gurugram, 9123456780"} />
         </label>
-        <p className="vcn-fh">One student per line: e-mail, then name and campus (both optional). A first line with column names is understood.
-          A student already on the list keeps their place; a new name or campus replaces the old one.</p>
+        <p className="vcn-fh">One student per line: e-mail, name, campus, mobile. Each line needs an e-mail or a mobile (10 digits); name and campus are optional.
+          A first line with column names is understood. A student already on the list (same e-mail or mobile) keeps their place; new values replace the old ones.</p>
         {parsed && (
           <p style={{ fontSize: 14, marginTop: 12 }}>
             <b>{fmtInt(parsed.rows.length)}</b> {parsed.rows.length === 1 ? "student" : "students"} ready
