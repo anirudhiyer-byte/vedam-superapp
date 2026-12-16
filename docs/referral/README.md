@@ -139,7 +139,9 @@ Campus students are matched against `referral_campus_students` (import with `ref
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
   `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
   `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`, `supabase/tests/referral_admin.test.sql`,
-  `supabase/tests/referral_reward_menu.test.sql`, `supabase/tests/referral_reward_photos.test.sql`
+  `supabase/tests/referral_reward_menu.test.sql`, `supabase/tests/referral_reward_photos.test.sql`,
+  `supabase/tests/referral_campus_mobile.test.sql`
+- Whole program (Phase 7): `supabase/tests/referral_breakit.test.sql`, `supabase/tests/referral_load.test.sql`
 
 ## The friend's link and the code at checkout (Phase 4, migration 0238)
 
@@ -259,6 +261,43 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 - **Remove** a student = delete the row (its link goes with it). **Deleting an account** only clears `user_id`.
 - Rollback: `supabase/rollback/0250_referral_campus_mobile_down.sql` restores the exact 0231 / 0235 functions and drops
   the new columns. It **refuses while any row has no e-mail** (add e-mails or remove those rows first).
+
+## Break-it and load checks (Phase 7, 16 Dec 2026, staging)
+
+Two files that test the whole program at once. Both are staging-only, use fake data and roll everything back.
+
+- **`referral_breakit.test.sql`** (14 checks). Static surface of all 43 functions and 7 tables; 70 direct table
+  statements as a user and as anon; a generated matrix that reads each function's keys from its own source and sends
+  each key 22 hostile values (injection text, wrong types, 100 KB text, bad ids and dates, hidden characters) as anon,
+  a normal user, an admin and the server (about 3,950 calls). A call may only be refused with 42501 or return its
+  normal answer; nothing may be made or changed. Hand cases: protected fields from the client, the referrer and friend
+  locks behind the race guard, no token / code / full number in "my invites", a replayed "sent" report.
+  A new function or key is covered without editing the file.
+- **`referral_load.test.sql`** (10 checks). Builds 1,000 referrers, ~20,500 invites, 2,000 rewards, 50,000 attempt rows,
+  1,000 notices and 5,000 campus students, then times each call (5 runs) against a budget, checks 11 hot lookups with
+  EXPLAIN, and fires a burst of 30 invite attempts from one referrer.
+
+Measured on staging at that volume (slowest of 5 runs):
+
+| Call | Slowest | Budget |
+| --- | --- | --- |
+| Student page: status / my invites / reward menu / claim (referrer with 500 invites) | 5 / 10 / 2 / 0.4 ms | 150 ms |
+| Create an invite | 23 ms | 200 ms |
+| Admin: referrers page / search | 338 / 227 ms | 800 ms |
+| Admin: invites of one referrer / all-invites search / rewards queue / campus search | 9 / 38 / 22 / 9 ms | 800 ms |
+| Admin: Referral Performance, all time | 1,094 ms | 3,000 ms |
+| Campus import of 1,000 students | 374 ms | 5,000 ms |
+| Server: link open / code check / send-queue run of 50 / notice-queue run of 50 | 2 / 2 / 48 / 30 ms | 50 / 50 / 800 / 800 ms |
+| Friend pays (payment + credit + reward + notice) | 11 ms | 200 ms |
+
+All 11 hot lookups use an index. Burst of 30 attempts: 10 made (daily cap), 10 refused by the cap, 10 stopped by the
+attempt limit.
+
+Watch as the program grows (not a problem at the tested size): the referrers page works out live counts for every
+referrer before paging, and Referral Performance reads all invites and leads for the period, so both grow with volume.
+
+Not covered by these files: many users at the same moment (they run on one connection), and the Vercel routes in
+front of the database on a live deployment (the route rules are unit-tested in `src/app/api/referral/invite/route.test.ts`).
 
 ## Production release (later, in one step)
 
