@@ -22,12 +22,12 @@ beforeEach(() => {
 });
 
 describe("GET /api/vsat/offer-letter", () => {
-  it("student: own letter as a PDF download, asked as the user with no key", async () => {
+  it("student: own Vedam letter (OL2, the default) as a PDF download, asked as the user with no key", async () => {
     const r = await GET(req());
     expect(r.status).toBe(200);
     expect(m.rpc).toHaveBeenCalledWith("vsat_offer_letter", { p: {} });
     expect(r.headers.get("content-type")).toBe("application/pdf");
-    expect(r.headers.get("content-disposition")).toBe('attachment; filename="Acceptance_Letter_LABANA_PRINCEKUMAR.pdf"');
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="EarlyIntake_OL2_Vedam_Provisional_Offer_LABANA_PRINCEKUMAR.pdf"');
     expect(r.headers.get("cache-control")).toBe("private, no-store");
     const b = Buffer.from(await r.arrayBuffer());
     expect(b.subarray(0, 5).toString()).toBe("%PDF-");
@@ -37,6 +37,23 @@ describe("GET /api/vsat/offer-letter", () => {
     expect(m.rpc).toHaveBeenCalledWith("vsat_offer_letter", { p: { application_id: "VSAT-26-0001" } });
     expect(r.headers.get("content-disposition")).toMatch(/^inline;/);
   }, 30_000);
+  // 16 Dec 2026 templates (owner): the university letter is now 2 pages (letter + annexures); it was 3
+  it("letter=ol1 → the university letter (2 pages, ADYPU for Pune); letter=ol2 → the Vedam letter (4 pages)", async () => {
+    let r = await GET(req("?letter=ol1"));
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="EarlyIntake_OL1_ADYPU_Provisional_Offer_LABANA_PRINCEKUMAR.pdf"');
+    expect(Buffer.from(await r.arrayBuffer()).toString("latin1")).toMatch(/\/Type \/Pages[\s\S]*?\/Count 2/);
+    r = await GET(req("?letter=ol2&application_id=A1"));
+    expect(r.headers.get("content-disposition")).toMatch(/EarlyIntake_OL2_Vedam_Provisional_Offer_LABANA_PRINCEKUMAR\.pdf/);
+    expect(Buffer.from(await r.arrayBuffer()).toString("latin1")).toMatch(/\/Type \/Pages[\s\S]*?\/Count 4/);
+  }, 30_000);
+  it("break-it: an unknown letter is refused before the database", async () => {
+    for (const bad of ["", "ol3", "OL1", "ol1'--", "../ol1"]) {
+      const r = await GET(req(`?letter=${encodeURIComponent(bad)}`));
+      expect(r.status).toBe(400);
+    }
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
   it("not signed in → 401, the database is never asked", async () => {
     m.getUser.mockResolvedValue({ data: { user: null } });
     const r = await GET(req());

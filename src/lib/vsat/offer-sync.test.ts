@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { letterInput, loadOfferNoticeConfig, sendOfferNotices, type OfferNoticeConfig } from "./offer-sync";
+import { letterInput, loadOfferNoticeConfig, offerStepFor, sendOfferNotices, type OfferNoticeConfig } from "./offer-sync";
 import type { LetterInput } from "./offer-letter";
 import type { OfferJob } from "./offers";
 
@@ -85,22 +85,28 @@ describe("sendOfferNotices", () => {
   });
 });
 
-describe("sendOfferNotices · Acceptance Letter attached", () => {
-  it("attaches the letter (PDF named after the student), drawn from the campus settings", async () => {
+describe("sendOfferNotices · both offer letters attached (Early Intake)", () => {
+  it("attaches OL1 (university) and OL2 (Vedam), named as the approved samples", async () => {
     const sent: Record<string, unknown>[] = [];
     const seen: LetterInput[] = [];
     const { db } = fakeDb({ vsat_offer_notices_claim: [job], vsat_offer_notice_done: {} });
-    const config = { ...cfg(), campus: { gurugram: { programme_fee: "1800000", offer_days: 5 } } };
-    await sendOfferNotices(db, { site: SITE }, { config, deliver: async (o) => { sent.push(o); return { ok: true }; }, letter: async (i) => { seen.push(i); return "UERGLQ==" } });
-    expect(seen[0]).toEqual({ name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, programmeFee: "1800000", seatBlock: "50000", days: 5, dashboardLink: "https://one.vedam.org/apply/dashboard" });
-    expect(sent[0].attachments).toEqual([{ filename: "Acceptance_Letter_Ravi_b_K_b.pdf", content: "UERGLQ==", mimetype: "application/pdf" }]);
+    await sendOfferNotices(db, { site: SITE }, { config: cfg(), deliver: async (o) => { sent.push(o); return { ok: true }; }, letter: async (i) => { seen.push(i); return `PDF-${i.kind}` } });
+    expect(seen).toEqual([
+      { kind: "ol1", name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, releasedAt: "2026-11-23T10:00:00Z" },
+      { kind: "ol2", name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, releasedAt: "2026-11-23T10:00:00Z" },
+    ]);
+    expect(sent[0].attachments).toEqual([
+      { filename: "EarlyIntake_OL1_SU_Provisional_Offer_Ravi_b_K_b.pdf", content: "PDF-ol1", mimetype: "application/pdf" },
+      { filename: "EarlyIntake_OL2_Vedam_Provisional_Offer_Ravi_b_K_b.pdf", content: "PDF-ol2", mimetype: "application/pdf" },
+    ]);
   });
-  it("the real letter is a PDF (season fee when the settings have none)", async () => {
+  it("the real letters are PDFs", async () => {
     const sent: Record<string, unknown>[] = [];
     const { db } = fakeDb({ vsat_offer_notices_claim: [job], vsat_offer_notice_done: {} });
     await sendOfferNotices(db, { site: SITE }, { config: cfg(), deliver: async (o) => { sent.push(o); return { ok: true }; } });
-    const att = (sent[0].attachments as { content: string }[])[0];
-    expect(Buffer.from(att.content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+    const att = sent[0].attachments as { content: string }[];
+    expect(att).toHaveLength(2);
+    for (const a of att) expect(Buffer.from(a.content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
   }, 30_000);
   it("no campus → no email without its letter: failed, reason kept", async () => {
     let n = 0;
@@ -118,10 +124,10 @@ describe("sendOfferNotices · Acceptance Letter attached", () => {
     expect(r.failed).toBe(1);
     expect((calls.at(-1)!.args.p as { detail: { why: string } }).detail.why).toBe("letter_failed");
   });
-  it("letterInput: days from the release and deadline, else the campus days", () => {
-    expect(letterInput(job, cfg(), SITE)?.days).toBe(5);
-    expect(letterInput({ ...job, released_at: null }, { ...cfg(), campus: { gurugram: { programme_fee: null, offer_days: 2 } } }, SITE)).toMatchObject({ days: 2, programmeFee: 1800000 });
-    expect(letterInput({ ...job, student: { ...job.student, name: "  " } }, cfg(), SITE)?.name).toBe("Student");
+  it("letterInput: the student's name, campus, scholarship % and release time; nothing without a campus", () => {
+    expect(letterInput(job, "ol2")).toEqual({ kind: "ol2", name: "Ravi <b>K</b>", campus: "gurugram", pct: 40, releasedAt: "2026-11-23T10:00:00Z" });
+    expect(letterInput({ ...job, student: { ...job.student, name: "  " } }, "ol1")?.name).toBe("Student");
+    expect(letterInput({ ...job, student: { ...job.student, campus: "Mumbai" } }, "ol1")).toBeNull();
   });
 });
 
@@ -198,7 +204,8 @@ describe("sendOfferNotices · sir's two reminders (0189) and the lapsed email (0
     expect(n).toBe(0);
   });
 
-  it("loadOfferNoticeConfig reads all four steps in one query", async () => {
+  // 0252 (owner's decision, 16 Dec 2026): the Gurugram offer email is its own step, read in the same query (was: four steps)
+  it("loadOfferNoticeConfig reads all five steps in one query", async () => {
     const rows = [
       { step_key: "offer_released", title: "Offer released → student", enabled: true, test_mode: true, email_enabled: true, email_subject: "a", email_body: "b" },
       { step_key: "offer_reminder_1", title: "Offer: reminder 1 (3 days before) → student", enabled: false, test_mode: true, email_enabled: true, email_subject: "c", email_body: "d" },
@@ -215,12 +222,84 @@ describe("sendOfferNotices · sir's two reminders (0189) and the lapsed email (0
     });
     const db = { from: (t: string) => q(t === "vsat_comm_steps" ? rows : null) } as unknown as SupabaseClient;
     const c = await loadOfferNoticeConfig(db);
-    expect(asked[0]).toEqual(["offer_released", "offer_reminder_1", "offer_reminder_2", "offer_lapsed"]);
+    expect(asked[0]).toEqual(["offer_released", "offer_reminder_1", "offer_reminder_2", "offer_lapsed", "offer_released_gurugram"]);
+    expect(c.gurugram).toBeNull(); // no Gurugram row yet (before migration 0252)
     expect(c.master).toBe(true);
     expect(c.testEmail).toBe("qa@vedam.org");
     expect(c.step?.step_key).toBe("offer_released");
     expect(c.steps?.reminder_1?.enabled).toBe(false);
     expect(c.steps?.reminder_2?.step_key).toBe("offer_reminder_2");
     expect(c.steps?.lapsed?.step_key).toBe("offer_lapsed");
+  });
+});
+
+// 0252: Pune and Gurugram have their own offer email (the admissions team's wording, 16 Dec 2026)
+describe("sendOfferNotices · the offer email by campus (0252)", () => {
+  const ggnStep = { step_key: "offer_released_gurugram", title: "Offer released → student (Gurugram)", enabled: true, test_mode: false, email_enabled: true,
+    email_subject: "Gurugram offer: {{scholarship}}%", email_body: "<p>Dear {{student_name}}, Gurugram Campus Walk Through</p>" };
+  const pune: OfferJob = { ...job, id: "ev-2", student: { ...job.student, campus: "pune" } };
+  const run = async (j: OfferJob, config: OfferNoticeConfig) => {
+    const sent: Record<string, unknown>[] = [];
+    const { db, calls } = fakeDb({ vsat_offer_notices_claim: [j], vsat_offer_notice_done: {} });
+    const r = await sendOfferNotices(db, { site: SITE }, { config, deliver: async (o) => { sent.push(o); return { ok: true }; }, letter: async (i) => `PDF-${i.kind}` });
+    return { r, sent, done: calls.at(-1)!.args.p as { status: string } };
+  };
+
+  it("a Gurugram student gets the Gurugram email, a Pune student the Pune one; both with the two letters", async () => {
+    const g = await run(job, cfg({ gurugram: ggnStep }));
+    expect(g.sent[0]).toMatchObject({ to: "ravi@example.com", subject: "Gurugram offer: 40%", kind: "vsat_offer_released", refName: "Offer released → student (Gurugram)" });
+    expect(String(g.sent[0].html)).toBe("<p>Dear Ravi &lt;b&gt;K&lt;/b&gt;, Gurugram Campus Walk Through</p>");
+    expect((g.sent[0].attachments as { filename: string }[]).map((a) => a.filename)).toEqual([
+      "EarlyIntake_OL1_SU_Provisional_Offer_Ravi_b_K_b.pdf", "EarlyIntake_OL2_Vedam_Provisional_Offer_Ravi_b_K_b.pdf"]);
+    const p = await run(pune, cfg({ gurugram: ggnStep }));
+    expect(p.sent[0]).toMatchObject({ subject: "Your offer: 40%", kind: "vsat_offer_released", refName: "Offer released → student" });
+    expect(String(p.sent[0].html)).not.toContain("Gurugram");
+    expect((p.sent[0].attachments as { filename: string }[])[0].filename).toBe("EarlyIntake_OL1_ADYPU_Provisional_Offer_Ravi_b_K_b.pdf");
+  });
+
+  it("the Gurugram step has its own switches: off → a Gurugram student gets nothing, Pune is not affected", async () => {
+    const config = cfg({ gurugram: { ...ggnStep, enabled: false } });
+    const g = await run(job, config);
+    expect(g.sent).toHaveLength(0);
+    expect(g.r).toEqual({ jobs: 1, sent: 0, failed: 0, off: 1 });
+    expect(g.done.status).toBe("skipped");
+    expect((await run(pune, config)).r.sent).toBe(1);
+    const t = await run(job, cfg({ gurugram: { ...ggnStep, test_mode: true } }));
+    expect(t.sent[0]).toMatchObject({ to: "qa@vedam.org", userId: null });
+  });
+
+  it("no Gurugram step (before the migration) → every campus uses the offer step, as before", async () => {
+    for (const config of [cfg(), cfg({ gurugram: null })]) {
+      const g = await run(job, config);
+      expect(g.sent[0]).toMatchObject({ subject: "Your offer: 40%", refName: "Offer released → student" });
+    }
+  });
+
+  it("offerStepFor: by the student's campus; reminders and the lapsed email are not campus emails", async () => {
+    const config = cfg({ gurugram: ggnStep, steps: { lapsed: { ...ggnStep, step_key: "offer_lapsed", title: "Offer lapsed → student", email_subject: "Lapsed", email_body: "<p>x</p>" } } });
+    expect(offerStepFor(config, "gurugram")?.step_key).toBe("offer_released_gurugram");
+    expect(offerStepFor(config, "Sushant University — Gurgaon")?.step_key).toBe("offer_released_gurugram");
+    expect(offerStepFor(config, "pune")?.step_key).toBe("offer_released");
+    expect(offerStepFor(config, null)?.step_key).toBe("offer_released");
+    expect(offerStepFor(cfg({ step: null, gurugram: ggnStep }), "pune")).toBeNull();
+    const l = await run({ ...job, kind: "lapsed" }, config);
+    expect(l.sent[0]).toMatchObject({ subject: "Lapsed", kind: "vsat_offer_lapsed" });
+    expect(l.sent[0].attachments).toBeUndefined();
+  });
+
+  it("loadOfferNoticeConfig picks up the Gurugram step when it exists", async () => {
+    const rows = [
+      { step_key: "offer_released", title: "Offer released → student (Pune)", enabled: true, test_mode: true, email_enabled: true, email_subject: "a", email_body: "b" },
+      { ...ggnStep, test_mode: true },
+    ];
+    const q = (data: unknown) => ({ select: () => ({
+      in: () => Promise.resolve({ data }),
+      eq: () => ({ maybeSingle: () => Promise.resolve({ data: { master: true, test_email: "qa@vedam.org" } }) }),
+    }) });
+    const db = { from: (t: string) => q(t === "vsat_comm_steps" ? rows : null) } as unknown as SupabaseClient;
+    const c = await loadOfferNoticeConfig(db);
+    expect(c.step?.title).toBe("Offer released → student (Pune)");
+    expect(c.gurugram?.step_key).toBe("offer_released_gurugram");
+    expect(c.steps?.lapsed).toBeNull();
   });
 });
