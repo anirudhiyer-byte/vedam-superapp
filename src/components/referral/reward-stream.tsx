@@ -8,7 +8,7 @@ import { streamRow, type StreamItem } from "@/lib/referral/reward-menu";
  * How it moves: each row holds the same chips 4 times and slides by exactly one copy (25%), so the
  * loop has no seam. Only `transform` is animated (no layout work), the edges fade out through a
  * mask, and people who ask for reduced motion get a still row. On a phone only the first row is
- * drawn: the other two would sit fully behind the full-width form.
+ * drawn, to keep the form close to the top. Nothing is drawn over the stream (see my-referrals.tsx).
  * The block keeps its height while the menu loads or when there is none, so the page never jumps.
  */
 
