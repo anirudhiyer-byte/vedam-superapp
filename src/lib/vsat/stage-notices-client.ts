@@ -1,11 +1,12 @@
 /**
- * VSAT stage emails (0173) · browser side: after admin / admissions move students to a stage that sends an email
- * (PI cleared), ask the server to send those emails now instead of waiting for the cron (every 10 minutes).
+ * VSAT stage emails (0173, 0252) · browser side: after admin / admissions move students to a stage that sends an email
+ * (PI cleared / not cleared, VSAT cleared / not cleared), ask the server to send those emails now instead of waiting
+ * for the cron (every 10 minutes).
  * Best effort: whatever is not sent here is sent by the cron.
  */
 
 /** The stages that send the student an email when a student is moved there. */
-export const STAGES_WITH_EMAIL: readonly string[] = ["pi_cleared"];
+export const STAGES_WITH_EMAIL: readonly string[] = ["pi_cleared", "vsat_cleared", "vsat_not_cleared", "pi_not_cleared"];
 /** Students per "send now" call (the database hands out at most 100 jobs per call). */
 export const STAGE_NOTICE_MAX = 100;
 

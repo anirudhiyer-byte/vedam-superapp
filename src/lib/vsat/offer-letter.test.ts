@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMPUS_LETTER, SEASON, campusKey, inr, letterDate, letterFileName, letterKind, offerDays, scholarship } from "./offer-letter";
+import { ADD_ON_INTRO, CAMPUS_LETTER, SEASON, campusKey, inr, letterDate, letterFileName, letterKind, offerDays, scholarship, sem1Balance } from "./offer-letter";
 import { buildOfferLetterPdf } from "./offer-letter-pdf";
 
 const PUNE = CAMPUS_LETTER.pune;
@@ -26,8 +26,8 @@ describe("offer letters · scholarship (OL2)", () => {
   });
 });
 
-describe("offer letters · fee tables copied from the approved templates", () => {
-  it("OL1 college fees: Pune ₹1,50,000 × 8 = ₹12,00,000; Gurugram ₹1,00,000 + ₹1,34,500 × 7 = ₹10,41,500", () => {
+describe("offer letters · fee tables copied from the approved templates (16 Dec 2026)", () => {
+  it("tuition fee (OL1 Annexure A = OL2 Tuition Fee row): Pune ₹1,50,000 × 8 = ₹12,00,000; Gurugram ₹1,00,000 + ₹1,34,500 × 7 = ₹10,41,500", () => {
     expect(PUNE.collegeFees).toEqual(Array(8).fill(150000));
     expect(sum(PUNE.collegeFees)).toBe(PUNE.collegeTotal);
     expect(PUNE.collegeTotal).toBe(1200000);
@@ -37,55 +37,53 @@ describe("offer letters · fee tables copied from the approved templates", () =>
   });
 
   it("OL2 Annexure 1, Pune: every row and total as printed, and they add up", () => {
-    expect(PUNE.upskilling).toEqual([106250, ...Array(7).fill(71250)]);
+    expect(PUNE.upskilling).toEqual([106250, 75536, 75536, 75536, 75536, 75536, 75535, 75535]);
     expect(sum(PUNE.upskilling)).toBe(PUNE.upskillingTotal);
-    expect(PUNE.upskillingTotal).toBe(605000);
-    expect(PUNE.subTotal).toBe(685000);
-    expect(sum(PUNE.subTotals)).toBe(PUNE.subTotal);
-    expect(PUNE.courseFee).toBe(1885000);
+    expect(PUNE.upskillingTotal).toBe(635000);
+    expect(PUNE.payable).toEqual([306250, 225536, 225536, 225536, 225536, 225536, 225535, 225535]);
     expect(sum(PUNE.payable)).toBe(PUNE.courseFee);
-    expect(PUNE.payable[0]).toBe(336250);
+    expect(PUNE.courseFee).toBe(1885000);
   });
 
-  it("OL2 Annexure 1, Gurugram: rows and totals exactly as the template prints them (its rows add up to ₹4 more)", () => {
-    expect(GGN.upskilling).toEqual([119813, ...Array(7).fill(84813)]);
-    expect(GGN.upskillingTotal).toBe(713500);
-    expect(GGN.subTotals).toEqual([199813, ...Array(7).fill(84813)]);
-    expect(GGN.subTotal).toBe(793500);
-    expect(GGN.payable).toEqual([299813, ...Array(7).fill(219313)]);
+  it("OL2 Annexure 1, Gurugram: every row and total as printed, and they add up", () => {
+    expect(GGN.upskilling).toEqual([119813, 89099, 89098, 89098, 89098, 89098, 89098, 89098]);
+    expect(sum(GGN.upskilling)).toBe(GGN.upskillingTotal);
+    expect(GGN.upskillingTotal).toBe(743500);
+    expect(GGN.payable).toEqual([269813, 223599, 223598, 223598, 223598, 223598, 223598, 223598]);
+    expect(sum(GGN.payable)).toBe(GGN.courseFee);
     expect(GGN.courseFee).toBe(1835000);
-    // as printed in the approved template (owner, 15 Dec 2026: follow the OL exactly)
-    expect(sum(GGN.upskilling) - GGN.upskillingTotal).toBe(4);
-    expect(sum(GGN.payable) - GGN.courseFee).toBe(4);
   });
 
-  it("each semester: Sub Total = (seat block + deposit in Sem 1) + upskilling; Payable = Sub Total + tuition", () => {
+  it("each semester: Total Payable = (Seat Blocking Fee in Sem 1) + Upskilling Fee + Tuition Fee; three parts make the course fee", () => {
     for (const c of [PUNE, GGN]) {
-      c.subTotals.forEach((v, i) => expect(v).toBe(c.upskilling[i] + (i === 0 ? SEASON.seatBlock + SEASON.deposit : 0)));
-      c.payable.forEach((v, i) => expect(v).toBe(c.subTotals[i] + c.collegeFees[i]));
-      expect(c.courseFee).toBe(c.subTotal + c.collegeTotal);
+      c.payable.forEach((v, i) => expect(v).toBe((i === 0 ? SEASON.seatBlock : 0) + c.upskilling[i] + c.collegeFees[i]));
+      expect(c.courseFee).toBe(SEASON.seatBlock + c.upskillingTotal + c.collegeTotal);
     }
   });
 
-  it("add-on fees: each letter lists its own (Pune's OL1 and OL2 differ, as in the templates)", () => {
-    expect(PUNE.ol1AddOn.rows.map((r) => [r.label, r.amount, r.when])).toEqual([
-      ["Application Fee", 600, "Jul 15, 2027"], ["Caution Money", 5000, "Jul 15, 2027"], ["Uniform Fee", 5000, "Jul 15, 2027"], ["Exam Fee (per semester)", 3000, "Every semester"],
-    ]);
-    expect(PUNE.ol2AddOn.rows.map((r) => [r.label, r.amount, r.when])).toEqual([
+  it("Annexure 1 note 2: the balance Semester 1 fee after the Seat Blocking Fee (₹2,56,250 Pune, ₹2,19,813 Gurugram)", () => {
+    expect(sem1Balance(PUNE)).toBe(256250);
+    expect(sem1Balance(GGN)).toBe(219813);
+  });
+
+  it("add-on fees: one list per campus, the same in both letters", () => {
+    expect(PUNE.addOn.map((r) => [r.label, r.amount, r.when])).toEqual([
       ["Application Fee", 1500, "One-time"], ["Registration Fee", 5000, "One-time"], ["Sports Activity Fee", 5000, "One-time"], ["Examination Fee", 3000, "Every semester"],
     ]);
-    for (const a of [GGN.ol1AddOn.rows, GGN.ol2AddOn.rows]) {
-      expect(a.map((r) => [r.label, r.amount, r.when])).toEqual([["Application Fee", 1500, "One-time"], ["Admission Fee", 45000, "One-time"], ["Examination Fee", 4000, "Every semester"]]);
-    }
-    expect(PUNE.ol1AddOn.intro).toBeNull();
-    expect(GGN.ol1AddOn.intro).toBe("Additional fees payable directly to the University, over and above the course fee:");
+    expect(GGN.addOn.map((r) => [r.label, r.amount, r.when])).toEqual([["Application Fee", 1500, "One-time"], ["Admission Fee", 45000, "One-time"], ["Examination Fee", 4000, "Every semester"]]);
+    expect(ADD_ON_INTRO).toBe("Add-on fees are payable directly to the University and are not part of the course fee:");
   });
 
-  it("season: class of 2027, 8 due dates, 7 days, ₹50,000 seat block, ₹30,000 deposit", () => {
+  it("season: batch of 2027–31, 8 due dates, 7 days, ₹50,000 Seat Blocking Fee, the links the letters carry", () => {
     expect(SEASON.classOf).toBe(2027);
+    expect([SEASON.shortYears, SEASON.longYears]).toEqual(["2027–31", "2027–2031"]);
     expect(SEASON.semesterDue).toEqual(["Jul 26, 2027", "Nov 15, 2027", "Apr 15, 2028", "Nov 15, 2028", "Apr 15, 2029", "Nov 15, 2029", "Apr 15, 2030", "Nov 15, 2030"]);
-    expect(SEASON.semesterDueShort).toHaveLength(8);
-    expect([SEASON.validDays, SEASON.seatBlock, SEASON.deposit]).toEqual([7, 50000, 30000]);
+    expect(SEASON.semesterDueShort).toEqual(["26 Jul 27", "15 Nov 27", "15 Apr 28", "15 Nov 28", "15 Apr 29", "15 Nov 29", "15 Apr 30", "15 Nov 30"]);
+    expect([SEASON.validDays, SEASON.seatBlock]).toEqual([7, 50000]);
+    expect("deposit" in SEASON).toBe(false); // the Refundable Security Deposit is no longer part of the letters
+    expect(SEASON.ugcRefundPolicy).toBe("https://www.ugc.gov.in/pdfnews/1857727_Fee-Refund-Policy-2025-26.pdf");
+    expect(PUNE.campusPage).toBe("https://www.vedam.org/program/vst-adypu-pune");
+    expect(GGN.campusPage).toBe("https://www.vedam.org/program/vst-gurugram");
     expect(PUNE.university).toBe("Ajeenkya DY Patil University, Pune");
     expect(GGN.university).toBe("Sushant University, Gurgaon");
   });
@@ -126,20 +124,35 @@ describe("offer letters · helpers", () => {
 });
 
 describe("offer letters · PDF", () => {
-  it("OL1 is 3 A4 pages and OL2 is 4, for both campuses, with and without a scholarship", async () => {
+  it("OL1 is 2 A4 pages and OL2 is 4, for both campuses, with and without a scholarship", async () => {
     for (const campus of ["pune", "gurugram"] as const) {
-      for (const [kind, pages] of [["ol1", 3], ["ol2", 4]] as const) {
+      for (const [kind, pages] of [["ol1", 2], ["ol2", 4]] as const) {
         for (const pct of [40, 0]) {
-          const pdf = await buildOfferLetterPdf({ kind, name: "Ravi Kumar", campus, pct, releasedAt: "2026-12-15T06:00:00Z" });
+          const pdf = await buildOfferLetterPdf({ kind, name: "Ravi Kumar", campus, pct, releasedAt: "2026-12-16T06:00:00Z" });
           const s = pdf.toString("latin1");
           expect(s.startsWith("%PDF-")).toBe(true);
           expect(s).toMatch(new RegExp(`/Type /Pages[\\s\\S]*?/Count ${pages}`));
           expect(s).toContain("/MediaBox [0 0 595.28 841.89]");
-          expect(s).toContain("/URI (https://one.vedam.org/apply)");
           expect(s).toContain("Selawik");
           expect(pdf.length).toBeLessThan(400_000);
         }
       }
     }
+  }, 60_000);
+
+  it("links: both letters link the UGC refund policy; only OL2 links the dashboard and its campus page", async () => {
+    const links = async (kind: "ol1" | "ol2", campus: "pune" | "gurugram") =>
+      (await buildOfferLetterPdf({ kind, name: "Ravi Kumar", campus, pct: 40, releasedAt: "2026-12-16T06:00:00Z" })).toString("latin1");
+    for (const campus of ["pune", "gurugram"] as const) {
+      const ol1 = await links("ol1", campus);
+      const ol2 = await links("ol2", campus);
+      expect(ol1).toContain(`/URI (${SEASON.ugcRefundPolicy})`);
+      expect(ol2).toContain(`/URI (${SEASON.ugcRefundPolicy})`);
+      expect(ol1).not.toContain("/URI (https://one.vedam.org/apply)"); // the university letter no longer sends students to the dashboard
+      expect(ol2).toContain("/URI (https://one.vedam.org/apply)");
+      expect(ol2).toContain(`/URI (${CAMPUS_LETTER[campus].campusPage})`);
+      expect(ol1).not.toContain("vedam.org/program");
+    }
+    expect(await links("ol2", "pune")).not.toContain(GGN.campusPage);
   }, 60_000);
 });
