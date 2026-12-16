@@ -17,8 +17,8 @@ import { canRefer, invitesLeft, parseMyInvites, parseMyStatus, rupees, validityT
 /**
  * Refer a friend + My referrals (the referrer's page).
  *
- * Layout: a dark "reward stage" (headline + the reward stream) with the invite form resting on
- * its lower edge, then Your rewards, My referrals and My rewards on the light page.
+ * Layout: a dark "reward stage" (headline + the reward stream), then the invite form, Your rewards,
+ * My referrals and My rewards on the light page below it (no card overlaps the stage).
  *
  * Reads run as the logged-in user (referral_my_status, referral_my_invites, referral_my_reward_menu:
  * own rows only). The invite goes through /api/referral/invite. Everything shown here is plain text
@@ -85,7 +85,9 @@ export function MyReferrals() {
 
   return (
     <div className="min-h-screen bg-[#f6f4fa] text-[#1b1030]">
-      <section className="relative bg-[#160a30] pb-[120px] text-white sm:pb-14" style={{ backgroundImage: STAGE_BG }}>
+      {/* The dark stage ends 48px under the reward stream. The cards start below it on the light page: nothing
+          is drawn over the stage (owner, 16 Dec 2026). */}
+      <section className="relative bg-[#160a30] pb-12 text-white" style={{ backgroundImage: STAGE_BG }}>
         <div className="mx-auto flex max-w-[1080px] items-center justify-between gap-3 px-5 pt-5">
           <Image src="/vedam-logo-dark.png" alt="Vedam School of Technology" width={700} height={247} className="h-9 w-auto" priority />
           <Link href={back} className="inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-white/30 px-4 text-sm font-bold text-white transition hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"><ArrowLeft size={16} />Dashboard</Link>
@@ -102,7 +104,7 @@ export function MyReferrals() {
         <RewardStream items={chips} />
       </section>
 
-      <div className="relative mx-auto -mt-[100px] flex max-w-[760px] flex-col gap-6 px-4 pb-[72px] sm:-mt-[164px]">
+      <div className="relative mx-auto flex max-w-[760px] flex-col gap-6 px-4 pb-[72px] pt-8">
         {loading ? (
           <section className={CARD} aria-busy="true"><div className="py-10 text-center text-[14px] text-[#5f5778]">Loading…</div></section>
         ) : loadError || !status ? (
