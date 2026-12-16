@@ -133,6 +133,8 @@ export function statusOf(r: PlanRow | null | undefined): { label: string; tone: 
         const who = r.clash_with?.name ? r.clash_with.name : "another student";
         return { label: `Clashes with ${who}`, tone: "red", title: "Same interviewer at an overlapping time. Change one of them." };
       }
+      // 0249: a counselling row whose student has no Online / Offline mode (Send would refuse it)
+      if (r.problem === "MODE_NOT_CHOSEN") return { label: "Set mode first", tone: "orange", title: errorText(r.problem) };
       return { label: errorText(r.problem), tone: "red" };
     default: return { label: "—", tone: "neutral" };
   }
