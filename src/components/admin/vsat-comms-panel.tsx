@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cx, vx } from "@/components/admin/ui/vx";
-import { OFFER_EMAIL_VARS, OFFER_LAPSED_STEP, OFFER_REMINDER_1_STEP, OFFER_REMINDER_2_STEP, OFFER_STEP, OFFER_STEPS } from "@/lib/vsat/offers";
+import { OFFER_EMAIL_VARS, OFFER_GURUGRAM_STEP, OFFER_LAPSED_STEP, OFFER_REMINDER_1_STEP, OFFER_REMINDER_2_STEP, OFFER_STEP, OFFER_STEPS } from "@/lib/vsat/offers";
 
 const input = vx.input;
 const label = vx.label;
@@ -11,7 +11,7 @@ const btn = cx(vx.btn, vx.primary);
 const btnGhost = cx(vx.btn, vx.ghost, vx.sm);
 
 type Step = {
-  step_key: string; title: string; enabled: boolean; test_mode: boolean;
+  step_key: string; title: string; enabled: boolean; test_mode: boolean; sort?: number;
   email_enabled: boolean; email_subject: string; email_body: string;
   wa_enabled: boolean; wa_template_id: string | null;
 };
@@ -20,20 +20,26 @@ type Settings = { master: boolean; test_email: string; test_phone: string };
 /** Interview (0140) and counselling (0145) steps are sent by the meeting jobs, by email only, with their own placeholders. */
 const isInterviewStep = (key: string) => /^(interview(er)?|counselling|counsellor)_/.test(key);
 /** The offer steps (0144 offer, 0189 reminders 1 + 2, 0157 lapsed) are sent by the offer job, by email only, with the offer placeholders. */
-const isOfferStep = (key: string) => OFFER_STEPS.includes(key);
+const isOfferStep = (key: string) => OFFER_STEPS.includes(key) || key === OFFER_GURUGRAM_STEP;
+/** The list order: by place, and by name for steps that share a place (0252: the new steps sit next to their stage). */
+const byPlace = (a: Step, b: Step) => (a.sort ?? 0) - (b.sort ?? 0) || a.step_key.localeCompare(b.step_key);
 /** When each offer step goes out (shown under its placeholders). */
 const OFFER_STEP_NOTE: Record<string, string> = {
-  [OFFER_STEP]: "Sent once when an offer is released (Counselling panel). Both offer letters (PDFs) are attached: the university's and Vedam's.",
+  [OFFER_STEP]: "Sent once when an offer is released (Counselling panel) to a Pune student. Both offer letters (PDFs) are attached: the university's and Vedam's.",
+  [OFFER_GURUGRAM_STEP]: "Sent once when an offer is released (Counselling panel) to a Gurugram student. Both offer letters (PDFs) are attached. Switch it on together with the Pune offer email.",
   [OFFER_REMINDER_1_STEP]: "Sent once at 10:00 am IST, 3 days before the offer's last date, only if the enrollment fee is not paid yet. Not sent for an offer released after that time (e.g. a 2-day offer).",
   [OFFER_REMINDER_2_STEP]: "Sent once at 10:00 am IST, 1 day before the offer's last date, only if the enrollment fee is not paid yet.",
   [OFFER_LAPSED_STEP]: "Sent once when the offer lapses (the deadline passed without payment). Not sent if the student paid after all.",
 };
-/** Stage emails (0173: PI cleared) are sent by the stage-email job when admissions moves a student, by email only. */
+/** Stage emails (0173: PI cleared; 0252: VSAT cleared / not cleared, PI not cleared) are sent by the stage-email job when a student gets to the stage, by email only. */
 const STAGE_EMAIL_STEPS: Record<string, string> = {
   pi_cleared: "Sent once per VSAT attempt, when admissions moves the student to PI cleared.",
+  pi_not_cleared: "Sent once per VSAT attempt, when the student is moved to PI not cleared.",
+  vsat_cleared: "Sent once per VSAT attempt, when the student gets to VSAT cleared. It is only sent when the student has a VSAT Performance Score ({{score}}).",
+  vsat_not_cleared: "Sent once per VSAT attempt, when the student gets to VSAT not cleared. It is only sent when the student has a VSAT Performance Score ({{score}}).",
 };
-// 0184: offline_dates = the campus's coming offline counselling dates (set on the Counselling page)
-const STAGE_EMAIL_VARS = ["name", "application_no", "dashboard_link", "offline_dates"] as const;
+// 0184: offline_dates = the campus's coming offline counselling dates (set on the Counselling page); 0252: score = VSAT Performance Score out of 10
+const STAGE_EMAIL_VARS = ["name", "application_no", "dashboard_link", "offline_dates", "score"] as const;
 const isStageEmailStep = (key: string) => key in STAGE_EMAIL_STEPS;
 const isEmailOnly = (key: string) => isInterviewStep(key) || isOfferStep(key) || isStageEmailStep(key);
 const STAGE_VARS = ["name", "amount", "apply_link", "dashboard_link", "receipt_link"];
@@ -63,7 +69,7 @@ export function VsatCommsPanel() {
   const load = useCallback(async () => {
     const { data } = await supabase.rpc("vsat_comm_steps_get");
     if (data?.ok) {
-      setSteps((data.steps as Step[]) ?? []);
+      setSteps([...((data.steps as Step[]) ?? [])].sort(byPlace));
       const s = data.settings as Settings | null;
       if (s) setSettings({ master: !!s.master, test_email: s.test_email || "", test_phone: s.test_phone || "" });
     }

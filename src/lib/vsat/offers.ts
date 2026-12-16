@@ -11,8 +11,10 @@ import { istDate, istTime } from "./interviews";
 import { errorText } from "./pipeline";
 import { offerDays } from "./offer-letter";
 
-/** The VSAT comms step that carries the offer email. */
+/** The VSAT comms step that carries the offer email (since 0252: the Pune wording, and the default for any campus without its own step). */
 export const OFFER_STEP = "offer_released";
+/** 0252: Gurugram students get their own offer email (same placeholders, its own campus links). */
+export const OFFER_GURUGRAM_STEP = "offer_released_gurugram";
 /**
  * 0189 (sir's review): Reminder 1 at 10:00 am IST 3 days before the offer's last date and Reminder 2 at 10:00 am IST 1 day
  * before (they replaced the 0157 last-day reminder); 0157: the email when the offer lapses.

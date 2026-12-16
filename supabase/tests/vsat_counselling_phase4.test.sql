@@ -318,10 +318,12 @@ begin
     t_det := t_det || left(r::text, 400);
     t_pass := t_pass || (r->0->>'stage' = 'pi_cleared' and jsonb_array_length(r->0->'offline_dates') = 2  -- dt and dt + 5 (re-added); Gurugram's date left out
                          and r->0->'offline_dates'->0->>'date' = dt::text and r->0->'offline_dates'->0->>'note' = 'Campus, 10 am');
-    t_name := t_name || text 'G the PI-cleared step asks for the mode and has the offline dates placeholder';
+    -- 0252 (owner's choice, 16 Dec 2026): the admissions team's wording replaced the 0184 one; the email no longer asks the
+    -- student for Online / Offline or lists the offline dates (the job above still carries them for the placeholder)
+    t_name := t_name || text 'G the PI-cleared step has the admissions wording (0252): PI Status: Selected, no Online / Offline question';
     select st.email_body into s from public.vsat_comm_steps st where st.step_key = 'pi_cleared';
     t_det := t_det || left(coalesce(s, 'none'), 120);
-    t_pass := t_pass || (s like '%{{offline_dates}}%' and s like '%Online or Offline%' and s like '%Zoom link%');
+    t_pass := t_pass || (s like '%<b>PI Status: Selected</b>%' and s not like '%Online or Offline%' and s not like '%Zoom link%');
     t_name := t_name || text 'G the counselling invite / moved emails name Zoom, not Google Meet';
     select count(*) into n from public.vsat_comm_steps st
      where st.step_key in ('counselling_invite', 'counselling_rescheduled', 'counsellor_invite', 'counsellor_rescheduled') and st.email_body like '%Google Meet%';

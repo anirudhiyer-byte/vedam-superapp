@@ -699,11 +699,11 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
               <div id="vsat-action" className={`${leadCard} scroll-mt-4`}>
                 <h2 className="font-display text-[19px] font-extrabold">You&apos;re offered admission</h2>
                 <p className="mt-1.5 text-sm text-[#6c6485]">
-                  Scholarship <b className="text-[#1b1030]">{String(ao.scholarship_percentage)}%</b>. Block your seat with the enrollment fee.
+                  Scholarship <b className="text-[#1b1030]">{String(ao.scholarship_percentage)}%</b>. Block your seat by paying the Seat Blocking Fee of ₹{Number(ao.enrollment_amount ?? 50000).toLocaleString("en-IN")}.
                   {ao.offer_expires_at ? <> Offer valid till <b className="text-[#1b1030]">{new Date(String(ao.offer_expires_at)).toLocaleString()}</b>.</> : null}
                 </p>
-                <button onClick={startEnrollment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : `Enroll · pay ₹${Number(ao.enrollment_amount ?? 50000)}`}</button>
-                {ao.enrollment_stage === "initiated" && <p className="mt-3 text-xs text-[#b26a00]">Enrollment payment initiated — click Enroll to complete it.</p>}
+                <button onClick={startEnrollment} disabled={busy} className={`${btn} mt-4`}>{busy ? "Starting…" : "Pay Seat Blocking Fee"}</button>
+                {ao.enrollment_stage === "initiated" && <p className="mt-3 text-xs text-[#b26a00]">Payment initiated. Click Pay Seat Blocking Fee to complete it.</p>}
                 {ao.enrollment_stage === "failed" && <p className="mt-3 text-xs text-[#c53a3a]">Last enrollment payment failed. You can try again.</p>}
                 <OfferLetterLinks className={letterLink} />
               </div>
