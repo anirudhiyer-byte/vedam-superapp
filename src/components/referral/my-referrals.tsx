@@ -21,7 +21,7 @@ import { canRefer, invitesLeft, parseMyInvites, parseMyStatus, rupees, validityT
  * My referrals and My rewards on the light page below it (no card overlaps the stage).
  *
  * Reads run as the logged-in user (referral_my_status, referral_my_invites, referral_my_reward_menu:
- * own rows only). The invite goes through /api/referral/invite. Everything shown here is plain text
+ * own rows only); referral_campus_claim links a listed campus student's account once (0250). The invite goes through /api/referral/invite. Everything shown here is plain text
  * from those answers; nothing is rendered as HTML. The form's own checks are only for a quick
  * answer: the database decides. The reward menu is an extra: if it cannot be read, the page works
  * without the stream and the rewards list.
@@ -61,7 +61,10 @@ export function MyReferrals() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { setLoadError(true); return; }
-      const [s, l, m] = await Promise.all([supabase.rpc("referral_my_status"), supabase.rpc("referral_my_invites"), supabase.rpc("referral_my_reward_menu")]);
+      // referral_campus_claim (0250) pins a listed campus student's row to this account once; it runs alongside the
+      // reads and its answer is not needed here (eligibility already matches by verified e-mail or mobile).
+      const [s, l, m] = await Promise.all([supabase.rpc("referral_my_status"), supabase.rpc("referral_my_invites"), supabase.rpc("referral_my_reward_menu"),
+        supabase.rpc("referral_campus_claim").then(() => undefined, () => undefined)]);
       const st = s.error ? null : parseMyStatus(s.data);
       setStatus(st);
       setList(l.error ? null : parseMyInvites(l.data));

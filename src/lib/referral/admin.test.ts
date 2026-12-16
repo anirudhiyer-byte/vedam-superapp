@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  adminError, attemptLabel, checkSetting, checkSlab, fmtInr, fmtInt, fmtWhen, funnelSteps, inviteStatusLabel, parseCampusPaste, pct,
+  adminError, attemptLabel, campusMobile, checkSetting, checkSlab, fmtInr, fmtInt, fmtWhen, funnelSteps, inviteStatusLabel, parseCampusPaste, pct,
   perfKpis, rate, rewardActions, settingShown, slabRule, splitCsvLine, weekLabel, type Perf,
 } from "./admin";
 
@@ -144,6 +144,41 @@ describe("splitCsvLine / parseCampusPaste", () => {
   it("more than 5,000 students is flagged", () => {
     const text = Array.from({ length: 5001 }, (_, i) => `s${i}@vedam.org`).join("\n");
     expect(parseCampusPaste(text).tooMany).toBe(true);
+  });
+});
+
+describe("campusMobile / parseCampusPaste with a mobile column (0250)", () => {
+  it("keeps 10 digits from the forms people type; refuses anything else (same rule as comm__phone91)", () => {
+    expect(campusMobile("9876543210")).toBe("9876543210");
+    expect(campusMobile("+91 98765 43210")).toBe("9876543210");
+    expect(campusMobile("919876543210")).toBe("9876543210");
+    expect(campusMobile("09876543210")).toBe("9876543210");
+    expect(campusMobile("98765-43210")).toBe("9876543210");
+    for (const bad of ["", "12345", "5876543210", "98765432101", "+1 415 555 0100", "9876543210.0"]) expect(campusMobile(bad)).toBeNull();
+  });
+  it("reads e-mail, name, campus, mobile by position; a line with only a mobile is a student", () => {
+    const r = parseCampusPaste("riya@example.com, Riya Sharma, Pune, +91 98765 43210\n, Aman Gupta, Gurugram, 9123456780");
+    expect(r.rows).toEqual([
+      { email: "riya@example.com", mobile: "9876543210", full_name: "Riya Sharma", campus: "Pune" },
+      { mobile: "9123456780", full_name: "Aman Gupta", campus: "Gurugram" },
+    ]);
+    expect(r.bad).toEqual([]);
+  });
+  it("understands a header with a mobile column in any position, with or without an e-mail column", () => {
+    expect(parseCampusPaste("Mobile Number,Name\n9123456780,Aman").rows).toEqual([{ mobile: "9123456780", full_name: "Aman" }]);
+    expect(parseCampusPaste("Name,Email,Phone,Campus\nRiya,Riya@Example.com,9876543210,Pune").rows)
+      .toEqual([{ email: "riya@example.com", mobile: "9876543210", full_name: "Riya", campus: "Pune" }]);
+  });
+  it("a filled-in cell that is not valid makes the whole line invalid (never silently dropped)", () => {
+    const r = parseCampusPaste("bad@, Riya, Pune, 9876543210\nriya@example.com, Riya, Pune, 12345\n, Nobody, Pune,");
+    expect(r.rows).toEqual([]);
+    expect(r.bad.map((b) => b.line)).toEqual([1, 2, 3]);
+  });
+  it("the same mobile on two different e-mails in one paste is invalid; a repeated mobile-only line is merged", () => {
+    const r = parseCampusPaste("a@example.com,,,9876543210\nb@example.com,,,9876543210\n,Old,,9123456780\n,New,,9123456780");
+    expect(r.rows).toEqual([{ email: "a@example.com", mobile: "9876543210" }, { mobile: "9123456780", full_name: "New" }]);
+    expect(r.bad.map((b) => b.line)).toEqual([2]);
+    expect(r.dupes).toBe(1);
   });
 });
 
