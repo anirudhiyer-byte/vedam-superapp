@@ -116,6 +116,19 @@ describe("status cell", () => {
   it("other problems use the plain error text", () => {
     expect(statusOf(row({ application_id: "A", state: "problem", problem: "SLOT_IN_PAST" }))).toMatchObject({ label: "Pick a time in the future.", tone: "red" });
   });
+  it("no Online / Offline mode → a short 'Set mode first' with the full reason on hover (0249)", () => {
+    const s = statusOf(row({ application_id: "A", state: "problem", problem: "MODE_NOT_CHOSEN" }));
+    expect(s).toMatchObject({ label: "Set mode first", tone: "orange" });
+    expect(s.title).toBe("The student hasn't chosen online or offline counselling yet. Set the mode first.");
+  });
+  it("a mode problem row is left out of Send and counted as a problem", () => {
+    const plan = new Map([["M", row({ application_id: "M", state: "problem", problem: "MODE_NOT_CHOSEN" })],
+                          ["R", row({ application_id: "R", state: "ready" })]]);
+    const s = selectionSummary(["M", "R"], plan);
+    expect(s.invites).toEqual(["R"]);
+    expect(blockedText(s)).toBe("1 has a problem");
+    expect(sendLabel(s)).toBe("Send 1 invite");
+  });
 });
 
 describe("result messages", () => {
