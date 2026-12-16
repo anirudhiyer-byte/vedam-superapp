@@ -161,4 +161,13 @@ describe("checkSlab", () => {
     expect(checkSlab({ ...base, reward_label: "  " }).ok).toBe(false);
     expect(checkSlab({ ...base, reward_value: "-5" }).ok).toBe(false);
   });
+  it("photo (0248): left out keeps it, null removes it, a server-made path sets it, anything else is refused", () => {
+    const path = "slabs/63116b7a-bc8c-4f8c-9a97-51801d4746aa.png";
+    expect(checkSlab(base).ok && "image_path" in (checkSlab(base) as { body: Record<string, unknown> }).body).toBe(false);
+    expect(checkSlab({ ...base, image_path: null })).toEqual({ ok: true, body: { kind: "each_paid", reward_label: "₹500 Amazon voucher", active: true, reward_value: 500, image_path: null } });
+    expect(checkSlab({ ...base, image_path: path })).toEqual({ ok: true, body: { kind: "each_paid", reward_label: "₹500 Amazon voucher", active: true, reward_value: 500, image_path: path } });
+    for (const bad of ["../x.png", "slabs/x.png", `${path} `, "https://evil.example/a.png", ""]) {
+      expect(checkSlab({ ...base, image_path: bad })).toEqual({ ok: false, error: "That photo could not be used. Upload it again." });
+    }
+  });
 });

@@ -6,10 +6,12 @@
  * the page then simply leaves the rewards out). Everything here is pure and unit-tested; the
  * components only draw what these functions return.
  */
+import { isRewardImagePath } from "./reward-image";
 import { rupees } from "./view";
 
 export type SlabKind = "each_paid" | "paid_milestone" | "each_enrolled";
-export type Slab = { kind: SlabKind; threshold: number | null; label: string; value: number; earned: number };
+/** image (0248): the product photo's server-made path; present only when the reward has a valid one. */
+export type Slab = { kind: SlabKind; threshold: number | null; label: string; value: number; earned: number; image?: string };
 export type RewardMenu = { countedPaid: number; slabs: Slab[] };
 
 const KIND_ORDER: Record<SlabKind, number> = { each_paid: 0, paid_milestone: 1, each_enrolled: 2 };
@@ -39,7 +41,9 @@ export function parseRewardMenu(data: unknown): RewardMenu | null {
     if (!label) continue;
     const threshold = kind === "paid_milestone" ? int(r.threshold, 1000) : null;
     if (kind === "paid_milestone" && !threshold) continue; // a milestone without a friend count cannot be shown
-    slabs.push({ kind, threshold, label, value: money(r.value), earned: int(r.earned, 100_000) });
+    const slab: Slab = { kind, threshold, label, value: money(r.value), earned: int(r.earned, 100_000) };
+    if (isRewardImagePath(r.image)) slab.image = r.image; // anything else is dropped: the row shows its icon instead
+    slabs.push(slab);
   }
   // the database already sends reading order; sorting again keeps the page right if that ever changes (stable sort)
   slabs.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.threshold ?? 0) - (b.threshold ?? 0));
@@ -93,7 +97,7 @@ export function nextReward(menu: RewardMenu | null): NextReward | null {
 }
 
 export type RewardState = "earned" | "next" | "locked" | "open";
-export type RewardRow = { key: string; when: string; name: string; value: string | null; state: RewardState; tag: string | null; top: boolean };
+export type RewardRow = { key: string; when: string; name: string; value: string | null; state: RewardState; tag: string | null; top: boolean; image?: string };
 
 const whenText = (s: Slab): string =>
   s.kind === "each_paid" ? "Every paid friend" : s.kind === "each_enrolled" ? "Every enrolled friend" : `${s.threshold} paid ${s.threshold === 1 ? "friend" : "friends"}`;
@@ -114,7 +118,7 @@ export function rewardRows(menu: RewardMenu | null): RewardRow[] {
     else if (s === next) { state = "next"; tag = `Next · ${(s.threshold ?? 0) - menu.countedPaid} to go`; }
     else if (s.kind === "paid_milestone" && (s.threshold ?? 0) > menu.countedPaid) { state = "locked"; tag = top ? "Top reward" : null; }
     else { state = "open"; tag = top ? "Top reward" : null; }
-    return { key: `${s.kind}-${s.threshold ?? "x"}-${i}`, when: whenText(s), ...rewardParts(s.label, s.value), state, tag, top };
+    return { key: `${s.kind}-${s.threshold ?? "x"}-${i}`, when: whenText(s), ...rewardParts(s.label, s.value), state, tag, top, ...(s.image ? { image: s.image } : {}) };
   });
 }
 

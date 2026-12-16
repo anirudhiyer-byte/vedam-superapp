@@ -72,6 +72,42 @@ describe("RewardList", () => {
   });
 });
 
+describe("RewardList · product photos (0248)", () => {
+  const P = (n: number) => `slabs/63116b7a-bc8c-4f8c-9a97-51801d4746${String(n).padStart(2, "0")}.png`;
+  const withPhotos = () => parseRewardMenu({
+    ok: true, counted_paid: 1,
+    slabs: [
+      { kind: "each_paid", threshold: null, label: "₹500 Amazon voucher", value: 500, earned: 1, image: P(1) },
+      { kind: "paid_milestone", threshold: 3, label: "Claude Pro subscription (1 month)", value: 2000, earned: 0 },
+      { kind: "paid_milestone", threshold: 5, label: "OnePlus Nord Buds", value: 5000, earned: 0, image: P(2) },
+      { kind: "paid_milestone", threshold: 10, label: "Bad photo", value: 9000, earned: 0, image: "javascript:alert(1)" },
+    ],
+  })!;
+  it("shows the photo from the project's own bucket URL, decorative (alt=\"\"), and the icon where there is none", () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://staging-project.supabase.co";
+    const h = list(withPhotos());
+    const srcs = [...h.matchAll(/<img src="([^"]+)" alt=""/g)].map((x) => x[1]);
+    expect(srcs).toEqual([
+      `https://staging-project.supabase.co/storage/v1/object/public/referral-rewards/${P(1)}`,
+      `https://staging-project.supabase.co/storage/v1/object/public/referral-rewards/${P(2)}`,
+    ]);
+    expect(h).not.toContain("javascript:");
+    expect(text(h)).toMatch(/Every paid friend Amazon voucher 1 earned ₹500/);
+  });
+  it("keeps the state visible on a photo: tick when earned, lock while locked", () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://staging-project.supabase.co";
+    const h = list(withPhotos());
+    const items = h.split("<li").slice(1);
+    expect(items[0]).toContain("bg-[#1f9d57]");     // earned: green tick on the photo
+    expect(items[2]).toMatch(/<img[\s\S]*bg-\[#f1eef6\]/); // locked: lock badge on the photo
+    expect(items[1]).not.toContain("<img");         // no photo: the "next" icon tile stays
+  });
+  it("draws no photo at all without a proper project URL", () => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    expect(list(withPhotos())).not.toContain("<img");
+  });
+});
+
 describe("RewardStream", () => {
   const items = streamItems(MENU, 800);
   it("is decoration: hidden from screen readers, no pointer events", () => {
