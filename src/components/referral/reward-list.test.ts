@@ -114,20 +114,21 @@ describe("RewardStream", () => {
     const h = stream(items);
     expect(h).toMatch(/^<div aria-hidden="true" class="[^"]*pointer-events-none/);
   });
-  it("draws three rows, each reward four times per row so the loop has no seam", () => {
+  // One row on every screen keeps the stage about half a laptop screen tall, so the form shows first (owner, 16 Dec 2026).
+  it("draws one row, each reward four times so the loop has no seam", () => {
     const h = stream(items);
-    expect(h.match(/class="vrs-track"/g)).toHaveLength(3);
+    expect(h.match(/class="vrs-track"/g)).toHaveLength(1);
     // a row is whole rounds of the rewards (owner, 16 Dec 2026: no reward twice side by side where the copies meet)
     const perRow = items.length * Math.ceil(Math.max(8, items.length) / items.length);
-    expect(h.match(/Amazon voucher/g)!.length).toBeGreaterThanOrEqual(3 * 4);
-    expect(h.match(/rounded-full/g)).toHaveLength(3 * 4 * perRow);
+    expect(h.match(/Amazon voucher/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(h.match(/rounded-full/g)).toHaveLength(4 * perRow);
     expect(text(h)).toContain("₹800 off for your friend");
   });
-  it("only the first row shows on a phone; rows run in opposite directions; motion can be switched off", () => {
+  it("the row shows on every screen (none hidden on a phone); motion can be switched off", () => {
     const h = stream(items);
-    expect(h.match(/hidden opacity-70 sm:block/g)).toHaveLength(2);
+    expect(h).not.toContain("hidden opacity-70 sm:block");
+    expect(h).not.toMatch(/sm:h-\[/);
     expect(h).toContain("animation-name:vrs-l");
-    expect(h).toContain("animation-name:vrs-r");
     expect(h).toContain("prefers-reduced-motion:reduce");
   });
   it("keeps its place but draws no chips (and no styles) without rewards", () => {

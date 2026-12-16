@@ -7,14 +7,14 @@ import { streamRow, type StreamItem } from "@/lib/referral/reward-menu";
  *
  * How it moves: each row holds the same chips 4 times and slides by exactly one copy (25%), so the
  * loop has no seam. Only `transform` is animated (no layout work), the edges fade out through a
- * mask, and people who ask for reduced motion get a still row. On a phone only the first row is
- * drawn, to keep the form close to the top. Nothing is drawn over the stream (see my-referrals.tsx).
+ * mask, and people who ask for reduced motion get a still row. One row on every screen, so the
+ * stage stays short and the invite form shows on the first screen (owner, 16 Dec 2026).
+ * Nothing is drawn over the stream (see my-referrals.tsx).
  * The block keeps its height while the menu loads or when there is none, so the page never jumps.
  */
 
 const CSS = `
 @keyframes vrs-l{from{transform:translateX(0)}to{transform:translateX(-25%)}}
-@keyframes vrs-r{from{transform:translateX(-25%)}to{transform:translateX(0)}}
 .vrs-fade{-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 14%,#000 86%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 14%,#000 86%,transparent 100%)}
 .vrs-track{display:flex;width:max-content;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
 @media (prefers-reduced-motion:reduce){.vrs-track{animation:none!important}}
@@ -23,15 +23,11 @@ const CSS = `
 const COPIES = 4;
 /** seconds one chip takes to pass a point: slow enough to read, never distracting */
 const SECONDS_PER_CHIP = 15;
-const ROWS = [
-  { name: "vrs-l", delay: -8, cls: "" },
-  { name: "vrs-r", delay: -30, cls: "hidden opacity-70 sm:block" },
-  { name: "vrs-l", delay: -55, cls: "hidden opacity-70 sm:block" },
-] as const;
+const ROWS = [{ name: "vrs-l", delay: -8, cls: "" }] as const;
 
 export function RewardStream({ items }: { items: StreamItem[] }) {
   return (
-    <div aria-hidden="true" className="vrs-fade pointer-events-none mt-11 flex h-11 select-none flex-col gap-5 overflow-hidden sm:h-[172px]">
+    <div aria-hidden="true" className="vrs-fade pointer-events-none mt-5 flex h-11 select-none flex-col overflow-hidden">
       {items.length > 0 && (
         <>
           <style>{CSS}</style>
