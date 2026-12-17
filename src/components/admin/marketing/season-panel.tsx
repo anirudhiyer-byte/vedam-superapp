@@ -187,7 +187,7 @@ export function SeasonPanel() {
           <span className="sd-vdiv" aria-hidden="true" />
           <span className="sd-eyebrow sd-acc">Campaign</span>
           <select className="mk-sel sd-camp" value={campaignId} onChange={(e) => setCampaignId(e.target.value)} aria-label="Campaign">
-            <option value="">All-time (no campaign)</option>
+            <option value="">No campaign (use the dates)</option>
             {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
