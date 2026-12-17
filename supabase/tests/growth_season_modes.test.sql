@@ -6,7 +6,10 @@
 -- Fake data only (@example.invalid, ZZTEST names, zzsm* UTMs), dated 2095 so real rows never mix in.
 -- It refuses to run unless app_flags.environment = 'staging'.
 -- Every count is checked as a difference from a baseline taken before the fake rows are made.
--- A result is written "influencer/paid_ads/other_products/organic|school_connect/education_fair/consultant/other_offline".
+-- A result is written "influencer/paid_ads/vedantu/other_products/organic|school_connect/education_fair/consultant/other_offline".
+--
+-- Updated for 0254 (owner approved, 17 Dec 2026): 9 buckets — vedantu (Online) after paid_ads. No fake student here is
+-- Telegram / Vedantu, so its count is always 0; the rule under test is unchanged. Telegram / Vedantu: growth_season_modes_vedantu.test.sql
 --
 -- Fake students (window = March 2095). "src" is the lead's utm_source.
 --   L1  src paid, paid                                   → paid_ads (leads, paid)
@@ -29,9 +32,9 @@
 --   L22 registered in February, src paid, paid in March  → not a March lead; paid_ads in Paid
 --   L23 whatsapp; application source Consultant; paid; enrolled → organic in Leads, consultant in Paid and Enrolments
 --   L24 src influencer                                   → influencer
--- March:  leads    2/2/4/6|4/2/1/1 = 22, by proof 3
---         paid     0/2/0/1|3/1/2/0 = 9,  by proof 3
---         enrolled 0/0/0/0|1/0/1/0 = 2,  by proof 1
+-- March:  leads    2/2/0/4/6|4/2/1/1 = 22, by proof 3
+--         paid     0/2/0/0/1|3/1/2/0 = 9,  by proof 3
+--         enrolled 0/0/0/0/0|1/0/1/0 = 2,  by proof 1
 
 create or replace function pg_temp.sm_user(p_email text)
 returns uuid language plpgsql as $$
@@ -112,10 +115,10 @@ end $$;
 create or replace function pg_temp.sm_rpc(p_fn text, p jsonb)
 returns text language sql as $$ select format('select public.%I(%L::jsonb)', p_fn, p::text) $$;
 
--- "influencer/paid_ads/other_products/organic|school_connect/education_fair/consultant/other_offline" of (a − b) for a stage
+-- "influencer/paid_ads/vedantu/other_products/organic|school_connect/education_fair/consultant/other_offline" of (a − b) for a stage
 create or replace function pg_temp.sm_sig(a jsonb, b jsonb, p_stage text)
 returns text language sql as $$
-  select string_agg(((x.e->>p_stage)::bigint - (y.e->>p_stage)::bigint)::text, case when x.i = 5 then '|' else '/' end order by x.i)
+  select string_agg(((x.e->>p_stage)::bigint - (y.e->>p_stage)::bigint)::text, case when x.i = 6 then '|' else '/' end order by x.i)
     from jsonb_array_elements(a->'buckets') with ordinality x(e, i)
     join jsonb_array_elements(b->'buckets') with ordinality y(e, i) on y.i = x.i
 $$;
@@ -182,8 +185,8 @@ begin
     -- ════ baseline (before any fake row) ════
     r0 := pg_temp.sm_call(adm, pg_temp.sm_rpc('growth_season_modes', mar));
     s := (select string_agg((e->>'mode') || ':' || (e->>'bucket'), ',' order by x.ord) from jsonb_array_elements(r0->'buckets') with ordinality x(e, ord));
-    tn := tn || text 'C the answer always has the 8 buckets, in order, also when a bucket is empty'; td := td || coalesce(s, r0::text);
-    tp := tp || (s = 'online:influencer,online:paid_ads,online:other_products,online:organic,offline:school_connect,offline:education_fair,offline:consultant,offline:other_offline');
+    tn := tn || text 'C the answer always has the 9 buckets, in order, also when a bucket is empty'; td := td || coalesce(s, r0::text);
+    tp := tp || (s = 'online:influencer,online:paid_ads,online:vedantu,online:other_products,online:organic,offline:school_connect,offline:education_fair,offline:consultant,offline:other_offline');
 
     -- ════ fixture ════
     for i in 1..24 loop
@@ -226,11 +229,11 @@ begin
     -- ════ D. the buckets ════
     r := pg_temp.sm_call(adm, pg_temp.sm_rpc('growth_season_modes', mar));
     s := pg_temp.sm_sig(r, r0, 'leads');
-    tn := tn || text 'D Leads of March: 2/2/4/6|4/2/1/1'; td := td || coalesce(s, r::text); tp := tp || (s = '2/2/4/6|4/2/1/1');
+    tn := tn || text 'D Leads of March: 2/2/0/4/6|4/2/1/1'; td := td || coalesce(s, r::text); tp := tp || (s = '2/2/0/4/6|4/2/1/1');
     s := pg_temp.sm_sig(r, r0, 'paid');
-    tn := tn || text 'D Paid of March: 0/2/0/1|3/1/2/0'; td := td || coalesce(s, r::text); tp := tp || (s = '0/2/0/1|3/1/2/0');
+    tn := tn || text 'D Paid of March: 0/2/0/0/1|3/1/2/0'; td := td || coalesce(s, r::text); tp := tp || (s = '0/2/0/0/1|3/1/2/0');
     s := pg_temp.sm_sig(r, r0, 'enrolled');
-    tn := tn || text 'D Enrolments of March: 0/0/0/0|1/0/1/0'; td := td || coalesce(s, r::text); tp := tp || (s = '0/0/0/0|1/0/1/0');
+    tn := tn || text 'D Enrolments of March: 0/0/0/0/0|1/0/1/0'; td := td || coalesce(s, r::text); tp := tp || (s = '0/0/0/0/0|1/0/1/0');
     s := format('%s/%s/%s', (r->'proof'->>'leads')::bigint - (r0->'proof'->>'leads')::bigint,
                 (r->'proof'->>'paid')::bigint - (r0->'proof'->>'paid')::bigint, (r->'proof'->>'enrolled')::bigint - (r0->'proof'->>'enrolled')::bigint);
     tn := tn || text 'D counted as Offline only by a BDM coupon or an Elevate payment: 3 leads / 3 paid / 1 enrolled'; td := td || s; tp := tp || (s = '3/3/1');
@@ -256,11 +259,11 @@ begin
     update public.growth_infl_posts set deleted_at = now() where influencer_id = infl and deleted_at is null;
     q := pg_temp.sm_call(adm, pg_temp.sm_rpc('growth_season_modes', mar));
     s := pg_temp.sm_sig(q, r0, 'leads');
-    tn := tn || text 'F the Influencer post goes to the Trash: its lead (L16) becomes organic'; td := td || coalesce(s, q::text); tp := tp || (s = '1/2/4/7|4/2/1/1');
+    tn := tn || text 'F the Influencer post goes to the Trash: its lead (L16) becomes organic'; td := td || coalesce(s, q::text); tp := tp || (s = '1/2/0/4/7|4/2/1/1');
     update public.vsat_coupons set note = 'ZZ not offline' where code = 'ZZSMBDM1';
     q := pg_temp.sm_call(adm, pg_temp.sm_rpc('growth_season_modes', mar));
     s := pg_temp.sm_sig(q, r0, 'paid');
-    tn := tn || text 'F the coupon is no longer a BDM coupon: L13 goes back to paid ads; L11 stays consultant'; td := td || coalesce(s, q::text); tp := tp || (s = '0/3/0/1|2/1/2/0');
+    tn := tn || text 'F the coupon is no longer a BDM coupon: L13 goes back to paid ads; L11 stays consultant'; td := td || coalesce(s, q::text); tp := tp || (s = '0/3/0/0/1|2/1/2/0');
 
     -- ════ G. reading writes nothing; the cards are untouched ════
     select (select count(*) from public.lead_manager) + (select count(*) from public.vsat_payments) + (select count(*) from public.application_manager) into n;
