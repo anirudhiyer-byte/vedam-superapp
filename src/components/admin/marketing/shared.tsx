@@ -54,15 +54,16 @@ export type PanelLink = { value: ReactNode; name: string; title?: string } | nul
  * steps on the right with what links them. Follows the width of the page area, not the screen:
  * spend moves on top under 900px, the steps stack under 600px.
  */
-export function FunnelPanel({ aria, spendLabel, spend, meta, steps, links = [] }: {
+export function FunnelPanel({ aria, spendLabel, spendInfo, spend, meta, steps, links = [] }: {
   aria: string; spendLabel: string; spend: ReactNode; meta: { label: string; value: ReactNode; sub?: ReactNode; title?: string }[];
   steps: PanelStep[]; links?: PanelLink[];
+  spendInfo?: string; // a small (i) next to the spend label; its text shows on hover / to screen readers
 }) {
   const bars = steps.some((s) => s.bar !== undefined);
   return (
     <section className={`mk-fun${steps.length > 3 ? " mk-fun-wide" : ""}`} aria-label={aria}><div className="mk-fun-in">
       <div className="mk-fun-sp">
-        <div><div className="mk-fs-l">{spendLabel}</div><div className="mk-fun-spv">{spend}</div></div>
+        <div><div className="mk-fs-l">{spendLabel}{spendInfo && <> <span title={spendInfo} aria-label={spendInfo} role="note" tabIndex={0}>ⓘ</span></>}</div><div className="mk-fun-spv">{spend}</div></div>
         <div className="mk-fun-meta">{meta.map((x) => <div key={x.label} title={x.title}><span>{x.label}</span><b>{x.value}</b>{x.sub != null && <small>{x.sub}</small>}</div>)}</div>
       </div>
       <div className="mk-fun-st">

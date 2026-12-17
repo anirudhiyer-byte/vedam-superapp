@@ -8,6 +8,7 @@ import {
   type DrillSort, type PerfFilter, type VdDrill, type VdDrillScope, type VdDrillType,
 } from "@/lib/growth/vedantu-perf";
 import { call, type Client } from "./api";
+import { PERF_SPEND_INFO } from "@/lib/growth/spend-rule";
 import { useFitText } from "./listing";
 import { Icon, type IconName } from "../consultants/icons";
 import { Loading, Modal, ModalHead } from "../consultants/perf-ui";
@@ -101,7 +102,7 @@ export function VedantuPerformance({ sb }: { sb: Client }) {
         <Card label="Total unique videos" v={ld ? null : fmtCount(k.uniqueVideos)} color={OR} icon="video" />
         <Card label="Total UTM" v={ld ? null : fmtCount(k.uniqueUtms)} color={PK} icon="link" />
         <Card label="Total views" v={ld ? null : fmtCount(k.totalViews)} color={CY} icon="eye" />
-        <Card label="Total spend" v={ld ? null : fmtShortInr(k.totalSpend)} color={LV} icon="wallet" />
+        <Card label="Total spend" info={PERF_SPEND_INFO} v={ld ? null : fmtShortInr(k.totalSpend)} color={LV} icon="wallet" />
         <Card label="CPL" sub="Cost per lead" v={ld ? null : fmtShortInr(k.cpl)} color={PK} />
         <Card label="CPP" sub="Cost per payment" v={ld ? null : fmtShortInr(k.cpp)} color={LV} />
       </div>
@@ -138,11 +139,11 @@ function Value({ v, color }: { v: string | null; color: string }) {
   return <div ref={ref} className={`vvp-v${v === null ? " ld" : ""}`} style={{ color: v === null ? undefined : color }} title={v ?? undefined}>{v ?? "…"}</div>;
 }
 
-function Card({ label, sub, v, color, icon, onClick }: { label: string; sub?: string; v: string | null; color: string; icon?: IconName; onClick?: () => void }) {
+function Card({ label, sub, info, v, color, icon, onClick }: { label: string; sub?: string; info?: string; v: string | null; color: string; icon?: IconName; onClick?: () => void }) {
   const style = { ["--k" as string]: color } as CSSProperties;
   const body = (
     <>
-      <div className="vvp-h"><span className="vvp-l">{label}</span>{icon && <Icon n={icon} size="s" />}</div>
+      <div className="vvp-h"><span className="vvp-l">{label}{info && <> <span title={info} aria-label={info} role="note" tabIndex={0}>ⓘ</span></>}</span>{icon && <Icon n={icon} size="s" />}</div>
       <Value v={v} color={color} />
       {sub && <div className="vvp-s">{sub}</div>}
       {onClick && <div className="vvp-dr" aria-hidden="true">Drill ↗</div>}

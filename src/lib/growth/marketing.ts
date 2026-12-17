@@ -8,6 +8,7 @@
  *   • "best L2P / V2L" cards need at least MIN_LEADS leads, so 1 lead + 1 payment is not "100 %"
  */
 import { tokenizeCsv } from "@/components/admin/communication/lib/csv-identifiers";
+import { countsAsSpend, todayIst } from "./spend-rule";
 
 export type Channel = "ads" | "influencers";
 export type ColType = "text" | "number" | "date" | "url" | "select";
@@ -110,11 +111,15 @@ export function metrics(spend: number, leads: number, payments: number, enrollme
 /**
  * Totals for a set of performance rows: a plain sum. growth_perf gives every lead to one row only, even
  * when rows share a UTM (migration 0113), so adding rows up never counts a lead twice.
+ * Spend follows the spend rule (spend-rule.ts, docs/metrics/spend-rules.md S3): a row's cost counts only when it has a
+ * Live Date on or before today (IST), and an influencer post only when it is Live. Every row still counts for views,
+ * leads, payments and enrolments. growth_perf sets influencer_id on influencer posts only, so it tells the two apart.
  */
-export function totals(rows: PerfRow[]): Metrics {
+export function totals(rows: PerfRow[], today: string = todayIst()): Metrics {
   let spend = 0, views = 0, l = 0, p = 0, e = 0;
   for (const r of rows) {
-    spend += n0(r.cost); views += n0(r.views);
+    if (countsAsSpend({ live_date: r.live_date, status: r.status, kind: r.influencer_id ? "influencers" : "ads" }, today)) spend += n0(r.cost);
+    views += n0(r.views);
     l += n0(r.leads); p += n0(r.payments); e += n0(r.enrollments);
   }
   return metrics(spend, l, p, e, views);
@@ -220,11 +225,12 @@ export function adCards(rows: AdRow[]): AdCards {
 
 export type InflCards = { postsLive: number; channels: number; spend: number; views: number };
 
-export function inflCards(rows: PostRow[]): InflCards {
+/** Influencer Listing cards. Total spend follows the spend rule (S2): only Live posts dated on or before today (IST). */
+export function inflCards(rows: PostRow[], today: string = todayIst()): InflCards {
   return {
     postsLive: rows.filter((r) => r.live_status === "Live").length,
     channels: new Set(rows.map((r) => r.influencer_id)).size,
-    spend: rows.reduce((a, r) => a + n0(r.cost), 0),
+    spend: rows.reduce((a, r) => a + (countsAsSpend({ live_date: r.live_date, status: r.live_status, kind: "influencers" }, today) ? n0(r.cost) : 0), 0),
     views: rows.reduce((a, r) => a + n0(r.actual_views), 0),
   };
 }
