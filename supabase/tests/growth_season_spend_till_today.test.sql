@@ -10,17 +10,18 @@
 --
 -- Fake rows (t = today IST):
 --   Ads          AP t-3 ₹1 · AY t-1 ₹10 · AT t ₹100 · AM t+1 ₹2,000 (tomorrow: must not count)
---   Influencers  PL t-1 ₹40 Live · PT t ₹500 Planned (its day has come: counts) · PM t+1 ₹72,000 Planned (must not count)
+--   Influencers  PL t-1 ₹40 Live · PT t ₹500 Planned (0257: Planned never counts) · PM t+1 ₹72,000 Planned (must not count)
 --   Offline      O1 School Connect  t-1 .. t+1 ₹3,000 (₹1,000 a day: 2 of 3 days counted today)
 --                O2 Education Fair  t+2 .. t+4 ₹900   (wholly after today: never counted yet)
 --                O3 Education Fair  t-1 .. t+5 ₹700   (₹100 a day: 2 of 7 counted today)
 --   Campaign     ZZST Now = t-3 .. t+5
 -- Windows:
---   W1 t-2 .. t+5  → ads 110 · influencers 540 · school 2,000 · fair 200 · spend +2,850 (same as W4)
+--   W1 t-2 .. t+5  → ads 110 · influencers 40 · school 2,000 · fair 200 · spend +2,350 (same as W4)
 --   W4 t-2 .. t    → the same numbers; a window ending today is worked out exactly as before
 --   W3 t-10 .. t-1 → ads 11 · influencers 40 · school 1,000 · fair 100 · spend +1,151 (a past window: unchanged)
 --   W2 t+1 .. t+10, Wt t+1 .. t+1, W7 t+3 .. t+4 → every amount 0 (W7: O3 started before today, never negative)
---   Campaign       → the same as t-3 .. t: ads 111 · influencers 540 · school 2,000 · fair 200 · spend +2,851
+--   Campaign       → the same as t-3 .. t: ads 111 · influencers 40 · school 2,000 · fair 200 · spend +2,351
+-- (0257, owner approved 17 Dec 2026: only Live posts count, so the Planned PT no longer adds 500.)
 
 create or replace function pg_temp.st_user(p_email text)
 returns uuid language plpgsql as $$
@@ -178,8 +179,8 @@ begin
     -- ════ C. rows dated after today do not count ════
     r := pg_temp.st_call(adm, pg_temp.st_rpc('growth_season_spend', w1));
     s := pg_temp.st_diff(r, b1);
-    tn := tn || text 'C t-2 .. t+5: ads 110 (tomorrow''s ₹2,000 left out) · influencers 540 (tomorrow''s Planned ₹72,000 left out) · school 2,000 · fair 200 · spend +2,850';
-    td := td || s; tp := tp || (s = '2850.00/650.00/2200.00/110.00/540.00/2000.00/200.00');
+    tn := tn || text 'C t-2 .. t+5: ads 110 (tomorrow''s ₹2,000 left out) · influencers 40 (Planned posts left out) · school 2,000 · fair 200 · spend +2,350';
+    td := td || s; tp := tp || (s = '2350.00/150.00/2200.00/110.00/40.00/2000.00/200.00');
     tn := tn || text 'C the answer still echoes the window asked for: from t-2, to t+5, locked false, no campaign';
     td := td || (r - 'by_channel' - 'manual' - 'by_mode')::text;
     tp := tp || (r->>'from' = (t - 2)::text and r->>'to' = (t + 5)::text and (r->>'locked')::boolean = false and r->>'campaign' is null);
@@ -199,8 +200,8 @@ begin
 
     r := pg_temp.st_call(adm, pg_temp.st_rpc('growth_season_spend', wd));
     s := pg_temp.st_diff(r, bd);
-    tn := tn || text 'C today only: ad 100 · Planned post 500 (its day has come) · school 1 of 3 days 1,000 · fair 1 of 7 days 100';
-    td := td || s; tp := tp || (s = '1700.00/600.00/1100.00/100.00/500.00/1000.00/100.00');
+    tn := tn || text 'C today only: ad 100 · Planned post 0 (Planned never counts) · school 1 of 3 days 1,000 · fair 1 of 7 days 100';
+    td := td || s; tp := tp || (s = '1200.00/100.00/1100.00/100.00/0.00/1000.00/100.00');
     r := pg_temp.st_call(adm, pg_temp.st_rpc('growth_season_spend', wt));
     tn := tn || text 'C tomorrow only: everything 0 (ad ₹2,000 and Planned post ₹72,000 are not spent yet), same keys';
     td := td || r::text; tp := tp || pg_temp.st_all_zero(r);
@@ -230,8 +231,8 @@ begin
     td := td || format('%s | %s', r->'by_channel', h->'by_channel');
     tp := tp || (r->'by_channel' = h->'by_channel' and r->'manual' = h->'manual');
     s := pg_temp.st_diff(r, b4);
-    tn := tn || text 'E t-2 .. t: spend +2,850, the same numbers as t-2 .. t+5'; td := td || s;
-    tp := tp || (s = '2850.00/650.00/2200.00/110.00/540.00/2000.00/200.00');
+    tn := tn || text 'E t-2 .. t: spend +2,350, the same numbers as t-2 .. t+5'; td := td || s;
+    tp := tp || (s = '2350.00/150.00/2200.00/110.00/40.00/2000.00/200.00');
 
     -- ════ F. a campaign that ends after today stops at today ════
     r := pg_temp.st_call(adm, pg_temp.st_rpc('growth_season_spend', jsonb_build_object('campaign_id', camp)));
@@ -240,8 +241,8 @@ begin
     td := td || format('%s vs %s', r->>'spend', q->>'spend');
     tp := tp || (r->'spend' = q->'spend' and r->'by_channel' = q->'by_channel' and r->'manual' = q->'manual' and r->'by_mode' = q->'by_mode');
     s := pg_temp.st_diff(r, b5);
-    tn := tn || text 'F campaign: ads 111 · influencers 540 · school 2,000 · fair 200 · spend +2,851 (nothing from tomorrow on)';
-    td := td || s; tp := tp || (s = '2851.00/651.00/2200.00/111.00/540.00/2000.00/200.00');
+    tn := tn || text 'F campaign: ads 111 · influencers 40 · school 2,000 · fair 200 · spend +2,351 (nothing from tomorrow on)';
+    td := td || s; tp := tp || (s = '2351.00/151.00/2200.00/111.00/40.00/2000.00/200.00');
     tn := tn || text 'F the campaign answer still shows the campaign''s own dates, locked, with its name';
     td := td || (r - 'by_channel' - 'manual' - 'by_mode')::text;
     tp := tp || (r->>'from' = (t - 3)::text and r->>'to' = (t + 5)::text and (r->>'locked')::boolean and r->>'campaign' = 'ZZST Now');

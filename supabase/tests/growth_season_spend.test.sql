@@ -12,7 +12,8 @@
 --   Ads          A1 03-10 ₹1000.50 · A2 03-01 ₹200 (first day) · A3 03-31 ₹300 (last day) · A4 04-01 ₹5000 (outside)
 --                A5 no Live Date ₹7000 · A6 03-15 ₹9000 in the Trash                              → March 1500.50
 --   Influencers  P1 03-15 ₹400 Live · P2 03-20 ₹600 Planned · P3 02-28 ₹800 (outside) · P4 03-16 ₹5000 in the Trash
---                P5 no Live Date ₹900                                                             → March 1000
+--                P5 no Live Date ₹900                                                             → March 400
+--                (0257, owner approved 17 Dec 2026: only Live posts count, so the Planned P2 does not)
 --   Vedantu      V1 03-12 Video Spend ₹2000, CPA ₹50, 2 payments all time (one lead of January)   → March 2100
 --                V2 06-01 ₹3000 (outside) · V3 03-14 ₹9999 in the Trash
 --   Telegram     T1 (ZZSS Mar) CPL ₹10, CPA ₹100. Leads on its UTM: a registered 03-05 paid 03-06 · b 03-07 not paid
@@ -20,7 +21,7 @@
 --                March: 3 leads × 10 + 1 payment × 100                                            → March 130
 --                T2 in the Trash, CPL ₹1000, with one lead                                        → 0
 --   Consultants  C1 Enrollment Spend ₹1200 + Slab Spend ₹300 (no date → every window) · C2 ₹4000 in the Trash → 1500
---   March total = 1500.50 + 1000 + 2100 + 130 + 1500 = 6230.50
+--   March total = 1500.50 + 400 + 2100 + 130 + 1500 = 5630.50
 
 create or replace function pg_temp.ss_user(p_email text)
 returns uuid language plpgsql as $$
@@ -221,11 +222,11 @@ begin
 
     -- ════ D. each channel, by the private helper ════
     s := pg_temp.ss_diff(pg_temp.ss_by('2014-03-01', '2014-03-31'), b_mar);
-    tn := tn || text 'D March: ads 1500.50 · influencers 1000 · vedantu 2100 · telegram 130 · consultants 1500'; td := td || s;
-    tp := tp || (s = '1500.50/1000.00/2100.00/130.00/1500.00');
+    tn := tn || text 'D March: ads 1500.50 · influencers 400 (Live only) · vedantu 2100 · telegram 130 · consultants 1500'; td := td || s;
+    tp := tp || (s = '1500.50/400.00/2100.00/130.00/1500.00');
     s := pg_temp.ss_diff(pg_temp.ss_by('2014-03-01', '2014-04-30'), b_ma);
     tn := tn || text 'D March–April: ad A4 (04-01) and payment c (04-02) come in: ads 6500.50 · telegram 230'; td := td || s;
-    tp := tp || (s = '6500.50/1000.00/2100.00/230.00/1500.00');
+    tp := tp || (s = '6500.50/400.00/2100.00/230.00/1500.00');
     s := pg_temp.ss_diff(pg_temp.ss_by('2014-04-01', '2014-04-30'), b_apr);
     tn := tn || text 'D April only: ads 5000 · telegram 100 (payment c; no lead registered in April) · consultants still 1500'; td := td || s;
     tp := tp || (s = '5000.00/0.00/0.00/100.00/1500.00');
@@ -242,7 +243,7 @@ begin
     -- ════ E. the public function (as an admin) ════
     r := pg_temp.ss_call(adm, pg_temp.ss_rpc('growth_season_spend', mar));
     x := (r->>'spend')::numeric - (r0_mar->>'spend')::numeric;
-    tn := tn || text 'E March total = 6230.50 (the five channels added up)'; td := td || coalesce(x::text, r::text); tp := tp || (x = 6230.50);
+    tn := tn || text 'E March total = 5630.50 (the five channels added up)'; td := td || coalesce(x::text, r::text); tp := tp || (x = 5630.50);
     ok := (r->>'spend')::numeric = (select sum(v::numeric) from jsonb_each_text(r->'by_channel') e(k, v))
       and (select count(*) from jsonb_object_keys(r->'by_channel')) = 5;
     tn := tn || text 'E spend = the sum of by_channel (5 channels)'; td := td || (r->'by_channel')::text; tp := tp || ok;
@@ -281,9 +282,9 @@ begin
     tp := tp || (x = (r->'by_channel'->>'ads')::numeric and x - (b_mar->>'ads')::numeric = 1500.50);
     select coalesce(sum((e->>'cost')::numeric), 0) into x
       from jsonb_array_elements(pg_temp.ss_call(adm, pg_temp.ss_rpc('growth_perf', '{"channel":"influencers"}'))->'rows') e
-     where (e->>'live_date')::date between '2014-03-01' and '2014-03-31';
-    tn := tn || text 'F Influencers = the Influencer Performance rows (Planned + Live) that went live in March'; td := td || x::text;
-    tp := tp || (x = (r->'by_channel'->>'influencers')::numeric and x - (b_mar->>'influencers')::numeric = 1000);
+     where (e->>'live_date')::date between '2014-03-01' and '2014-03-31' and e->>'status' = 'Live';
+    tn := tn || text 'F Influencers = the Influencer Performance rows (Live only) that went live in March'; td := td || x::text;
+    tp := tp || (x = (r->'by_channel'->>'influencers')::numeric and x - (b_mar->>'influencers')::numeric = 400);
 
     -- ════ G. a change in a Listing shows at once (nothing is stored) ════
     update public.growth_ad_rows set spend = 2000.50 where ad_name = 'ZZTEST SS A1';

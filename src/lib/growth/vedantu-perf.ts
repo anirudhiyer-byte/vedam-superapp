@@ -9,6 +9,7 @@
  */
 import { csvCell } from "./consultants";
 import { totalSpend, type VdRow } from "./vedantu";
+import { countsAsSpend, todayIst } from "./spend-rule";
 
 export type VdDrillType = "leads" | "payments" | "enrollments";
 export type VdDrillScope = "in_window" | "all_time";
@@ -44,14 +45,19 @@ export type PerfKpis = {
   uniqueVideos: number; uniqueUtms: number; totalViews: number; totalSpend: number; cpl: number; cpp: number;
   leadsWin: number; leadsAll: number; payWin: number; payAll: number; enrollments: number; l2p: number;
 };
-export function perfKpis(rows: VdRow[]): PerfKpis {
+/**
+ * Spend follows the spend rule (spend-rule.ts, docs/metrics/spend-rules.md S3) the way the Season Dashboard does
+ * (growth__season_spend, 0225 + 0256): a row's Video Spend + CPA × Payments (all time) counts only when its Live Date is
+ * set and on or before today (IST). Views, leads, payments and enrolments count for every row.
+ */
+export function perfKpis(rows: VdRow[], today: string = todayIst()): PerfKpis {
   const videos = new Set<string>(), utms = new Set<string>();
   const k = { totalViews: 0, totalSpend: 0, leadsWin: 0, leadsAll: 0, payWin: 0, payAll: 0, enrollments: 0 };
   for (const r of rows) {
     if (r.live_link?.trim()) videos.add(r.live_link.trim());
     if (r.utm_link?.trim()) utms.add(r.utm_link.trim());
     k.totalViews += n(r.actual_views);
-    k.totalSpend += totalSpend(r);
+    if (countsAsSpend({ live_date: r.live_date, kind: "vedantu" }, today)) k.totalSpend += totalSpend(r);
     k.leadsWin += n(r.leads); k.leadsAll += n(r.leads_all);
     k.payWin += n(r.payments); k.payAll += n(r.payments_all);
     k.enrollments += n(r.enrollments_all);
