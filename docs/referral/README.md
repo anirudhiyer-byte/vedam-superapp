@@ -28,6 +28,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Reward menu for the referrer's page (reward stage, Your rewards) | `supabase/migrations/0247_referral_reward_menu.sql`, `src/lib/referral/reward-menu.ts`, `src/components/referral/reward-stream.tsx`, `reward-list.tsx` |
 | Reward photos (admin upload, shown in Your rewards) | `supabase/migrations/0248_referral_reward_photos.sql`, `src/app/api/admin/referral/reward-image/route.ts`, `src/lib/referral/reward-image.ts` |
 | Campus students by verified mobile + account link | `supabase/migrations/0250_referral_campus_mobile.sql`, `src/lib/referral/admin.ts` (`parseCampusPaste`, `campusMobile`), `src/components/referral/my-referrals.tsx` (claim) |
+| One-time celebrations (invite sent, reward earned once per account) | `supabase/migrations/0253_referral_reward_seen.sql`, `src/components/referral/celebrate.tsx`, `src/app/globals.css` ("Referral page · one-time celebrations"), `src/lib/referral/reward-menu.ts` (`unseen`, `fresh`, `seenBody`) |
 
 | Admin pages (Growth → Marketing channels → Referral Channel) | `src/components/admin/marketing/referral/`, `src/lib/referral/admin.ts`, `supabase/migrations/0240_referral_admin.sql` |
 
@@ -139,7 +140,8 @@ Campus students are matched against `referral_campus_students` (import with `ref
 - Database (staging): `supabase/tests/referral_phase1.test.sql`, `supabase/tests/referral_hardening.test.sql`,
   `supabase/tests/referral_decisions.test.sql`, `supabase/tests/referral_sending.test.sql`,
   `supabase/tests/referral_friend_link.test.sql`, `supabase/tests/referral_paid.test.sql`, `supabase/tests/referral_admin.test.sql`,
-  `supabase/tests/referral_reward_menu.test.sql`, `supabase/tests/referral_reward_photos.test.sql`
+  `supabase/tests/referral_reward_menu.test.sql`, `supabase/tests/referral_reward_photos.test.sql`,
+  `supabase/tests/referral_reward_seen.test.sql`
 
 ## The friend's link and the code at checkout (Phase 4, migration 0238)
 
@@ -260,6 +262,28 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 - Rollback: `supabase/rollback/0250_referral_campus_mobile_down.sql` restores the exact 0231 / 0235 functions and drops
   the new columns. It **refuses while any row has no e-mail** (add e-mails or remove those rows first).
 
+## One-time celebrations (migration 0253)
+
+- **Look**: an original wavy-edged seal (12 waves, `src/lib/referral/seal-path.ts`) in Electric Violet `#8A18FF` with a
+  Vedam Orange `#F97D03` tick. Used for the invite success message (18px; the message box is light violet `#F3ECFF`,
+  text Vedam Violet `#2B135C`) and on an earned reward's photo (22px, white ring).
+- **Motion** (~1.1 s, plain SVG + CSS in `globals.css` "Referral page · brand seal"; no library): the seal pops with a
+  spring (`linear()` easing) and turns upright; its edge starts as a circle and the waves grow, flow and settle (SVG
+  `<animate>` started with `beginElement()`); the tick draws and pops; a sheen passes over; wavy ripples (rewards: plus
+  orange rhomboids and violet dots) burst and fade. The burst leaves the page after 1.6 s. The resting style is the last
+  frame (checked: max pixel difference 1/255), so with "reduce motion", in a browser without `linear()`, or on any later
+  visit the seal just sits there. Invite: plays every time the message appears. Reward: **once per account**, and only
+  when the badge comes on screen (until then a fresh badge waits hidden, so it pops in rather than flashing first).
+- **Once per account**: `referral_rewards.seen_at` (null = not shown yet). The menu sends `unseen` on a slab only when it
+  is above 0 (no ids; a slab without unseen rewards keeps the 0248 keys). When an earned badge first comes on screen,
+  the page calls `referral_mark_rewards_seen({ kind, threshold })` as the user: it marks only that account's own,
+  non-cancelled rewards on that active slab, with the server's time. Unknown keys or odd values → `BAD_REQUEST`.
+  Idempotent; a second "each paid friend" reward is new again. Each mark is written to `audit_log` by the existing trigger.
+- Photo-less earned rows stay static (as before) and are not marked; their `unseen` waits until they have a photo.
+- Existing rewards start unseen, so each referrer sees the animation once for what they already earned.
+- Rollback: `supabase/rollback/0253_referral_reward_seen_down.sql` restores the exact 0248 menu, drops the function and
+  the column (the page then shows no animation for rewards; nothing replays).
+
 ## WhatsApp icon in the "Send the invite by" toggle
 
 - `public/brand/whatsapp/Digital_Glyph_Green_RGB_2026.svg` is Meta's **official** glyph from the WhatsApp Brand Resource
@@ -275,8 +299,8 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
 `0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`, `0248_referral_reward_photos`,
-`0250_referral_campus_mobile`.
-Rollbacks, newest first: `0250_referral_campus_mobile_down.sql`, `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0250_referral_campus_mobile`, `0253_referral_reward_seen`.
+Rollbacks, newest first: `0253_referral_reward_seen_down.sql`, `0250_referral_campus_mobile_down.sql`, `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

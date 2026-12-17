@@ -1,7 +1,8 @@
 import { Award, Check, Lock, Target, Trophy } from "@/components/vsat/icons";
 import { rewardImageUrl } from "@/lib/referral/reward-image";
-import { nextReward, paidLine, rewardRows, type RewardMenu, type RewardRow, type RewardState } from "@/lib/referral/reward-menu";
+import { nextReward, paidLine, rewardRows, type RewardMenu, type RewardRow, type RewardState, type SeenSlab } from "@/lib/referral/reward-menu";
 import { CARD, H2, pill, type PillTone } from "@/components/referral/styles";
+import { EarnedTick } from "@/components/referral/celebrate";
 
 /**
  * Referral · "Your rewards": the next reward with progress, then every active reward
@@ -18,7 +19,8 @@ const TILE: Record<RewardState | "top", string> = {
 };
 const TAG_TONE: Record<RewardState, PillTone> = { earned: "good", next: "accent", locked: "wait", open: "wait" };
 
-export function RewardList({ menu }: { menu: RewardMenu | null }) {
+/** onSeen (0253): called once per fresh earned reward when its celebration starts, to mark it as shown for the account. */
+export function RewardList({ menu, onSeen }: { menu: RewardMenu | null; onSeen?: (s: SeenSlab) => void }) {
   const rows = rewardRows(menu);
   if (!menu || rows.length === 0) return null;
   const next = nextReward(menu);
@@ -50,7 +52,7 @@ export function RewardList({ menu }: { menu: RewardMenu | null }) {
       )}
 
       <ul className="mt-[18px]">
-        {rows.map((r) => <Row key={r.key} row={r} wide={withPhotos} />)}
+        {rows.map((r) => <Row key={r.key} row={r} wide={withPhotos} onSeen={onSeen} />)}
       </ul>
       <p className="border-t border-[#ece8f4] pt-3.5 text-[13px] leading-normal text-[#5f5778]">Milestones count friends who have paid the VSAT fee. The Vedam team confirms every reward.</p>
     </section>
@@ -59,21 +61,26 @@ export function RewardList({ menu }: { menu: RewardMenu | null }) {
 
 /**
  * A reward's product photo (0248). The state the icon used to show stays visible: a violet ring for the next reward,
- * a small green tick when earned, a small lock while locked. The photo is decoration (alt=""): the name is next to it.
+ * the brand seal (violet, orange tick) when earned (a short animation the first time this account sees it, see EarnedTick), a small lock
+ * while locked. The photo is decoration (alt=""): the name is next to it.
  */
-function Photo({ url, state }: { url: string; state: RewardState }) {
+function Photo({ url, state, fresh, onSeen }: { url: string; state: RewardState; fresh?: SeenSlab; onSeen?: (s: SeenSlab) => void }) {
   const ring = state === "next" ? "border-[#8a18ff] ring-2 ring-[#8a18ff]/20" : "border-[#ebe6f3]";
   return (
     <span className={`relative grid h-12 w-12 shrink-0 place-items-center rounded-[14px] border bg-white sm:h-14 sm:w-14 ${ring}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full rounded-[13px] object-contain p-1" />
-      {state === "earned" && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-[#1f9d57] text-white ring-2 ring-white"><Check size={12} strokeWidth={2.6} /></span>}
+      {state === "earned" && (
+        <span className="absolute -bottom-[5px] -right-[5px] grid">
+          <EarnedTick fresh={!!fresh} onSeen={fresh && onSeen ? () => onSeen(fresh) : undefined} />
+        </span>
+      )}
       {state === "locked" && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-[#f1eef6] text-[#5f5778] ring-2 ring-white"><Lock size={11} strokeWidth={2.2} /></span>}
     </span>
   );
 }
 
-function Row({ row, wide }: { row: RewardRow; wide: boolean }) {
+function Row({ row, wide, onSeen }: { row: RewardRow; wide: boolean; onSeen?: (s: SeenSlab) => void }) {
   const tile = row.state === "earned" || row.state === "next" ? row.state : row.top ? "top" : row.state;
   const Icon = row.state === "earned" ? Check : row.state === "next" ? Target : row.top ? Trophy : row.state === "locked" ? Lock : Award;
   const photo = rewardImageUrl(row.image);
@@ -81,7 +88,7 @@ function Row({ row, wide }: { row: RewardRow; wide: boolean }) {
   return (
     <li className="flex items-center gap-3.5 border-t border-[#ece8f4] py-3.5">
       {photo
-        ? <Photo url={photo} state={row.state} />
+        ? <Photo url={photo} state={row.state} fresh={row.fresh} onSeen={onSeen} />
         : <span className={`grid shrink-0 place-items-center ${size} ${TILE[tile]}`}><Icon size={wide ? 22 : 19} /></span>}
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-bold text-[#5f5778]">{row.when}</div>

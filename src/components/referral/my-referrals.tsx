@@ -3,16 +3,17 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle } from "@/components/vsat/icons";
+import { ArrowLeft } from "@/components/vsat/icons";
 import { Referrals } from "@/components/referral/referral-list";
 import { RewardList } from "@/components/referral/reward-list";
 import { RewardStream } from "@/components/referral/reward-stream";
+import { SentTick } from "@/components/referral/celebrate";
 import { EmailMark, WhatsAppMark } from "@/components/referral/via-icons";
 import { CARD, H2 } from "@/components/referral/styles";
 import { INVITE_API, REFERRALS_PATH } from "@/lib/referral/constants";
 import { inviteField, inviteMessage, parseInviteResult, type InviteFailCode } from "@/lib/referral/invite-codes";
 import { checkInviteForm } from "@/lib/referral/invite-request";
-import { parseRewardMenu, streamItems, type RewardMenu } from "@/lib/referral/reward-menu";
+import { parseRewardMenu, seenBody, streamItems, type RewardMenu, type SeenSlab } from "@/lib/referral/reward-menu";
 import { canRefer, invitesLeft, parseMyInvites, parseMyStatus, rupees, validityText, type MyInvites, type MyStatus } from "@/lib/referral/view";
 
 /**
@@ -22,7 +23,8 @@ import { canRefer, invitesLeft, parseMyInvites, parseMyStatus, rupees, validityT
  * My referrals and My rewards on the light page below it (no card overlaps the stage).
  *
  * Reads run as the logged-in user (referral_my_status, referral_my_invites, referral_my_reward_menu:
- * own rows only); referral_campus_claim links a listed campus student's account once (0250). The invite goes through /api/referral/invite. Everything shown here is plain text
+ * own rows only); referral_campus_claim links a listed campus student's account once (0250); referral_mark_rewards_seen marks
+ * an earned reward as shown once its one-time animation starts (0253). The invite goes through /api/referral/invite. Everything shown here is plain text
  * from those answers; nothing is rendered as HTML. The form's own checks are only for a quick
  * answer: the database decides. The reward menu is an extra: if it cannot be read, the page works
  * without the stream and the rewards list.
@@ -78,6 +80,13 @@ export function MyReferrals() {
     }
   }, [supabase]);
 
+  // 0253: once an earned reward's celebration starts, mark it as shown for this account (best effort: if the call fails,
+  // the celebration plays once more next time, nothing else changes). Runs as the user; the database checks ownership.
+  const markSeen = useCallback((slab: SeenSlab) => {
+    const p = seenBody(slab);
+    if (p) void supabase.rpc("referral_mark_rewards_seen", { p }).then(() => undefined, () => undefined);
+  }, [supabase]);
+
   useEffect(() => { void load(); }, [load]);
 
   const back = status?.kind === "campus" ? "/dashboard" : "/apply/dashboard";
@@ -127,7 +136,7 @@ export function MyReferrals() {
                 <p className="mt-2 text-sm text-[#5f5778]">Referrals are not available on your account right now.</p>
               </section>
             )}
-            <RewardList menu={shownMenu} />
+            <RewardList menu={shownMenu} onSeen={markSeen} />
             <Referrals list={list} now={now} />
           </>
         )}
@@ -241,8 +250,8 @@ function InviteForm({ status, onDone }: { status: MyStatus; onDone: () => Promis
           </p>
         )}
         {sentTo && (
-          <p role="status" className="mt-4 flex items-start gap-2 rounded-[12px] bg-[#eef9f3] px-3.5 py-2.5 text-[14px] leading-normal text-[#136339]">
-            <CheckCircle size={17} className="mt-0.5" /><span>Invite created for <strong className="font-bold">{sentTo}</strong>. We are sending it now{offer ? <> — they have {validityText(status.validHours)} to use it</> : null}.</span>
+          <p role="status" className="mt-4 flex items-start gap-2 rounded-[12px] border border-[#e4d5ff] bg-[#f3ecff] px-3.5 py-2.5 text-[14px] leading-normal text-[#2b135c]">
+            <SentTick className="mt-px" /><span>Invite created for <strong className="font-bold">{sentTo}</strong>. We are sending it now{offer ? <> — they have {validityText(status.validHours)} to use it</> : null}.</span>
           </p>
         )}
 

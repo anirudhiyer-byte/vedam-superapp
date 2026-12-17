@@ -98,7 +98,7 @@ describe("RewardList · product photos (0248)", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://staging-project.supabase.co";
     const h = list(withPhotos());
     const items = h.split("<li").slice(1);
-    expect(items[0]).toContain("bg-[#1f9d57]");     // earned: green tick on the photo
+    expect(items[0]).toMatch(/class="rs-seal"[\s\S]*class="rs-tick"/); // earned: the brand seal with its tick on the photo
     expect(items[2]).toMatch(/<img[\s\S]*bg-\[#f1eef6\]/); // locked: lock badge on the photo
     expect(items[1]).not.toContain("<img");         // no photo: the "next" icon tile stays
   });
