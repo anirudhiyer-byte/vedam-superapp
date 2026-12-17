@@ -3,10 +3,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle, Mail, Phone } from "@/components/vsat/icons";
+import { ArrowLeft, CheckCircle } from "@/components/vsat/icons";
 import { Referrals } from "@/components/referral/referral-list";
 import { RewardList } from "@/components/referral/reward-list";
 import { RewardStream } from "@/components/referral/reward-stream";
+import { EmailMark, WhatsAppMark } from "@/components/referral/via-icons";
 import { CARD, H2 } from "@/components/referral/styles";
 import { INVITE_API, REFERRALS_PATH } from "@/lib/referral/constants";
 import { inviteField, inviteMessage, parseInviteResult, type InviteFailCode } from "@/lib/referral/invite-codes";
@@ -209,9 +210,9 @@ function InviteForm({ status, onDone }: { status: MyStatus; onDone: () => Promis
             <div className={label} id={`${ids}-via`}>Send the invite by</div>
             <div role="radiogroup" aria-labelledby={`${ids}-via`} className="mt-1.5 flex gap-1 rounded-[12px] bg-[#f1eef6] p-1">
               <button type="button" role="radio" aria-checked={via === "phone"} disabled={busy} className={`${tab} ${via === "phone" ? tabOn : tabOff}`}
-                onClick={() => { if (via !== "phone") { setVia("phone"); setContact(""); setNotice(null); } }}><Phone size={15} />WhatsApp</button>
+                onClick={() => { if (via !== "phone") { setVia("phone"); setContact(""); setNotice(null); } }}><WhatsAppMark />WhatsApp</button>
               <button type="button" role="radio" aria-checked={via === "email"} disabled={busy} className={`${tab} ${via === "email" ? tabOn : tabOff}`}
-                onClick={() => { if (via !== "email") { setVia("email"); setContact(""); setNotice(null); } }}><Mail size={15} />Email</button>
+                onClick={() => { if (via !== "email") { setVia("email"); setContact(""); setNotice(null); } }}><EmailMark />Email</button>
             </div>
           </div>
 

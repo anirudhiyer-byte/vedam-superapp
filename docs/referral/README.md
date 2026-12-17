@@ -260,6 +260,17 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 - Rollback: `supabase/rollback/0250_referral_campus_mobile_down.sql` restores the exact 0231 / 0235 functions and drops
   the new columns. It **refuses while any row has no e-mail** (add e-mails or remove those rows first).
 
+## WhatsApp icon in the "Send the invite by" toggle
+
+- `public/brand/whatsapp/Digital_Glyph_Green_RGB_2026.svg` is Meta's **official** glyph from the WhatsApp Brand Resource
+  Center logo pack (meta.com/brand/resources/whatsapp/whatsapp-brand), downloaded by the owner after accepting Meta's
+  guidelines, Dec 2026. It is kept **byte-for-byte unchanged**; its SHA-256 is pinned in
+  `src/components/referral/via-icons.test.ts`. Replace it only with a newer file from Meta's own pack, never an edited one.
+- Meta's rules we follow (`src/components/referral/via-icons.tsx`): no change to design or colours (shown with `<img>`,
+  green in both tab states); not combined with other marks; never in place of the word "WhatsApp" (the word stays next to
+  it, same font); small (16px), not the most prominent thing on the page; no suggestion of partnership.
+- The Email tab uses the page's own envelope icon in the brand violet.
+
 ## Production release (later, in one step)
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
