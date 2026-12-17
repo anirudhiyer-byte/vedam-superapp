@@ -1,5 +1,5 @@
 /**
- * Referral · the reward menu on the referrer's page (referral_my_reward_menu, 0247).
+ * Referral · the reward menu on the referrer's page (referral_my_reward_menu: 0247, photos 0248, unseen 0253).
  *
  * The answer comes from the database through the Supabase API and is still parsed strictly:
  * an odd row is dropped, an odd number becomes 0, an odd shape becomes null (= "not available",
@@ -10,8 +10,11 @@ import { isRewardImagePath } from "./reward-image";
 import { rupees } from "./view";
 
 export type SlabKind = "each_paid" | "paid_milestone" | "each_enrolled";
-/** image (0248): the product photo's server-made path; present only when the reward has a valid one. */
-export type Slab = { kind: SlabKind; threshold: number | null; label: string; value: number; earned: number; image?: string };
+/**
+ * image (0248): the product photo's server-made path; present only when the reward has a valid one.
+ * unseen (0253): how many of the referrer's earned rewards on this slab the page has not shown yet; present only when above 0.
+ */
+export type Slab = { kind: SlabKind; threshold: number | null; label: string; value: number; earned: number; image?: string; unseen?: number };
 export type RewardMenu = { countedPaid: number; slabs: Slab[] };
 
 const KIND_ORDER: Record<SlabKind, number> = { each_paid: 0, paid_milestone: 1, each_enrolled: 2 };
@@ -43,6 +46,8 @@ export function parseRewardMenu(data: unknown): RewardMenu | null {
     if (kind === "paid_milestone" && !threshold) continue; // a milestone without a friend count cannot be shown
     const slab: Slab = { kind, threshold, label, value: money(r.value), earned: int(r.earned, 100_000) };
     if (isRewardImagePath(r.image)) slab.image = r.image; // anything else is dropped: the row shows its icon instead
+    const unseen = Math.min(int(r.unseen, 100_000), slab.earned); // never more than what is earned
+    if (unseen > 0) slab.unseen = unseen;
     slabs.push(slab);
   }
   // the database already sends reading order; sorting again keeps the page right if that ever changes (stable sort)
@@ -102,7 +107,10 @@ export function nextReward(menu: RewardMenu | null): NextReward | null {
 }
 
 export type RewardState = "earned" | "next" | "locked" | "open";
-export type RewardRow = { key: string; when: string; name: string; value: string | null; state: RewardState; tag: string | null; top: boolean; image?: string };
+/** Names one active slab for referral_mark_rewards_seen (0253): kind + count, no ids. */
+export type SeenSlab = { kind: SlabKind; threshold: number | null };
+/** fresh: set only on an earned row that has rewards the page has not shown yet (it then plays its one-time animation). */
+export type RewardRow = { key: string; when: string; name: string; value: string | null; state: RewardState; tag: string | null; top: boolean; image?: string; fresh?: SeenSlab };
 
 const whenText = (s: Slab): string =>
   s.kind === "each_paid" ? "Every paid friend" : s.kind === "each_enrolled" ? "Every enrolled friend" : `${s.threshold} paid ${s.threshold === 1 ? "friend" : "friends"}`;
@@ -123,11 +131,23 @@ export function rewardRows(menu: RewardMenu | null): RewardRow[] {
     else if (s === next) { state = "next"; tag = `Next · ${(s.threshold ?? 0) - menu.countedPaid} to go`; }
     else if (s.kind === "paid_milestone" && (s.threshold ?? 0) > menu.countedPaid) { state = "locked"; tag = top ? "Top reward" : null; }
     else { state = "open"; tag = top ? "Top reward" : null; }
-    return { key: `${s.kind}-${s.threshold ?? "x"}-${i}`, when: whenText(s), ...rewardParts(s.label, s.value), state, tag, top, ...(s.image ? { image: s.image } : {}) };
+    const fresh = state === "earned" && (s.unseen ?? 0) > 0 ? { fresh: { kind: s.kind, threshold: s.threshold } } : {};
+    return { key: `${s.kind}-${s.threshold ?? "x"}-${i}`, when: whenText(s), ...rewardParts(s.label, s.value), state, tag, top, ...(s.image ? { image: s.image } : {}), ...fresh };
   });
 }
 
 /** "No paid friends yet" · "1 friend has paid so far" · "4 friends have paid so far". */
 export function paidLine(n: number): string {
   return n <= 0 ? "No paid friends yet" : n === 1 ? "1 friend has paid so far" : `${n.toLocaleString("en-IN")} friends have paid so far`;
+}
+
+/**
+ * The body for referral_mark_rewards_seen (0253): { kind } for an "each" reward, { kind, threshold } for a milestone.
+ * null for anything the database would refuse (so the page never sends it).
+ */
+export function seenBody(s: SeenSlab): { kind: SlabKind; threshold?: number } | null {
+  if (s.kind === "paid_milestone") {
+    return Number.isInteger(s.threshold) && (s.threshold as number) >= 1 && (s.threshold as number) <= 1000 ? { kind: s.kind, threshold: s.threshold as number } : null;
+  }
+  return s.kind === "each_paid" || s.kind === "each_enrolled" ? { kind: s.kind } : null;
 }
