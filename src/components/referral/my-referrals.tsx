@@ -8,6 +8,7 @@ import { Referrals } from "@/components/referral/referral-list";
 import { RewardList } from "@/components/referral/reward-list";
 import { RewardStream } from "@/components/referral/reward-stream";
 import { SentTick } from "@/components/referral/celebrate";
+import { StageHeading } from "@/components/referral/stage-heading";
 import { EmailMark, WhatsAppMark } from "@/components/referral/via-icons";
 import { CARD, H2 } from "@/components/referral/styles";
 import { INVITE_API, REFERRALS_PATH } from "@/lib/referral/constants";
@@ -108,7 +109,7 @@ export function MyReferrals() {
         </div>
         <div className="mx-auto max-w-[900px] px-5 pt-5 text-center sm:pt-3">
           <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-[#dcc6ff]">Refer and earn</p>
-          <h1 className="mt-2 font-display text-[28px] font-bold leading-[1.15] tracking-[-0.02em] [text-wrap:balance] sm:text-[40px]">Refer a friend. Unlock real rewards.</h1>
+          <StageHeading />
           <p className="mx-auto mt-2.5 max-w-[640px] text-[15px] leading-[1.5] text-[#ddd3f2] [text-wrap:pretty] sm:text-[16px]">
             {discount > 0
               ? <>Your friend gets <strong className="font-bold text-white">{rupees(discount)} off</strong> the VSAT fee.{perFriend ? " You earn a reward for every friend who pays." : chips.length > 0 ? " You earn rewards as your friends pay." : ""}</>
