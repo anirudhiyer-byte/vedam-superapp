@@ -5,6 +5,7 @@ import {
   AD_PLATFORMS, INFL_PLATFORMS, MIN_LEADS, bestV2l, fillWeeks, fmtCompact, fmtDate, fmtInr, fmtInt, fmtPct, groupTotals, highestL2p,
   isYouTube, lowestCpp, metrics, shareBar, totals, type Best, type Campaign, type Channel, type LeadTiming, type Meta, type Metrics, type PerfRow, type Week,
 } from "@/lib/growth/marketing";
+import { PERF_SPEND_INFO } from "@/lib/growth/spend-rule";
 import { Err, ExtLink, FunnelPanel, Tabs, rpc, type Client } from "./shared";
 import { CompareActivity, EfficiencyCompare, LeadTimingCompare, PostScatter, type Pin } from "./compare-charts";
 
@@ -95,7 +96,7 @@ function TopCard({ title, best, value, who, link }: { title: string; best: Best;
  */
 function FunnelCards({ m, ads }: { m: Metrics; ads: number }) {
   return (
-    <FunnelPanel aria="Spend and funnel" spendLabel="Total spend" spend={fmtInr(m.spend)} meta={[{ label: "Unique ads", title: "Ads counted once per UTM link", value: fmtInt(ads) }]}
+    <FunnelPanel aria="Spend and funnel" spendLabel="Total spend" spendInfo={PERF_SPEND_INFO} spend={fmtInr(m.spend)} meta={[{ label: "Unique ads", title: "Ads counted once per UTM link", value: fmtInt(ads) }]}
       steps={[
         { label: "Leads", tone: "ld", value: fmtInt(m.leads), bar: shareBar(m.leads, m.leads), chip: <><b>{fmtInr(m.cpl)}</b><span>per lead (CPL)</span></> },
         { label: "Payments", tone: "py", value: fmtInt(m.payments), bar: shareBar(m.payments, m.leads), chip: <><b>{fmtInr(m.cpp)}</b><span>per payment (CPP)</span></> },
@@ -315,7 +316,7 @@ function InflCards({ rows, only }: { rows: PerfRow[]; only?: "YouTube" | "Instag
   const yt = rows.filter((r) => isYouTube(r.platform)), ig = rows.filter((r) => !isYouTube(r.platform));
   const views = (rs: PerfRow[]) => rs.reduce((a, r) => a + (Number(r.views) || 0), 0);
   return (
-      <FunnelPanel aria="Cost and funnel" spendLabel={only ? `${only} cost` : "Total cost"} spend={fmtInr(m.spend)}
+      <FunnelPanel aria="Cost and funnel" spendLabel={only ? `${only} cost` : "Total cost"} spendInfo={PERF_SPEND_INFO} spend={fmtInr(m.spend)}
         meta={[
           { label: "Influencers", value: fmtInt(new Set(rows.map((r) => r.influencer_id)).size) },
           { label: only ? `${only} posts` : "Posts", value: fmtInt(rows.length) },
