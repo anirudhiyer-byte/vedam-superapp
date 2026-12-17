@@ -6,6 +6,8 @@
 -- Fake data only (@example.invalid, ZZTEST notes), dated 2017 so real rows never mix in.
 -- It refuses to run unless app_flags.environment = 'staging'.
 -- Spend amounts are checked as a difference from a baseline (Consultants spend has no date and is always added).
+-- "Wrote nothing" is checked as no change from the row count taken at the start: staging may already hold entries
+-- (deleted ones stay in the table), so the table is not expected to be empty (owner approved, 17 Dec 2026).
 --
 -- Fake entries (saved through the RPC as an admin):
 --   E1 School Connect  2017-03-10 .. 03-12  ₹30,000   (₹10,000 a day)
@@ -60,7 +62,7 @@ create or replace function pg_temp.run_offline_spend_tests()
 returns table (test text, pass boolean, detail text) language plpgsql as $$
 declare
   tn text[] := '{}'; tp boolean[] := '{}'; td text[] := '{}';
-  adm uuid; usr uuid; r jsonb; q jsonb; r0 jsonb; s text; ok boolean; n bigint; n2 bigint;
+  adm uuid; usr uuid; r jsonb; q jsonb; r0 jsonb; s text; ok boolean; n bigint; n2 bigint; n0 bigint;
   e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; fn text;
   mar jsonb := '{"from":"2017-03-01","to":"2017-03-31"}'::jsonb;
   good jsonb := '{"channel":"school_connect","date_from":"2017-03-10","date_to":"2017-03-12","amount":30000,"note":"ZZTEST E1"}'::jsonb;
@@ -72,6 +74,7 @@ begin
     adm := pg_temp.os_user('zztest-os-admin@example.invalid');
     insert into public.user_roles (user_id, role) values (adm, 'admin');
     usr := pg_temp.os_user('zztest-os-user@example.invalid');
+    select count(*) into n0 from public.growth_offline_spend;   -- rows already there (live or deleted) before any request
 
     -- ════ A. security ════
     foreach fn in array array['growth_offline_spend_list', 'growth_offline_spend_save', 'growth_offline_spend_delete'] loop
@@ -85,7 +88,7 @@ begin
       tn := tn || ('A a signed-in non-admin gets FORBIDDEN from ' || fn); td := td || r::text; tp := tp || (r->>'message' = 'FORBIDDEN');
     end loop;
     select count(*) into n from public.growth_offline_spend;
-    tn := tn || text 'A the refused saves wrote nothing'; td := td || n::text; tp := tp || (n = 0);
+    tn := tn || text 'A the refused saves wrote nothing'; td := td || format('%s rows, %s before', n, n0); tp := tp || (n = n0);
     r := pg_temp.os_call(adm, 'select to_jsonb(count(*)) from public.growth_offline_spend');
     tn := tn || text 'A the table cannot be read from the browser, even by an admin (42501)'; td := td || r::text; tp := tp || (r->>'sqlstate' = '42501');
     r := pg_temp.os_call(adm, 'insert into public.growth_offline_spend (channel, date_from, date_to, amount) values (''school_connect'', ''2017-03-01'', ''2017-03-01'', 1) returning to_jsonb(id)');
@@ -159,7 +162,7 @@ begin
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_list', '{"from":"2017-03-01"}'));
     tn := tn || text 'B list takes no keys'; td := td || r::text; tp := tp || (r->>'message' = 'UNKNOWN_KEY: from');
     select count(*) into n from public.growth_offline_spend;
-    tn := tn || text 'B none of the refused requests wrote a row'; td := td || n::text; tp := tp || (n = 0);
+    tn := tn || text 'B none of the refused requests wrote a row'; td := td || format('%s rows, %s before', n, n0); tp := tp || (n = n0);
 
     -- ════ baseline ════
     r0 := pg_temp.os_call(adm, pg_temp.os_rpc('growth_season_spend', mar));
