@@ -219,4 +219,18 @@ const VOSP_CSS = `
 .vosp .vosp-note{min-width:160px;color:var(--fg70);overflow-wrap:anywhere}
 .vosp .vosp-act{text-align:right;white-space:nowrap}
 @media (max-width:480px){.vosp .vosp-form,.vosp .vosp-list{padding:16px}.vosp .vosp-two{grid-template-columns:minmax(0,1fr)}}
+/* A narrow Entries card (sidebar open at 1280px, tablets, phones): each entry becomes a small block instead of a table
+   row, so nothing scrolls sideways and Delete is never cut. vcn-scroll is already an inline-size container. */
+@container (max-width:600px){
+  .vosp .vosp-t thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .vosp .vosp-t,.vosp .vosp-t tbody{display:block}
+  .vosp .vosp-t tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"per amt" "ch act" "note note";gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--bd)}
+  .vosp .vosp-t tbody tr:last-child{border-bottom:0}
+  .vosp .vosp-t td{display:block;padding:0;border:0;min-width:0}
+  .vosp .vosp-t td:nth-child(1){grid-area:per;font-weight:600;white-space:normal}
+  .vosp .vosp-t td:nth-child(2){grid-area:ch;color:var(--fg70)}
+  .vosp .vosp-t td:nth-child(3){grid-area:amt;font-weight:700}
+  .vosp .vosp-t td:nth-child(4){grid-area:note;min-width:0;font-size:13px}
+  .vosp .vosp-t td:nth-child(5){grid-area:act}
+}
 `;
