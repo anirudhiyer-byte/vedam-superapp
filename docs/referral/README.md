@@ -264,11 +264,16 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 
 ## One-time celebrations (migration 0253)
 
-- **Invite sent**: the success message's tick draws itself (circle from 12 o'clock, then the tick, 0.67 s), every time the
-  message appears. **Reward earned**: on a reward photo, the green badge pops, its tick draws, a ring and eight dots burst
-  and fade (1 s), **once per account** per reward. Plain CSS in `globals.css` with the page's own SVG icons; no
-  animation library, nothing loaded at runtime. The resting style is the last frame, so with "reduce motion" (or on any
-  later visit) the icon just sits there exactly as the animation ends.
+- **Look**: an original wavy-edged seal (12 waves, `src/lib/referral/seal-path.ts`) in Electric Violet `#8A18FF` with a
+  Vedam Orange `#F97D03` tick. Used for the invite success message (18px; the message box is light violet `#F3ECFF`,
+  text Vedam Violet `#2B135C`) and on an earned reward's photo (22px, white ring).
+- **Motion** (~1.1 s, plain SVG + CSS in `globals.css` "Referral page · brand seal"; no library): the seal pops with a
+  spring (`linear()` easing) and turns upright; its edge starts as a circle and the waves grow, flow and settle (SVG
+  `<animate>` started with `beginElement()`); the tick draws and pops; a sheen passes over; wavy ripples (rewards: plus
+  orange rhomboids and violet dots) burst and fade. The burst leaves the page after 1.6 s. The resting style is the last
+  frame (checked: max pixel difference 1/255), so with "reduce motion", in a browser without `linear()`, or on any later
+  visit the seal just sits there. Invite: plays every time the message appears. Reward: **once per account**, and only
+  when the badge comes on screen (until then a fresh badge waits hidden, so it pops in rather than flashing first).
 - **Once per account**: `referral_rewards.seen_at` (null = not shown yet). The menu sends `unseen` on a slab only when it
   is above 0 (no ids; a slab without unseen rewards keeps the 0248 keys). When an earned badge first comes on screen,
   the page calls `referral_mark_rewards_seen({ kind, threshold })` as the user: it marks only that account's own,

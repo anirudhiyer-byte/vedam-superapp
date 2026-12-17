@@ -318,44 +318,40 @@ body::after {
   .vx-refresh[data-refreshing] .vx-refresh-sweep::after { animation: none; }
 }
 
-/* ===== Referral page · one-time celebrations (plain CSS + the page's own SVG icons, no library) =====
-   Same look and timing as the earlier Lottie files (frame / 30 = seconds, ease cubic-bezier(.4,0,.2,1)).
-   The resting style of every element IS the last frame, so "no animation" (reduced motion, or a later visit) looks
-   exactly like the end of the animation. Used by src/components/referral/celebrate.tsx. */
-.ref-sent circle, .ref-sent path, .ref-earn-play .ref-earn-badge path {
-  stroke-dasharray: var(--ref-len); stroke-dashoffset: 0;
-  animation: ref-draw var(--ref-dur) cubic-bezier(.4, 0, .2, 1) var(--ref-delay, 0s) both;
-}
-/* invite sent (CheckCircle: circle r 9 ≈ 56.6 long, tick ≈ 10.9): the circle draws clockwise from 12 o'clock, then the tick */
-.ref-sent circle { --ref-len: 57; --ref-dur: .433s; transform-box: fill-box; transform-origin: center; transform: rotate(-90deg); }
-.ref-sent path { --ref-len: 11; --ref-dur: .3s; --ref-delay: .367s; }
-@keyframes ref-draw { from { stroke-dashoffset: var(--ref-len); } to { stroke-dashoffset: 0; } }
+/* ===== Referral page · brand seal (one-time celebrations, plain SVG + CSS, no library) =====
+   Used by src/components/referral/celebrate.tsx. A wavy-edged violet seal (#8A18FF) with an orange tick (#F97D03).
+   The resting style of every piece IS the last frame, so with reduce motion or on a later visit the seal just sits there.
+   The spring uses linear(); a browser without it skips the animation (the declaration is dropped) and shows the rest. */
+.rs-seal { position: relative; display: inline-grid; flex-shrink: 0; }
+.rs-seal > svg { width: 100%; height: 100%; overflow: visible; }
+.rs-glow { opacity: .22; }
+.rs-tick { fill: none; stroke: #F97D03; stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 62; stroke-dashoffset: 0; }
+.rs-body, .rs-tick, .rs-rip, .rs-cf { transform-box: view-box; transform-origin: 50px 50px; }
+.rs-wait .rs-body, .rs-wait .rs-tick { scale: 0; }
 
-/* reward earned: the badge pops (0 → 116% → 100%), its tick draws (Check ≈ 19.8 long), a ring and eight dots burst and fade */
-.ref-earn-play .ref-earn-badge { animation: ref-pop .433s cubic-bezier(.4, 0, .2, 1) both; }
-.ref-earn-play .ref-earn-badge path { --ref-len: 21; --ref-dur: .3s; --ref-delay: .267s; }
-@keyframes ref-pop { 0% { transform: scale(0); } 61.5% { transform: scale(1.16); } 100% { transform: scale(1); } }
-.ref-earn-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
-.ref-earn-ring {
-  position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 9999px;
-  border: 1.5px solid #1f9d57; opacity: 0; animation: ref-ring 1s cubic-bezier(.4, 0, .2, 1) both;
+.rs-play .rs-body {
+  animation: rs-pop .95s linear(0, .32 5%, .78 11%, 1.12 18%, 1.17 22%, 1.1 28%, .98 36%, .95 42%, .99 52%, 1.01 62%, 1) both,
+             rs-turn .9s cubic-bezier(.16, .84, .24, 1) both;
 }
-@keyframes ref-ring {
-  0% { opacity: 0; transform: scale(.9); } 16.7% { opacity: 0; } 20% { transform: scale(.9); } 23.3% { opacity: .55; }
-  73.3% { opacity: 0; transform: scale(2); } 100% { opacity: 0; transform: scale(2); }
+@keyframes rs-pop { from { scale: 0; } to { scale: 1; } }
+@keyframes rs-turn { from { rotate: -75deg; } to { rotate: 0deg; } }
+.rs-play .rs-glow { animation: rs-glow 1.1s cubic-bezier(.3, 0, .2, 1) both; }
+@keyframes rs-glow { 0% { opacity: 0; } 35% { opacity: .75; } 100% { opacity: .22; } }
+.rs-play .rs-tick { animation: rs-draw .36s cubic-bezier(.65, 0, .35, 1) .34s both, rs-tick-pop .32s cubic-bezier(.3, 1.6, .5, 1) .66s both; }
+@keyframes rs-draw { from { stroke-dashoffset: 62; } to { stroke-dashoffset: 0; } }
+@keyframes rs-tick-pop { 0% { scale: 1; } 45% { scale: 1.14; } 100% { scale: 1; } }
+.rs-sheen { animation: rs-sheen .55s cubic-bezier(.45, 0, .25, 1) .66s both; }
+@keyframes rs-sheen { from { transform: translateX(0) rotate(18deg); } to { transform: translateX(150px) rotate(18deg); } }
+.rs-rip { fill: none; stroke: #8A18FF; stroke-width: 2.2; vector-effect: non-scaling-stroke; opacity: 0; animation: rs-rip .85s cubic-bezier(.15, .7, .3, 1) both; }
+@keyframes rs-rip { 0% { opacity: 0; scale: .95; } 10% { opacity: .5; } 100% { opacity: 0; scale: 2.25; } }
+.rs-cf { animation: rs-cf-move .95s cubic-bezier(.12, .75, .3, 1) both; }
+.rs-cf > .rs-cfi { opacity: 0; animation: rs-cf-fade .95s linear both; }
+@keyframes rs-cf-move {
+  from { transform: translate(50px, 50px) rotate(var(--rs-a)) translateX(30px) rotate(0deg); }
+  to { transform: translate(50px, 50px) rotate(calc(var(--rs-a) + 26deg)) translateX(var(--rs-r)) rotate(var(--rs-spin)); }
 }
-.ref-earn-dot { position: absolute; left: 0; top: 0; animation: ref-dot-move 1s cubic-bezier(.4, 0, .2, 1) both; }
-.ref-earn-dot > span {
-  position: absolute; left: calc(var(--ref-size) / -2); top: calc(var(--ref-size) / -2); width: var(--ref-size); height: var(--ref-size);
-  border-radius: 9999px; background: var(--ref-color); opacity: 0; animation: ref-dot-fade 1s cubic-bezier(.4, 0, .2, 1) both;
-}
-@keyframes ref-dot-move {
-  0%, 20% { transform: rotate(var(--ref-angle)) translateX(10px); } 73.3%, 100% { transform: rotate(var(--ref-angle)) translateX(20.5px); }
-}
-@keyframes ref-dot-fade {
-  0% { opacity: 0; transform: scale(.6); } 16.7% { opacity: 0; } 20% { transform: scale(.6); } 26.7% { opacity: 1; }
-  40% { transform: scale(1); } 53.3% { opacity: 1; } 80% { opacity: 0; transform: scale(.4); } 100% { opacity: 0; transform: scale(.4); }
-}
+@keyframes rs-cf-fade { 0% { opacity: 0; scale: .4; } 12% { opacity: 1; scale: 1.15; } 55% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .5; } }
 @media (prefers-reduced-motion: reduce) {
-  .ref-sent circle, .ref-sent path, .ref-earn-badge, .ref-earn-badge path, .ref-earn-ring, .ref-earn-dot, .ref-earn-dot > span { animation: none; }
+  .rs-seal *, .rs-seal *::before, .rs-seal *::after { animation: none !important; }
+  .rs-wait .rs-body, .rs-wait .rs-tick { scale: 1; }
 }

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle } from "@/components/vsat/icons";
+import { ArrowLeft } from "@/components/vsat/icons";
 import { Referrals } from "@/components/referral/referral-list";
 import { RewardList } from "@/components/referral/reward-list";
 import { RewardStream } from "@/components/referral/reward-stream";
@@ -250,8 +250,8 @@ function InviteForm({ status, onDone }: { status: MyStatus; onDone: () => Promis
           </p>
         )}
         {sentTo && (
-          <p role="status" className="mt-4 flex items-start gap-2 rounded-[12px] bg-[#eef9f3] px-3.5 py-2.5 text-[14px] leading-normal text-[#136339]">
-            <SentTick className="mt-0.5"><CheckCircle size={17} /></SentTick><span>Invite created for <strong className="font-bold">{sentTo}</strong>. We are sending it now{offer ? <> — they have {validityText(status.validHours)} to use it</> : null}.</span>
+          <p role="status" className="mt-4 flex items-start gap-2 rounded-[12px] border border-[#e4d5ff] bg-[#f3ecff] px-3.5 py-2.5 text-[14px] leading-normal text-[#2b135c]">
+            <SentTick className="mt-px" /><span>Invite created for <strong className="font-bold">{sentTo}</strong>. We are sending it now{offer ? <> — they have {validityText(status.validHours)} to use it</> : null}.</span>
           </p>
         )}
 

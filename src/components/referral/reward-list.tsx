@@ -61,7 +61,7 @@ export function RewardList({ menu, onSeen }: { menu: RewardMenu | null; onSeen?:
 
 /**
  * A reward's product photo (0248). The state the icon used to show stays visible: a violet ring for the next reward,
- * a small green tick when earned (a short animation the first time this account sees it, see EarnedTick), a small lock
+ * the brand seal (violet, orange tick) when earned (a short animation the first time this account sees it, see EarnedTick), a small lock
  * while locked. The photo is decoration (alt=""): the name is next to it.
  */
 function Photo({ url, state, fresh, onSeen }: { url: string; state: RewardState; fresh?: SeenSlab; onSeen?: (s: SeenSlab) => void }) {
@@ -71,8 +71,8 @@ function Photo({ url, state, fresh, onSeen }: { url: string; state: RewardState;
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full rounded-[13px] object-contain p-1" />
       {state === "earned" && (
-        <span className="absolute -bottom-1 -right-1 grid">
-          <EarnedTick fresh={!!fresh} onSeen={fresh && onSeen ? () => onSeen(fresh) : undefined}><span className="grid h-5 w-5 place-items-center rounded-full bg-[#1f9d57] text-white ring-2 ring-white"><Check size={12} strokeWidth={2.6} /></span></EarnedTick>
+        <span className="absolute -bottom-[5px] -right-[5px] grid">
+          <EarnedTick fresh={!!fresh} onSeen={fresh && onSeen ? () => onSeen(fresh) : undefined} />
         </span>
       )}
       {state === "locked" && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-[#f1eef6] text-[#5f5778] ring-2 ring-white"><Lock size={11} strokeWidth={2.2} /></span>}
