@@ -1,16 +1,18 @@
 // Pure helpers for the Season Dashboard's "Online vs Offline" chart. No UI and no network, so they can be unit-tested.
-// The counts come from growth_season_modes (migration 0226): the database checks the admin and puts every student of
-// the Total Leads / Paid Applications / Enrolments cards in exactly one of the eight buckets below. Nothing is stored.
+// The counts come from growth_season_modes (migrations 0226, 0254): the database checks the admin and puts every student
+// of the Total Leads / Paid Applications / Enrolments cards in exactly one of the nine buckets below. Nothing is stored.
+// The spend row comes from growth_season_spend (0225, 0255): Online and Offline totals and the channels inside them.
 
 export type Mode = "online" | "offline";
 export const STAGES = ["leads", "paid", "enrolled"] as const;
 export type Stage = (typeof STAGES)[number];
 export type StageCounts = Record<Stage, number>;
 
-/** The eight buckets, in the order the database returns them and the chart lists them. */
+/** The nine buckets, in the order the database returns them and the chart lists them. */
 export const MODE_BUCKETS = [
-  { key: "influencer", mode: "online", label: "Influencer Marketing" },
+  { key: "influencer", mode: "online", label: "Influencer Marketing", hint: "Including Telegram" },
   { key: "paid_ads", mode: "online", label: "Paid Ads" },
+  { key: "vedantu", mode: "online", label: "Vedantu" },
   { key: "other_products", mode: "online", label: "Other Products", hint: "Code Sprint, Bootcamp, PYQs, College Predictor" },
   { key: "organic", mode: "online", label: "Organic", hint: "Every other source and no source" },
   { key: "school_connect", mode: "offline", label: "School Connect" },
@@ -44,7 +46,7 @@ function stageCounts(o: unknown): StageCounts | null {
 }
 
 /**
- * Reads the answer of growth_season_modes. All eight buckets must be there, each once, on the right side (online /
+ * Reads the answer of growth_season_modes. All nine buckets must be there, each once, on the right side (online /
  * offline) and with real counts; anything else makes the whole answer unusable, so the chart says it could not be
  * loaded instead of drawing wrong bars.
  */
@@ -97,4 +99,70 @@ export function proofNote(p: StageCounts): string | null {
   if (p.leads === 0 && p.paid === 0 && p.enrolled === 0) return null;
   const f = (n: number) => n.toLocaleString("en-IN");
   return `Offline includes ${f(p.leads)} leads, ${f(p.paid)} paid and ${f(p.enrolled)} enrolments counted by a BDM coupon or an Elevate payment (their UTM source is not an offline one).`;
+}
+
+/**
+ * Widths (in %) of the two sides of a butterfly row: each side is measured against the larger side of the same row, so
+ * the larger one is 100% and the rows are never compared with each other (₹ and student counts differ in scale).
+ * A side above 0 never gets less than `min`, so it stays visible. null when both sides are 0 or a number is bad.
+ */
+export function sideWidths(online: number, offline: number, min = 2): { online: number; offline: number } | null {
+  const ok = (n: number) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (!ok(online) || !ok(offline)) return null;
+  const max = Math.max(online, offline);
+  if (max === 0) return null;
+  const w = (n: number) => (n === 0 ? 0 : Math.max(min, (n / max) * 100));
+  return { online: w(online), offline: w(offline) };
+}
+
+// ═══════════════════════════════ the Spend row (growth_season_spend, 0255) ═══════════════════════════════
+
+export type SpendPart = { key: string; label: string; hint?: string; amount: number };
+export type ModeSpend = { online: number; offline: number; parts: Record<Mode, SpendPart[]> };
+
+/** The channels inside each side of the Spend row, in the order they are listed. `manual` = filled by hand (0255). */
+export const SPEND_PARTS = [
+  { key: "ads", mode: "online", label: "Paid Ads", from: "by_channel" },
+  { key: "influencers", mode: "online", label: "Influencer Marketing", from: "by_channel" },
+  { key: "telegram", mode: "online", label: "Telegram", hint: "Part of Influencer Marketing", from: "by_channel" },
+  { key: "vedantu", mode: "online", label: "Vedantu", from: "by_channel" },
+  { key: "consultants", mode: "offline", label: "Consultant", from: "by_channel" },
+  { key: "school_connect", mode: "offline", label: "School Connect", hint: "Filled by hand", from: "manual" },
+  { key: "education_fair", mode: "offline", label: "Education Fair", hint: "Filled by hand", from: "manual" },
+] as const satisfies readonly { key: string; mode: Mode; label: string; hint?: string; from: "by_channel" | "manual" }[];
+
+const money = (v: unknown): number | null => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+/** Same amount to the paisa (the database rounds each channel to 2 decimals, so their sums can differ by a float hair). */
+const samePaisa = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
+/**
+ * Reads the Online / Offline part of growth_season_spend's answer. Every channel must be a real amount of 0 or more, and
+ * the database's by_mode totals must equal their channels added up (and spend = online + offline); otherwise null, and
+ * the Spend row says it could not be loaded instead of showing a wrong ₹. An answer from before 0255 (no manual /
+ * by_mode) is also null.
+ */
+export function parseModeSpend(raw: unknown): ModeSpend | null {
+  const o = obj(raw);
+  if (!o) return null;
+  const src = { by_channel: obj(o.by_channel), manual: obj(o.manual) };
+  const byMode = obj(o.by_mode);
+  const spend = money(o.spend);
+  if (!src.by_channel || !src.manual || !byMode || spend === null) return null;
+  const online = money(byMode.online), offline = money(byMode.offline);
+  if (online === null || offline === null) return null;
+
+  const parts: Record<Mode, SpendPart[]> = { online: [], offline: [] };
+  const sum: Record<Mode, number> = { online: 0, offline: 0 };
+  for (const d of SPEND_PARTS) {
+    const amount = money(src[d.from]![d.key]);
+    if (amount === null) return null;
+    parts[d.mode].push({ key: d.key, label: d.label, ...("hint" in d ? { hint: d.hint } : {}), amount });
+    sum[d.mode] += amount;
+  }
+  if (!samePaisa(sum.online, online) || !samePaisa(sum.offline, offline) || !samePaisa(online + offline, spend)) return null;
+  return { online, offline, parts };
 }
