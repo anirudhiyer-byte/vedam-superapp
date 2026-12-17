@@ -23,7 +23,9 @@ type Preset = { value: string; label: string };
  * Three cards (Total Leads / Paid Applications / Enrolments) and the list behind each one, then a Total Spend card.
  * Numbers and lists come from growth_season_counts / growth_season_drill (migration 0108): admin only, checked in the
  * database, one shared definition so a card and its list cannot disagree. The browser never touches the tables.
- * Total Spend comes from growth_season_spend (0225): the five marketing channels added up for the same window.
+ * Total Spend comes from growth_season_spend (0225): the five marketing channels added up for the same window, plus
+ * (0255) the School Connect / Education Fair spend filled by hand in School Connect → Spend. The same answer feeds
+ * the Spend row of Online vs Offline, so the dashboard asks for it once.
  * CPL / CPP / CPE (under Leads / Paid / Enrolments) and the Leads → Paid and Paid → Enrolments percentages are
  * worked out here from those two answers (src/lib/growth/season-spend.ts).
  * Layout, card effects and the list popup follow the CRM's Season Dashboard (colours stay on the staging palette).
@@ -89,6 +91,7 @@ export function SeasonPanel() {
   const [preset, setPreset] = useState<Preset | null>(null);
   const [hover, setHover] = useState<string | null>(null); // a source hovered in the donut or the paid bars (shared)
   const [spend, setSpend] = useState<SeasonSpend | null>(null);
+  const [spendRaw, setSpendRaw] = useState<unknown>(null); // the same answer, for the Spend row of Online vs Offline (0255)
   const [spendLoading, setSpendLoading] = useState(true);
   const [spendErr, setSpendErr] = useState("");
   const seq = useRef(0);
@@ -126,16 +129,17 @@ export function SeasonPanel() {
 
   // Total Spend for the same window (its own call: the three cards keep working if this one fails)
   useEffect(() => {
-    if (rangeError) { setSpendLoading(false); setSpendErr(""); setSpend(null); return; }
+    if (rangeError) { setSpendLoading(false); setSpendErr(""); setSpend(null); setSpendRaw(null); return; }
     const id = ++spendSeq.current;
     setSpendLoading(true); setSpendErr("");
     void rpc<unknown>(sb, "growth_season_spend", buildCountsPayload({ from, to, campaignId })).then((r) => {
       if (id !== spendSeq.current) return; // an older answer arrived late
       setSpendLoading(false);
-      if (r.error) { setSpendErr(seasonError(r.code)); setSpend(null); return; }
+      if (r.error) { setSpendErr(seasonError(r.code)); setSpend(null); setSpendRaw(null); return; }
       const v = parseSpend(r.data);
-      if (!v) { setSpendErr("Something went wrong. Please try again."); setSpend(null); return; }
+      if (!v) { setSpendErr("Something went wrong. Please try again."); setSpend(null); setSpendRaw(null); return; }
       setSpend(v);
+      setSpendRaw(r.data);
     });
   }, [sb, from, to, campaignId, rangeError, tick]);
 
@@ -229,7 +233,7 @@ export function SeasonPanel() {
               {spendErr ? (
                 <span className="sd-serr" role="alert">{spendErr} <button type="button" className="sd-retry" onClick={() => setTick((t) => t + 1)}>Try again</button></span>
               ) : (
-                <span className="sd-cost sd-note">Ads + Influencers + Telegram + Vedantu + Consultants</span>
+                <span className="sd-cost sd-note">Ads + Influencers + Telegram + Vedantu + Consultants + School Connect + Education Fair</span>
               )}
             </div>
           </div>
@@ -241,7 +245,8 @@ export function SeasonPanel() {
           <SeasonPaid sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} hover={hover} onHover={setHover}
             onPick={(value, label) => { if (!ready) return; setPreset({ value, label }); setOpen("paid"); }} />
         </div>
-        <SeasonModes sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} />
+        <SeasonModes sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick}
+          spend={{ raw: spendRaw, loading: spendLoading, err: spendErr }} onRetry={() => setTick((t) => t + 1)} />
         <SeasonFunnel sb={sb} from={from} to={to} campaignId={campaignId} off={!!rangeError} tick={tick} />
       </div>
 
