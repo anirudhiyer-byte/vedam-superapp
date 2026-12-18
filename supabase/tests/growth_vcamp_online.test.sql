@@ -95,7 +95,7 @@ begin
     perform pg_temp.vo_lead('o8', 'paid',           pu,   '2091-06-15 10:00+05:30', '2091-07-04 11:00+05:30', 'simulated', 'schoolconnect');
     -- outside the window: an online student who paid before the campaign
     perform pg_temp.vo_lead('o9', 'paid',           gg,   '2091-06-15 10:00+05:30', '2091-06-30 11:00+05:30');
-    -- two leads registered in the window (one online, one offline): the lead rows keep counting both
+    -- two leads registered in the window (one online, one offline): since 0263 the lead rows count only l1 (online)
     perform pg_temp.vo_lead('l1', 'paid',           gg,   '2091-07-08 10:00+05:30');
     perform pg_temp.vo_lead('l2', 'School Connect', pu,   '2091-07-08 11:00+05:30');
 
