@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { buildCountsPayload, seasonError } from "@/lib/growth/season";
-import { MODE_COST, STAGES, modeCost, parseModeSpend, parseModes, proofNote, sideWidths, type Mode, type SeasonModes as Data, type Stage } from "@/lib/growth/season-modes";
+import { MODE_COST, STAGES, costText, modeCost, parseModeSpend, parseModes, proofNote, sideWidths, type Mode, type SeasonModes as Data, type Stage } from "@/lib/growth/season-modes";
 import { fmtInr } from "@/lib/growth/season-spend";
 import { rpc } from "./shared";
 
@@ -73,12 +73,11 @@ export function SeasonModes({ sb, from, to, campaignId, off, tick, spend, onRetr
   };
   const spendMsg = spend.loading ? "Loading spend…" : spend.err || (!ms ? "Spend could not be loaded." : "");
 
-  // CPL / CPP per side: "…" while the spend loads, "—" when it failed or the side's count is 0
+  // CPL / CPP per side: "…" until BOTH the spend and the counts have loaded (never new spend ÷ old counts),
+  // "—" when the spend failed or the side's count is 0
   const costFor = (s: Stage, d: Data): Cost | undefined => {
     if (s !== "leads" && s !== "paid") return undefined;
-    const c = ms ? modeCost(ms, d.totals, s) : null;
-    const t = (m: Mode) => (spend.loading ? "…" : c ? fmtInr(c[m]) : "—");
-    return { ...MODE_COST[s], text: { online: t("online"), offline: t("offline") } };
+    return { ...MODE_COST[s], text: costText(ms ? modeCost(ms, d.totals, s) : null, spend.loading || loading) };
   };
   const countRows: Row[] = data ? STAGES.map((s) => ({
     key: s, label: ROW_LABEL[s], online: data.totals.online[s], offline: data.totals.offline[s], money: false, cost: costFor(s, data),
