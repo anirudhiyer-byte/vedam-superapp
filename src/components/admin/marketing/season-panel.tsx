@@ -9,6 +9,7 @@ import {
 } from "@/lib/growth/season";
 import { SOURCE_FILTER_COL } from "@/lib/growth/season-sources";
 import { conversionPct, costPer, fmtInr, fmtPct, parseSpend, type SeasonSpend } from "@/lib/growth/season-spend";
+import { seasonSpendNotes, todayIst } from "@/lib/growth/spend-rule";
 import { CSS, rpc } from "./shared";
 import { SeasonSources } from "./season-sources";
 import { SeasonPaid } from "./season-paid";
@@ -60,7 +61,6 @@ const CONV: Partial<Record<DrillKind, { of: DrillKind; label: string }>> = {
 };
 const META = Object.fromEntries(CARDS.map((c) => [c.kind, c])) as Record<DrillKind, (typeof CARDS)[number]>;
 
-const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
 /** Same as the CRM: a header click flips newest/largest first ↔ oldest/smallest first. It never goes back to "no sort". */
@@ -150,6 +150,10 @@ export function SeasonPanel() {
   // spend and counts must both be on screen (and for the same window) before a cost-per number is shown
   const spendReady = ready && !!spend && !spendLoading && !spendErr;
   const costText = (k: DrillKind) => (spendReady ? fmtInr(costPer(spend?.spend, num(k))) : loading || spendLoading ? "…" : "—");
+  // lines under Total Spend (docs/metrics/spend-rules.md S1): the window's To comes from the spend answer itself
+  const spendNotes = spend && !spendLoading && !spendErr && !rangeError
+    ? seasonSpendNotes({ to: (spendRaw as { to?: string } | null)?.to, today: todayIst(), consultants: spend.byChannel.consultants }, fmtInr)
+    : { tillToday: null, consultants: null };
   const convText = (k: DrillKind, of: DrillKind) => (ready ? fmtPct(conversionPct(num(k), num(of))) : loading ? "…" : "—");
 
   return (
@@ -187,7 +191,7 @@ export function SeasonPanel() {
           <span className="sd-vdiv" aria-hidden="true" />
           <span className="sd-eyebrow sd-acc">Campaign</span>
           <select className="mk-sel sd-camp" value={campaignId} onChange={(e) => setCampaignId(e.target.value)} aria-label="Campaign">
-            <option value="">All-time (no campaign)</option>
+            <option value="">No campaign (use the dates)</option>
             {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
@@ -233,7 +237,11 @@ export function SeasonPanel() {
               {spendErr ? (
                 <span className="sd-serr" role="alert">{spendErr} <button type="button" className="sd-retry" onClick={() => setTick((t) => t + 1)}>Try again</button></span>
               ) : (
-                <span className="sd-cost sd-note">Ads + Influencers + Telegram + Vedantu + Consultants + School Connect + Education Fair</span>
+                <>
+                  <span className="sd-cost sd-note">Ads + Influencers (Live posts only) + Telegram + Vedantu + Consultants + School Connect + Education Fair</span>
+                  {spendNotes.tillToday && <span className="sd-cost sd-note">{spendNotes.tillToday}</span>}
+                  {spendNotes.consultants && <span className="sd-cost sd-note">{spendNotes.consultants}</span>}
+                </>
               )}
             </div>
           </div>

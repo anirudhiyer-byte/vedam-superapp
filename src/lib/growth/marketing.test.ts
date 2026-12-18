@@ -42,10 +42,11 @@ describe("metrics", () => {
   // Before 0113 every such row carried all of the UTM's leads and this function de-duplicated them.
   it("rows sharing a UTM have their own leads (0113): totals add the rows up", () => {
     const rows = [
-      perf({ id: "1", utm_key: "u", campaign_id: "c8", cost: 100, leads: 67, payments: 5, enrollments: 1 }),
-      perf({ id: "2", utm_key: "u", campaign_id: "c9", cost: 50, leads: 50, payments: 5 }),
-      perf({ id: "3", utm_key: "u", campaign_id: "c9", cost: 25, leads: 4, payments: 1 }),
-      perf({ id: "4", utm_key: null, cost: 10, leads: 0 }),
+      // a past Live Date: spend counts only for rows dated on or before today (spend-rule.ts, owner approved 17 Dec 2026)
+      perf({ id: "1", utm_key: "u", campaign_id: "c8", cost: 100, leads: 67, payments: 5, enrollments: 1, live_date: "2026-11-01" }),
+      perf({ id: "2", utm_key: "u", campaign_id: "c9", cost: 50, leads: 50, payments: 5, live_date: "2026-11-01" }),
+      perf({ id: "3", utm_key: "u", campaign_id: "c9", cost: 25, leads: 4, payments: 1, live_date: "2026-11-01" }),
+      perf({ id: "4", utm_key: null, cost: 10, leads: 0, live_date: "2026-11-01" }),
     ];
     expect(totals(rows)).toMatchObject({ spend: 185, leads: 121, payments: 11, enrollments: 1 });
     expect(totals([])).toMatchObject({ spend: 0, leads: 0, cpl: null });
@@ -95,7 +96,7 @@ describe("listing cards", () => {
     expect(c.anyWindow).toBe(true);
   });
   it("influencers: live posts, unique channels, spend, views", () => {
-    const p = (o: Partial<PostRow>) => ({ influencer_id: "i1", live_status: "Live", cost: 0, actual_views: null, ...o }) as PostRow;
+    const p = (o: Partial<PostRow>) => ({ influencer_id: "i1", live_status: "Live", live_date: "2026-11-01", cost: 0, actual_views: null, ...o }) as PostRow;
     expect(inflCards([p({ cost: 25000, actual_views: 17200 }), p({ influencer_id: "i2", live_status: "Planned", cost: 0 }), p({ cost: 100, actual_views: 5 })]))
       .toEqual({ postsLive: 2, channels: 2, spend: 25100, views: 17205 });
   });

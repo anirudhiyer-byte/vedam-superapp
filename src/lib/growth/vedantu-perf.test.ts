@@ -49,8 +49,9 @@ describe("cards = totals of the Listing rows", () => {
       leads: 3, leads_all: 6, payments: 1, payments_all: 1, enrollments_all: 0 }),
     row({ id: "3", live_link: null, utm_link: "https://u/2 " }),
   ];
+  // the rows are dated 2091; spend counts only up to "today" (spend-rule.ts), so today is given (owner approved 17 Dec 2026)
   it("unique videos and UTMs, views, spend, counts", () => {
-    const k = perfKpis(rows);
+    const k = perfKpis(rows, "2091-12-31");
     expect(k.uniqueVideos).toBe(1);
     expect(k.uniqueUtms).toBe(2);
     expect(k.totalViews).toBe(1500);
@@ -58,7 +59,7 @@ describe("cards = totals of the Listing rows", () => {
     expect([k.leadsWin, k.leadsAll, k.payWin, k.payAll, k.enrollments]).toEqual([8, 16, 3, 5, 1]);
   });
   it("CPL, CPP and L2P use the all-time counts", () => {
-    const k = perfKpis(rows);
+    const k = perfKpis(rows, "2091-12-31");
     expect(k.cpl).toBeCloseTo(15400 / 16);
     expect(k.cpp).toBeCloseTo(15400 / 5);
     expect(k.l2p).toBeCloseTo(31.25);

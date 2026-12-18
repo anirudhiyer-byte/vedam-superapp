@@ -3,16 +3,18 @@
 -- How to run: apply 0255 on staging, then paste this whole file into the staging SQL editor or run it through the
 -- Supabase MCP. The last statement returns one row per test: test | pass | detail.
 -- Everything is created inside a block that is rolled back at the end (ZDONE): nothing stays.
--- Fake data only (@example.invalid, ZZTEST notes), dated 2097 so real rows never mix in.
+-- Fake data only (@example.invalid, ZZTEST notes), dated 2017 so real rows never mix in.
 -- It refuses to run unless app_flags.environment = 'staging'.
 -- Spend amounts are checked as a difference from a baseline (Consultants spend has no date and is always added).
+-- "Wrote nothing" is checked as no change from the row count taken at the start: staging may already hold entries
+-- (deleted ones stay in the table), so the table is not expected to be empty (owner approved, 17 Dec 2026).
 --
 -- Fake entries (saved through the RPC as an admin):
---   E1 School Connect  2097-03-10 .. 03-12  ₹30,000   (₹10,000 a day)
---   E2 Education Fair  2097-03-15 (one day) ₹1,000
---   E3 School Connect  2097-03-25 .. 04-03  ₹10,000   (10 days: 7 in March, 3 in April)
---   E4 Education Fair  2097-03-20 .. 03-22  ₹100      (₹33.333… a day → 33.33 for one day)
---   E5 School Connect  2097-03-05           ₹5,000    then deleted (Trash) → never counted
+--   E1 School Connect  2017-03-10 .. 03-12  ₹30,000   (₹10,000 a day)
+--   E2 Education Fair  2017-03-15 (one day) ₹1,000
+--   E3 School Connect  2017-03-25 .. 04-03  ₹10,000   (10 days: 7 in March, 3 in April)
+--   E4 Education Fair  2017-03-20 .. 03-22  ₹100      (₹33.333… a day → 33.33 for one day)
+--   E5 School Connect  2017-03-05           ₹5,000    then deleted (Trash) → never counted
 --   March: school_connect 30,000 + 7,000 = 37,000 · education_fair 1,000 + 100 = 1,100 → offline +38,100
 
 create or replace function pg_temp.os_user(p_email text)
@@ -60,10 +62,10 @@ create or replace function pg_temp.run_offline_spend_tests()
 returns table (test text, pass boolean, detail text) language plpgsql as $$
 declare
   tn text[] := '{}'; tp boolean[] := '{}'; td text[] := '{}';
-  adm uuid; usr uuid; r jsonb; q jsonb; r0 jsonb; s text; ok boolean; n bigint; n2 bigint;
+  adm uuid; usr uuid; r jsonb; q jsonb; r0 jsonb; s text; ok boolean; n bigint; n2 bigint; n0 bigint;
   e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; fn text;
-  mar jsonb := '{"from":"2097-03-01","to":"2097-03-31"}'::jsonb;
-  good jsonb := '{"channel":"school_connect","date_from":"2097-03-10","date_to":"2097-03-12","amount":30000,"note":"ZZTEST E1"}'::jsonb;
+  mar jsonb := '{"from":"2017-03-01","to":"2017-03-31"}'::jsonb;
+  good jsonb := '{"channel":"school_connect","date_from":"2017-03-10","date_to":"2017-03-12","amount":30000,"note":"ZZTEST E1"}'::jsonb;
 begin
   begin -- rolled back at the end (ZDONE)
     if coalesce((select value from public.app_flags where key = 'environment'), '') <> 'staging' then
@@ -72,6 +74,7 @@ begin
     adm := pg_temp.os_user('zztest-os-admin@example.invalid');
     insert into public.user_roles (user_id, role) values (adm, 'admin');
     usr := pg_temp.os_user('zztest-os-user@example.invalid');
+    select count(*) into n0 from public.growth_offline_spend;   -- rows already there (live or deleted) before any request
 
     -- ════ A. security ════
     foreach fn in array array['growth_offline_spend_list', 'growth_offline_spend_save', 'growth_offline_spend_delete'] loop
@@ -85,12 +88,12 @@ begin
       tn := tn || ('A a signed-in non-admin gets FORBIDDEN from ' || fn); td := td || r::text; tp := tp || (r->>'message' = 'FORBIDDEN');
     end loop;
     select count(*) into n from public.growth_offline_spend;
-    tn := tn || text 'A the refused saves wrote nothing'; td := td || n::text; tp := tp || (n = 0);
+    tn := tn || text 'A the refused saves wrote nothing'; td := td || format('%s rows, %s before', n, n0); tp := tp || (n = n0);
     r := pg_temp.os_call(adm, 'select to_jsonb(count(*)) from public.growth_offline_spend');
     tn := tn || text 'A the table cannot be read from the browser, even by an admin (42501)'; td := td || r::text; tp := tp || (r->>'sqlstate' = '42501');
-    r := pg_temp.os_call(adm, 'insert into public.growth_offline_spend (channel, date_from, date_to, amount) values (''school_connect'', ''2097-03-01'', ''2097-03-01'', 1) returning to_jsonb(id)');
+    r := pg_temp.os_call(adm, 'insert into public.growth_offline_spend (channel, date_from, date_to, amount) values (''school_connect'', ''2017-03-01'', ''2017-03-01'', 1) returning to_jsonb(id)');
     tn := tn || text 'A the table cannot be written from the browser, even by an admin (42501)'; td := td || r::text; tp := tp || (r->>'sqlstate' = '42501');
-    r := pg_temp.os_call(adm, 'select to_jsonb(count(*)) from public.growth__offline_spend(date ''2097-03-01'', date ''2097-03-31'')');
+    r := pg_temp.os_call(adm, 'select to_jsonb(count(*)) from public.growth__offline_spend(date ''2017-03-01'', date ''2017-03-31'')');
     tn := tn || text 'A the private helper is not callable, even by an admin (42501)'; td := td || r::text; tp := tp || (r->>'sqlstate' = '42501');
     ok := (select relrowsecurity from pg_class where oid = 'public.growth_offline_spend'::regclass)
       and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'growth_offline_spend');
@@ -120,7 +123,7 @@ begin
     tn := tn || text 'B an unknown key is refused'; td := td || r::text; tp := tp || (r->>'message' = 'UNKNOWN_KEY: evil');
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || jsonb_build_object('created_by', usr)));
     tn := tn || text 'B created_by sent by the browser is refused, not used'; td := td || r::text; tp := tp || (r->>'message' = 'UNKNOWN_KEY: created_by');
-    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"deleted_at":"2097-01-01"}'));
+    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"deleted_at":"2017-01-01"}'));
     tn := tn || text 'B deleted_at sent by the browser is refused'; td := td || r::text; tp := tp || (r->>'message' = 'UNKNOWN_KEY: deleted_at');
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good - 'channel'));
     tn := tn || text 'B no channel → REQUIRED: channel'; td := td || r::text; tp := tp || (r->>'message' = 'REQUIRED: channel');
@@ -130,11 +133,11 @@ begin
     tn := tn || text 'B a channel that is not text → BAD_VALUE: channel'; td := td || r::text; tp := tp || (r->>'message' = 'BAD_VALUE: channel');
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good - 'date_from'));
     tn := tn || text 'B no From date → REQUIRED: date_from'; td := td || r::text; tp := tp || (r->>'message' = 'REQUIRED: date_from');
-    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"date_from":"2097-02-30"}'));
+    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"date_from":"2017-02-30"}'));
     tn := tn || text 'B an impossible date → BAD_VALUE: date_from'; td := td || r::text; tp := tp || (r->>'message' = 'BAD_VALUE: date_from');
-    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"date_to":"2097-03-09"}'));
+    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"date_to":"2017-03-09"}'));
     tn := tn || text 'B To before From → BAD_VALUE: date_to'; td := td || r::text; tp := tp || (r->>'message' = 'BAD_VALUE: date_to');
-    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"date_from":"2096-01-01","date_to":"2097-03-12"}'));
+    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || '{"date_from":"2016-01-01","date_to":"2017-03-12"}'));
     tn := tn || text 'B a period longer than 366 days → BAD_VALUE: date_to'; td := td || r::text; tp := tp || (r->>'message' = 'BAD_VALUE: date_to');
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good - 'amount'));
     tn := tn || text 'B no amount → REQUIRED: amount'; td := td || r::text; tp := tp || (r->>'message' = 'REQUIRED: amount');
@@ -156,10 +159,10 @@ begin
     tn := tn || text 'B a null request → BAD_REQUEST'; td := td || r::text; tp := tp || (r->>'message' = 'BAD_REQUEST');
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_delete', '{}'));
     tn := tn || text 'B delete with no id → REQUIRED: id'; td := td || r::text; tp := tp || (r->>'message' = 'REQUIRED: id');
-    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_list', '{"from":"2097-03-01"}'));
+    r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_list', '{"from":"2017-03-01"}'));
     tn := tn || text 'B list takes no keys'; td := td || r::text; tp := tp || (r->>'message' = 'UNKNOWN_KEY: from');
     select count(*) into n from public.growth_offline_spend;
-    tn := tn || text 'B none of the refused requests wrote a row'; td := td || n::text; tp := tp || (n = 0);
+    tn := tn || text 'B none of the refused requests wrote a row'; td := td || format('%s rows, %s before', n, n0); tp := tp || (n = n0);
 
     -- ════ baseline ════
     r0 := pg_temp.os_call(adm, pg_temp.os_rpc('growth_season_spend', mar));
@@ -173,15 +176,15 @@ begin
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good));
     e1 := (r->>'id')::uuid;
     tn := tn || text 'D an admin adds E1 and gets its id back'; td := td || r::text; tp := tp || (e1 is not null);
-    e2 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"education_fair","date_from":"15-03-2097","amount":"1,000","note":"  ZZTEST E2  "}'))->>'id')::uuid;
-    e3 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"school_connect","date_from":"2097-03-25","date_to":"2097-04-03","amount":10000}'))->>'id')::uuid;
-    e4 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"education_fair","date_from":"2097-03-20","date_to":"2097-03-22","amount":100}'))->>'id')::uuid;
-    e5 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"school_connect","date_from":"2097-03-05","amount":5000,"note":"x''); drop table public.growth_offline_spend; --"}'))->>'id')::uuid;
+    e2 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"education_fair","date_from":"15-03-2017","amount":"1,000","note":"  ZZTEST E2  "}'))->>'id')::uuid;
+    e3 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"school_connect","date_from":"2017-03-25","date_to":"2017-04-03","amount":10000}'))->>'id')::uuid;
+    e4 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"education_fair","date_from":"2017-03-20","date_to":"2017-03-22","amount":100}'))->>'id')::uuid;
+    e5 := (pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', '{"channel":"school_connect","date_from":"2017-03-05","amount":5000,"note":"x''); drop table public.growth_offline_spend; --"}'))->>'id')::uuid;
     tn := tn || text 'D four more entries saved (E2 in DD-MM-YYYY with "1,000"; E5 with SQL text in the note)';
     td := td || concat_ws(',', e2, e3, e4, e5); tp := tp || (e2 is not null and e3 is not null and e4 is not null and e5 is not null
                                                           and to_regclass('public.growth_offline_spend') is not null);
     select count(*) into n from public.growth_offline_spend
-     where id = e2 and date_from = '2097-03-15' and date_to = '2097-03-15' and amount = 1000 and note = 'ZZTEST E2';
+     where id = e2 and date_from = '2017-03-15' and date_to = '2017-03-15' and amount = 1000 and note = 'ZZTEST E2';
     tn := tn || text 'D one day: To = From; amount and note cleaned (1,000 → 1000, spaces trimmed)'; td := td || n::text; tp := tp || (n = 1);
     select count(*) into n from public.growth_offline_spend where created_by = adm and updated_by = adm;
     tn := tn || text 'D created_by / updated_by = the signed-in admin (from the login, never the request)'; td := td || n::text; tp := tp || (n = 5);
@@ -207,17 +210,17 @@ begin
     tn := tn || text 'D list rows carry only the fields the page needs (no user ids)'; td := td || ok::text; tp := tp || coalesce(ok, false);
 
     -- ════ E. the day split ════
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-03-11', '2097-03-22') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-03-11', '2017-03-22') o);
     tn := tn || text 'E 11–22 Mar: E1 2 of 3 days (20,000) · E2 1,000 + E4 100'; td := td || s; tp := tp || (s = '20000.00/1100.00');
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-03-01', '2097-03-31') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-03-01', '2017-03-31') o);
     tn := tn || text 'E March: E1 30,000 + E3 7 of 10 days 7,000 · E2 1,000 + E4 100; deleted E5 not counted'; td := td || s; tp := tp || (s = '37000.00/1100.00');
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-04-01', '2097-04-30') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-04-01', '2017-04-30') o);
     tn := tn || text 'E April: E3 3 of 10 days = 3,000'; td := td || s; tp := tp || (s = '3000.00/0');
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-03-21', '2097-03-21') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-03-21', '2017-03-21') o);
     tn := tn || text 'E one day inside a 3-day ₹100 entry → 33.33 (rounded to the paisa)'; td := td || s; tp := tp || (s = '0/33.33');
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-03-12', '2097-03-12') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-03-12', '2017-03-12') o);
     tn := tn || text 'E the last day of an entry counts (E1 on 03-12 = 10,000)'; td := td || s; tp := tp || (s = '10000.00/0');
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-06-01', '2097-06-30') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-06-01', '2017-06-30') o);
     tn := tn || text 'E a window with no entry → 0 / 0, both channels still listed'; td := td || s; tp := tp || (s = '0/0');
 
     -- ════ F. the Season Dashboard spend ════
@@ -248,7 +251,7 @@ begin
 
     -- ════ G. a change moves the numbers ════
     r := pg_temp.os_call(adm, pg_temp.os_rpc('growth_offline_spend_save', good || jsonb_build_object('id', e1, 'channel', 'education_fair', 'amount', 3000)));
-    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2097-03-01', '2097-03-31') o);
+    s := (select format('%s/%s', o->>'school_connect', o->>'education_fair') from pg_temp.os_by('2017-03-01', '2017-03-31') o);
     tn := tn || text 'G E1 changed to Education Fair ₹3,000: March 7,000 / 4,100'; td := td || (s || ' ' || r::text); tp := tp || (s = '7000.00/4100.00');
     select count(*) into n from public.growth_offline_spend where id = e1 and created_by = adm and updated_at >= created_at;
     tn := tn || text 'G a change keeps the row (same id, same creator)'; td := td || n::text; tp := tp || (n = 1);

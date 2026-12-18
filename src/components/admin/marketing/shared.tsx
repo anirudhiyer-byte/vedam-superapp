@@ -1,7 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
+import { placeNote } from "@/lib/ui/popover-position";
 import { errorText, type Channel, type CustomColumn, type Meta } from "@/lib/growth/marketing";
 
 /**
@@ -54,15 +56,76 @@ export type PanelLink = { value: ReactNode; name: string; title?: string } | nul
  * steps on the right with what links them. Follows the width of the page area, not the screen:
  * spend moves on top under 900px, the steps stack under 600px.
  */
-export function FunnelPanel({ aria, spendLabel, spend, meta, steps, links = [] }: {
+/**
+ * A small (i) next to a spend figure. Hover shows the text as a tooltip; a click, a tap or Enter opens it under the
+ * icon, so it also works on phones. It closes on a second click, on Escape and when focus leaves it.
+ * The open note is portalled to <body> with position:fixed, because the cards it sits in clip their content
+ * (overflow:hidden on .mk-fun / .vvp-c, and .mk-fun's container-type traps fixed children). placeNote keeps it on
+ * screen with an 8px margin and opens it upward near the bottom. It follows the button on scroll / resize.
+ * Styles are inline so it looks the same on pages that do not load this file's CSS (Vedantu Performance); the page's
+ * colour variables and font are copied from the button because <body> does not carry them.
+ */
+const NOTE_VARS = ["--bg2", "--ink", "--line"] as const;
+type NoteState = { left: number; top: number; maxWidth: number; maxHeight: number; vars: Record<string, string>; font: string } | null;
+
+export function SpendInfo({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<NoteState>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLSpanElement>(null);
+
+  const reposition = useCallback(() => {
+    const b = btnRef.current, n = noteRef.current;
+    if (!b || !n) return;
+    const css = getComputedStyle(b);
+    const vars: Record<string, string> = {};
+    for (const v of NOTE_VARS) { const val = css.getPropertyValue(v).trim(); if (val) vars[v] = val; }
+    const r = b.getBoundingClientRect();
+    const p = placeNote({ left: r.left, top: r.top, bottom: r.bottom }, { width: n.offsetWidth, height: n.offsetHeight },
+      { width: document.documentElement.clientWidth, height: window.innerHeight });
+    setPlace({ left: p.left, top: p.top, maxWidth: p.maxWidth, maxHeight: p.maxHeight, vars, font: css.fontFamily });
+  }, []);
+
+  // First paint of the note is hidden (place = null) so it can be measured, then it is placed before it shows.
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return; }
+    reposition();
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => { window.removeEventListener("resize", reposition); window.removeEventListener("scroll", reposition, true); };
+  }, [open, reposition]);
+
+  return (
+    <span style={{ display: "inline-flex" }}>
+      <button ref={btnRef} type="button" title={text} aria-label={`About this figure: ${text}`} aria-expanded={open}
+        onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
+        // 24x24 tap area; the negative margins keep the row height and the spacing the same as the old 16x12 button.
+        style={{ background: "none", border: 0, padding: 0, margin: "-6px -4px", minWidth: 24, minHeight: 24, display: "inline-flex",
+          alignItems: "center", justifyContent: "center", cursor: "pointer", color: "inherit", font: "inherit", lineHeight: 1 }}>ⓘ</button>
+      {open && typeof document !== "undefined" && createPortal(
+        <span ref={noteRef} role="note" style={{ ...place?.vars, position: "fixed", left: place?.left ?? 0, top: place?.top ?? 0,
+          visibility: place ? "visible" : "hidden", zIndex: 1000, boxSizing: "border-box", width: "max-content",
+          maxWidth: place?.maxWidth ?? 260, maxHeight: place?.maxHeight, overflowY: "auto",
+          padding: "8px 10px", borderRadius: 8, fontFamily: place?.font, fontSize: 12, fontWeight: 400, fontStyle: "normal", lineHeight: 1.4,
+          whiteSpace: "normal", textAlign: "left", textTransform: "none", letterSpacing: "normal",
+          background: "var(--bg2, #1b1f2a)", color: "var(--ink, #f4f6fb)", border: "1px solid var(--line, rgba(255,255,255,.15))",
+          boxShadow: "0 6px 20px rgba(0,0,0,.35)" }}>{text}</span>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
+export function FunnelPanel({ aria, spendLabel, spendInfo, spend, meta, steps, links = [] }: {
   aria: string; spendLabel: string; spend: ReactNode; meta: { label: string; value: ReactNode; sub?: ReactNode; title?: string }[];
   steps: PanelStep[]; links?: PanelLink[];
+  spendInfo?: string; // a small (i) next to the spend label; its text shows on hover / to screen readers
 }) {
   const bars = steps.some((s) => s.bar !== undefined);
   return (
     <section className={`mk-fun${steps.length > 3 ? " mk-fun-wide" : ""}`} aria-label={aria}><div className="mk-fun-in">
       <div className="mk-fun-sp">
-        <div><div className="mk-fs-l">{spendLabel}</div><div className="mk-fun-spv">{spend}</div></div>
+        <div><div className="mk-fs-l">{spendLabel}{spendInfo && <SpendInfo text={spendInfo} />}</div><div className="mk-fun-spv">{spend}</div></div>
         <div className="mk-fun-meta">{meta.map((x) => <div key={x.label} title={x.title}><span>{x.label}</span><b>{x.value}</b>{x.sub != null && <small>{x.sub}</small>}</div>)}</div>
       </div>
       <div className="mk-fun-st">
