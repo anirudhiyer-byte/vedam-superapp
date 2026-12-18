@@ -37,7 +37,7 @@ A student asks a question and a counsellor calls them back. Migration `0258_talk
   and its priority are ready and visible in Calling Data.
 - Linking never blocks the student: on any error the request is saved with `calling_skip = error`.
 
-## Topics, FAQs, call timing and the 24-hour reminder (migration `0261_ctc_topics_reminders_sla.sql`)
+## Topics, FAQs, call timing and the 24-hour reminder (migration `0262_ctc_topics_reminders_sla.sql`)
 - **Topics (decision 5):** the question step asks for a topic first — Fees, Scholarship, VSAT exam, Campus, Other
   (`topic` column, optional in the database so old clients still work). Each topic shows short answers
   (`src/lib/counsellor/faqs.ts`, written from https://www.vedam.org/faqs; no fee amounts, degree from the partner
@@ -67,7 +67,7 @@ Growth → Calling → **Callback Requests** (admins only):
 - `src/lib/counsellor/request.test.ts`, `src/app/api/counsellor/request/route.test.ts`,
   `src/app/api/counsellor/reminder/route.test.ts`
 - `supabase/tests/ctc_requests.test.sql` (Phase 1), `supabase/tests/ctc_calling_link.test.sql` (Phase 2, runs the
-  real `calling_dispose`) and `supabase/tests/ctc_topics_reminders.test.sql` (0261); staging only, all roll
+  real `calling_dispose`) and `supabase/tests/ctc_topics_reminders.test.sql` (0262); staging only, all roll
   themselves back
-- Rollback: `0261_ctc_topics_reminders_sla_down.sql`, then `0260_ctc_calling_link_down.sql`, then
+- Rollback: `0262_ctc_topics_reminders_sla_down.sql`, then `0260_ctc_calling_link_down.sql`, then
   `0258_talk_to_counsellor_down.sql` (drops the table: export the CSV first).

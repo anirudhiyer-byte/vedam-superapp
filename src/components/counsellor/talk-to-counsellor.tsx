@@ -6,7 +6,7 @@
  *   not logged in            → name, email, phone → phone OTP → lead (same as Apply part 1) → question
  *   logged in, not a lead    → same form (phone already verified: no OTP) → lead → question
  *   logged in, already lead  → question straight away
- *   request already waiting  → "your question is with us" + after 24 h a reminder box (0261)
+ *   request already waiting  → "your question is with us" + after 24 h a reminder box (0262)
  * The question step asks for a topic first and shows that topic's FAQs (vedam.org/faqs) — decision 5.
  * The end screens say when we call, from the calling hours (9 am – 9 pm) — decision 6.
  *
@@ -286,7 +286,7 @@ export function ThankYou({ waiting, hours = DEFAULT_HOURS, now }: { waiting: boo
 }
 
 /**
- * 24-hour reminder (0261). Shown while a request waits. Opens 24 h after asking (or after the last reminder); the
+ * 24-hour reminder (0262). Shown while a request waits. Opens 24 h after asking (or after the last reminder); the
  * database checks the time again (TOO_SOON) and keeps the reminder on the same request.
  */
 export function ReminderBox({ waiting, onSent, onClosed, now }: {

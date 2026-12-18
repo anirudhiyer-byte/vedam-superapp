@@ -1,4 +1,4 @@
--- Rollback of 0261_ctc_topics_reminders_sla.sql (topics, 24-hour reminders/alerts, admin stats). STAGING FIRST.
+-- Rollback of 0262_ctc_topics_reminders_sla.sql (topics, 24-hour reminders/alerts, admin stats). STAGING FIRST.
 -- Deploy order when rolling back: the web app first (it sends "topic", calls ctc_send_reminder / ctc_admin_stats), then this.
 --
 -- Data notes

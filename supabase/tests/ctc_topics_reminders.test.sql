@@ -1,5 +1,5 @@
--- Talk to your Counsellor · database tests for migration 0261 (topics, 24-hour reminders/alerts, admin stats) — STAGING ONLY
--- Run after 0258 + 0260 + 0261. One row per test; everything is rolled back at the end (ZDONE). Fake data only.
+-- Talk to your Counsellor · database tests for migration 0262 (topics, 24-hour reminders/alerts, admin stats) — STAGING ONLY
+-- Run after 0258 + 0260 + 0262. One row per test; everything is rolled back at the end (ZDONE). Fake data only.
 
 create or replace function pg_temp.mk_user(p_email text, p_phone text, p_name text default null)
 returns uuid language plpgsql as $$

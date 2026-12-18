@@ -1,5 +1,5 @@
 /**
- * Talk to your Counsellor · reminder after 24 hours — the student's own waiting request only (migration 0261).
+ * Talk to your Counsellor · reminder after 24 hours — the student's own waiting request only (migration 0262).
  * Same pattern and checks as ../request/route.ts; the database (ctc_send_reminder) decides whether 24 hours have
  * passed since the request or the last reminder (TOO_SOON otherwise) and keeps the reminder on the same request.
  * Below: the original notes of the request route, which apply here too.

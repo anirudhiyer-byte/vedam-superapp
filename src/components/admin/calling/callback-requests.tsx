@@ -6,7 +6,7 @@
  * Reads through ctc_admin_list and writes through ctc_admin_set_status; both refuse non-admins in the
  * database. Waiting / Open / No answer lists are oldest first (who has waited longest is on top); the rest are
  * newest first. "Waiting" = open + no answer (the student cannot ask again until the request is marked Called or
- * Closed). Rows waiting over 24 hours are marked "Over 24 h" (0261). The numbers on top come from ctc_admin_stats
+ * Closed). Rows waiting over 24 hours are marked "Over 24 h" (0262). The numbers on top come from ctc_admin_stats
  * (admin only). Export CSV downloads the rows on screen (formula-safe cells).
  */
 import { useCallback, useEffect, useState } from "react";

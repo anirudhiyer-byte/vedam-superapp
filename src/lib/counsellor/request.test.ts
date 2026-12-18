@@ -131,7 +131,7 @@ describe("callingLabel (Phase 2, 0260)", () => {
   });
 });
 
-describe("0261 · topic + reminder fields to the API", () => {
+describe("0262 · topic + reminder fields to the API", () => {
   it("topic goes through to the request; the reminder takes only the message", () => {
     expect(pickRequestFields({ question: "q", topic: "fees", user_id: "x" })).toEqual({ question: "q", topic: "fees" });
     expect(pickRequestFields({ message: "m", reminders: 9, id: "x" }, REMINDER_FIELDS)).toEqual({ message: "m" });

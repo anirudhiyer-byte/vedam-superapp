@@ -142,7 +142,7 @@ export type CtcRow = {
   topic?: CtcTopic | null; reminders?: number; last_reminder_at?: string | null; overdue?: boolean;
 };
 
-/** ctc_admin_stats (0261): the review doc's four numbers. */
+/** ctc_admin_stats (0262): the review doc's four numbers. */
 export type CtcStats = {
   days: number; requests: number; students: number; per_day: { day: string; n: number }[];
   called_24h: number; called_24h_base: number; new_leads: number; to_application: number;
