@@ -11,8 +11,8 @@
 --   OFFLINE o4 "School Connect" (paid today) · o5 "education_fair" (paid yesterday) · o6 "consultants"
 --           o7 source "paid" but the fee came through Elevate (provider partner) · o8 lead "paid" but the application
 --           source is "schoolconnect" (for payments the application's source wins)
--- Expected: achievement 3 (1 GGN / 1 Pune / 1 other); today / yesterday / last 3 days payments and the leads rows
--- still count everyone, as before.
+-- Expected: achievement 3 (1 GGN / 1 Pune / 1 other). Since 0263 the other rows are online only too:
+-- today's payments 1 (o3), yesterday's 0 and last 3 days 0 (o5 is offline), total leads 1 (l1; l2 is School Connect).
 
 create or replace function pg_temp.vo_user(p_email text)
 returns uuid language plpgsql as $$
@@ -95,7 +95,7 @@ begin
     perform pg_temp.vo_lead('o8', 'paid',           pu,   '2091-06-15 10:00+05:30', '2091-07-04 11:00+05:30', 'simulated', 'schoolconnect');
     -- outside the window: an online student who paid before the campaign
     perform pg_temp.vo_lead('o9', 'paid',           gg,   '2091-06-15 10:00+05:30', '2091-06-30 11:00+05:30');
-    -- two leads registered in the window (one online, one offline): the lead rows keep counting both
+    -- two leads registered in the window (one online, one offline): since 0263 the lead rows count only l1 (online)
     perform pg_temp.vo_lead('l1', 'paid',           gg,   '2091-07-08 10:00+05:30');
     perform pg_temp.vo_lead('l2', 'School Connect', pu,   '2091-07-08 11:00+05:30');
 
@@ -120,15 +120,15 @@ begin
                            join public.lead_manager lm on lm.lead_id = m.lead_id
                           where m.stage = 'paid' and m.mode = 'offline' and lm.registered_name in ('ZZTEST VO o7', 'ZZTEST VO o8')) = 2);
 
-    -- ════ B. the other rows do not change (owner: only the achievement is online) ════
-    t_name := t_name || text 'B today''s payments still count everyone: o3 online + o4 offline = 2';
-    t_det := t_det || pg_temp.vo_split(r, 'today_pay'); t_pass := t_pass || ((r->'rows'->'today_pay'->>'total')::int = 2);
-    t_name := t_name || text 'B yesterday''s payments still count everyone: o5 offline = 1';
-    t_det := t_det || pg_temp.vo_split(r, 'yday_pay'); t_pass := t_pass || ((r->'rows'->'yday_pay'->>'total')::int = 1);
-    t_name := t_name || text 'B last 3 days (07-07..07-09) still count everyone: o5 = 1';
-    t_det := t_det || pg_temp.vo_split(r, 'last3_pay'); t_pass := t_pass || ((r->'rows'->'last3_pay'->>'total')::int = 1 and r->>'last3_valid' = 'true');
-    t_name := t_name || text 'B total leads in the window still count online and offline: l1 + l2 = 2';
-    t_det := t_det || pg_temp.vo_split(r, 'total_leads'); t_pass := t_pass || ((r->'rows'->'total_leads'->>'total')::int = 2);
+    -- ════ B. since 0263 the other rows are online only too (owner, 19 Dec) ════
+    t_name := t_name || text 'B today''s payments count online only: o3 = 1 (o4 School Connect is offline)';
+    t_det := t_det || pg_temp.vo_split(r, 'today_pay'); t_pass := t_pass || ((r->'rows'->'today_pay'->>'total')::int = 1);
+    t_name := t_name || text 'B yesterday''s payments count online only: o5 is offline = 0';
+    t_det := t_det || pg_temp.vo_split(r, 'yday_pay'); t_pass := t_pass || ((r->'rows'->'yday_pay'->>'total')::int = 0);
+    t_name := t_name || text 'B last 3 days (07-07..07-09) count online only: o5 is offline = 0';
+    t_det := t_det || pg_temp.vo_split(r, 'last3_pay'); t_pass := t_pass || ((r->'rows'->'last3_pay'->>'total')::int = 0 and r->>'last3_valid' = 'true');
+    t_name := t_name || text 'B total leads in the window count online only: l1 = 1 (l2 School Connect is offline)';
+    t_det := t_det || pg_temp.vo_split(r, 'total_leads'); t_pass := t_pass || ((r->'rows'->'total_leads'->>'total')::int = 1);
     t_name := t_name || text 'B campaign block and target unchanged (target 10, not over)';
     t_det := t_det || (r->'campaign')::text;
     t_pass := t_pass || ((r->'campaign'->>'application_target')::int = 10 and r->>'over' = 'false' and r->>'today' = '2091-07-10');
@@ -155,9 +155,9 @@ begin
     r := pg_temp.vo_call(adm, format('select public.growth_vcamp_report(%L::jsonb)', jsonb_build_object('campaign_id', camp)::text));
     t_name := t_name || text 'D the page RPC still works for an admin (real today: 2091 campaign has not started = 0)';
     t_det := t_det || left(r::text, 160); t_pass := t_pass || (r->'campaign'->>'id' = camp::text and (r->'rows'->'achievement'->>'total')::int = 0);
-    t_name := t_name || text 'D growth__vcamp_data: SECURITY DEFINER, search_path empty, prosrc md5 = 0259 file';
+    t_name := t_name || text 'D growth__vcamp_data: SECURITY DEFINER, search_path empty, prosrc md5 = 0263 file';
     t_det := t_det || (select md5(p.prosrc) from pg_proc p where p.oid = 'public.growth__vcamp_data(uuid,date)'::regprocedure);
-    t_pass := t_pass || (select p.prosecdef and p.proconfig @> array['search_path=""'] and md5(p.prosrc) = '8e677c21ca203d353c81264143ba97fe'
+    t_pass := t_pass || (select p.prosecdef and p.proconfig @> array['search_path=""'] and md5(p.prosrc) = 'ff25857ca07b4fc3a83c56b52f7359ce'
                            and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
                           from pg_proc p where p.oid = 'public.growth__vcamp_data(uuid,date)'::regprocedure);
 

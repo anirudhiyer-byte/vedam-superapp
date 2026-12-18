@@ -10,8 +10,8 @@ import { CSS, rpc } from "./shared";
 
 /**
  * Growth → Overview → VSAT Online Acq Report (was "VSAT Campaign Report"; renamed 18 Dec 2026).
- * Achievement (card + "Achievement (paid)" row, and so Remaining / %) counts ONLINE paid students only (migration 0259,
- * the Season Dashboard's Online vs Offline rule); the payment and lead rows below still count everyone.
+ * Every number counts ONLINE students only (the Season Dashboard's Online vs Offline rule): Achievement (card +
+ * "Achievement (paid)" row, and so Remaining / %) since migration 0259, and the other six rows since 0263 (19 Dec 2026).
  * Copy of the CRM page /morning-report: campaign selector, 4 cards (Target / Achievement / Remaining / Days to Go) and a
  * 7-row matrix with the Total column only (the GGN / Pune columns were removed on request, 12 Dec 2026; the database
  * still returns the split, unused here). Every number comes from growth_vcamp_report (migration 0116): admin only, checked in
