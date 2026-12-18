@@ -30,6 +30,22 @@ export type GridFacets = {
 export const NO_INTERVIEWER = "none";
 /** 0158: the Counsellor dropdown's value for "no counsellor yet". */
 export const NO_COUNSELLOR = "none";
+/** 0261: the VSAT dropdown's value for "no VSAT slot booked yet" (the database's facet key for a null exam date). */
+export const NO_VSAT = "none";
+
+/**
+ * 0261: options for the VSAT dropdown — every VSAT in the order given, then "Not booked" when `withNotBooked`
+ * (only the VSAT Applications panel: every other panel starts at Booked, so it would always be 0).
+ * Counts are null before the first load (facets not there yet).
+ */
+export function vsatOptions(
+  vsats: ReadonlyArray<{ id: string; label: string }>, counts: Record<string, number> | undefined, withNotBooked: boolean,
+): { value: string; label: string; count: number | null }[] {
+  const n = (k: string) => (counts ? counts[k] ?? 0 : null);
+  const opts = vsats.map((b) => ({ value: b.id, label: b.label, count: n(b.id) }));
+  if (withNotBooked) opts.push({ value: NO_VSAT, label: "Not booked", count: n(NO_VSAT) });
+  return opts;
+}
 
 /**
  * Options for a people dropdown (Interviewer 0140, Counsellor 0158): everyone in the panel's scope by name, A–Z, then
