@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import {
-  SOURCE_LABEL, STATUS_LABEL, csvFileName, fmtIst, toCsv, type CtcFilter, type CtcRow, type CtcStatus,
+  SOURCE_LABEL, STATUS_LABEL, callingLabel, csvFileName, fmtIst, toCsv, type CtcFilter, type CtcRow, type CtcStatus,
 } from "@/lib/counsellor/request";
 
 type Client = ReturnType<typeof createClient>;
@@ -97,11 +97,11 @@ export function CallbackRequests({ supabase }: { supabase: Client }) {
       <div className="cl-tablewrap">
         <table className="cl-table">
           <thead>
-            <tr><th>Asked (IST)</th><th>Student</th><th>Question</th><th>From</th><th>Lead stage</th><th>Status</th><th>Action</th><th>Note</th></tr>
+            <tr><th>Asked (IST)</th><th>Student</th><th>Question</th><th>From</th><th>Lead stage</th><th>Status</th><th>Action</th><th>Calling</th><th>Note</th></tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="cl-mid">Loading…</td></tr>}
-            {!loading && rows.length === 0 && <tr><td colSpan={8} className="cl-mid">No requests here.</td></tr>}
+            {loading && <tr><td colSpan={9} className="cl-mid">Loading…</td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={9} className="cl-mid">No requests here.</td></tr>}
             {!loading && rows.map((r) => (
               <tr key={r.id}>
                 <td className="cl-mono" style={{ whiteSpace: "nowrap" }}>{fmtIst(r.created_at)}</td>
@@ -126,6 +126,7 @@ export function CallbackRequests({ supabase }: { supabase: Client }) {
                     ))}
                   </div>
                 </td>
+                <td className="cl-sub" style={{ minWidth: 150, maxWidth: 220 }}>{callingLabel(r.calling)}</td>
                 <td className="cl-rem">
                   <div className="cl-remedit">
                     <input aria-label="Note" maxLength={500} placeholder="Add a note" value={notes[r.id] ?? r.note ?? ""}

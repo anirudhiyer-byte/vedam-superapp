@@ -21,13 +21,30 @@ A student asks a question and a counsellor calls them back. Migration `0258_talk
 - One waiting request per student (`open` or `no_answer`; partial unique index). Asking again works after
   **Called** or **Closed**.
 - 5 tries an hour per student (database) + 60 an hour per IP (`/api/counsellor/request`).
-- No Calling CRM link yet, no `utm_medium` written: nothing goes to Elevate. Phase 2 adds the calling queue.
+- No `utm_medium` is ever written: nothing goes to Elevate.
+
+## Calling CRM (Phase 2, migration `0260_ctc_calling_link.sql`)
+- A new request finds the student's calling lead (by login, then by phone) or creates one: `source = inbound`,
+  `utm_source = talk_to_counsellor`, no `utm_medium`. One live lead per phone (existing unique index).
+- The lead goes to the top of the queue: `hold = priority`, level 1, rank `1e10 − asked` (oldest request first, above
+  every other level-1 lead). The question shows on the lead card notes ("Talk to your Counsellor: …").
+- Closed by a caller/admin earlier → opened again. Closed by its VSAT stage (enrolled, offer lapsed, …) → not queued
+  (`calling__tick` would close it again); the admin list says "Not queued: closed by VSAT stage". A promised callback stays.
+- Call outcome (`calling_dispose`, unchanged) → request: connected / interested / not interested / callback → Called ·
+  not connected → No answer (usual retry rules) · wrong number / DND → Closed.
+- Admin marks Called / Close → priority off; Re-open → priority back.
+- Callers only see it when `calling_autofill` + `calling_next_lead` are on (owner's switch, Gate 2). Until then the lead
+  and its priority are ready and visible in Calling Data.
+- Linking never blocks the student: on any error the request is saved with `calling_skip = error`.
 
 ## Admin
 Growth → Calling → **Callback Requests** (admins only): Waiting / Open / No answer / Called / Closed / All,
-Called · No answer · Close · Re-open, a note per request, Export CSV.
+Called · No answer · Close · Re-open, a note per request, a **Calling** column (queue position, caller, last outcome),
+Export CSV.
 
 ## Tests
 - `src/lib/counsellor/request.test.ts`, `src/app/api/counsellor/request/route.test.ts`
-- `supabase/tests/ctc_requests.test.sql` (staging only, rolls itself back)
-- Rollback: `supabase/rollback/0258_talk_to_counsellor_down.sql` (drops the table: export the CSV first).
+- `supabase/tests/ctc_requests.test.sql` (Phase 1) and `supabase/tests/ctc_calling_link.test.sql` (Phase 2, runs the
+  real `calling_dispose`); staging only, both roll themselves back
+- Rollback: `supabase/rollback/0260_ctc_calling_link_down.sql` first, then `0258_talk_to_counsellor_down.sql`
+  (drops the table: export the CSV first).
