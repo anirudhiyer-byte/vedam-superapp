@@ -63,6 +63,20 @@ The SQL side (`growth__season_spend` + `growth_season_spend`) applies the same t
 `supabase/tests/growth_season_spend_live_posts_only.test.sql` and `src/lib/growth/spend-rule.test.ts` use the same
 day / status cases so the two stay in step.
 
+## What each screen says next to its spend figure
+
+A small (i) (`SpendInfo` in `src/components/admin/marketing/shared.tsx`: hover shows it, a click / tap / Enter opens it,
+so it also works on phones). The texts live in `SPEND_INFO` in `src/lib/growth/spend-rule.ts`:
+
+| Screen | Text |
+|---|---|
+| Ad Performance, Total spend | Cost of the ads in this list, counted till today. |
+| Influencer Performance, Total cost | Cost of the rows in this list (influencer posts only when Live), counted till today. |
+| Vedantu Performance, Total spend | Spend of the videos in this list (Video Spend + CPA × Payments), counted till today. |
+| Influencer Listing, Total spend | Total of the Live posts in this list dated today or earlier. Planned posts are not counted. |
+
+The Season Dashboard card says it in lines under the amount instead (`seasonSpendNotes()`, S1).
+
 ## Not covered by these rules (left as they are, on purpose)
 
 - A single row's own cost shown in a table, and per-row numbers built from it (each row's CPL / CPP / L2P, "Lowest CPP",
