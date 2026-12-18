@@ -30,22 +30,6 @@ export type GridFacets = {
 export const NO_INTERVIEWER = "none";
 /** 0158: the Counsellor dropdown's value for "no counsellor yet". */
 export const NO_COUNSELLOR = "none";
-/** 0261: the VSAT dropdown's value for "no VSAT slot booked yet" (the database's facet key for a null exam date). */
-export const NO_VSAT = "none";
-
-/**
- * 0261: options for the VSAT dropdown — every VSAT in the order given, then "Not booked" when `withNotBooked`
- * (only the VSAT Applications panel: every other panel starts at Booked, so it would always be 0).
- * Counts are null before the first load (facets not there yet).
- */
-export function vsatOptions(
-  vsats: ReadonlyArray<{ id: string; label: string }>, counts: Record<string, number> | undefined, withNotBooked: boolean,
-): { value: string; label: string; count: number | null }[] {
-  const n = (k: string) => (counts ? counts[k] ?? 0 : null);
-  const opts = vsats.map((b) => ({ value: b.id, label: b.label, count: n(b.id) }));
-  if (withNotBooked) opts.push({ value: NO_VSAT, label: "Not booked", count: n(NO_VSAT) });
-  return opts;
-}
 
 /**
  * Options for a people dropdown (Interviewer 0140, Counsellor 0158): everyone in the panel's scope by name, A–Z, then
@@ -357,8 +341,31 @@ export function parseSearchValues(text: string): string[] {
   return [...seen];
 }
 
-/** Panel scope sent to the database (the Applications panel has none: every stage). */
-export const panelScope = (panel: PanelKey): Stage[] | undefined => (panel === "apps" ? undefined : [...PANEL_STAGES[panel]]);
+/**
+ * VSAT Exam's "Not booked" (owner's request, 18 Dec 2026): students who paid but have no VSAT slot yet. Booking moves a
+ * student to Booked at once, so these are exactly the students at "Fee paid" (checked on production: all paid, none has
+ * a slot). The Exam panel's own stages (PANEL_STAGES.exam, also the "Move stage" choices) are not changed.
+ */
+export const EXAM_NOT_BOOKED: Stage = "application_fee_paid";
+
+/**
+ * Panel scope sent to the database (the Applications panel has none: every stage). VSAT Exam also takes "Not booked"
+ * (first, above Booked) so the Stage dropdown can count and pick it; panelStages keeps it out when no stage is chosen.
+ */
+export const panelScope = (panel: PanelKey): Stage[] | undefined =>
+  panel === "apps" ? undefined : panel === "exam" ? [EXAM_NOT_BOOKED, ...PANEL_STAGES.exam] : [...PANEL_STAGES[panel]];
+
+/**
+ * The stages filter sent to the database: the ones picked, or — VSAT Exam with none picked — the panel's own stages,
+ * so "All", the totals, Export CSV and Send Communication stay exactly what they were (no "Not booked" students).
+ * Undefined = no stage filter.
+ */
+export const panelStages = (panel: PanelKey, picked: readonly string[]): string[] | undefined =>
+  picked.length ? [...picked] : panel === "exam" ? [...PANEL_STAGES.exam] : undefined;
+
+/** The Stage dropdown's label for a stage in this panel ("Not booked" on VSAT Exam, the usual name everywhere else). */
+export const stageOptionLabel = (panel: PanelKey, s: Stage): string =>
+  panel === "exam" && s === EXAM_NOT_BOOKED ? "Not booked" : STAGE_LABEL[s];
 
 const istDate = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "—");
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : Number(v).toFixed(2).replace(/\.?0+$/, ""));

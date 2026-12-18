@@ -9,8 +9,8 @@ import {
 } from "@/lib/vsat/pipeline";
 import {
   DEFAULT_COLUMNS, FILTER_OPS, FORM_STAGES, FORM_STAGE_LABEL, GROUP_ORDER, NO_COUNSELLOR, NO_INTERVIEWER, PAYMENT_STAGES, PAYMENT_STAGE_LABEL, VALUE_CHOICES,
-  columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, parseSearchValues, peopleOptions, requestColumns, vsatOptions,
-  sanitizeColumns, toCsv,
+  columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, panelStages, parseSearchValues, peopleOptions, requestColumns,
+  sanitizeColumns, stageOptionLabel, toCsv,
   type FilterClause, type GridColumn, type GridColumnsResult, type GridResult, type GridRow, type GridSearch,
 } from "@/lib/vsat/grid";
 import { CommsBroadcast } from "@/components/admin/comms-broadcast";
@@ -186,7 +186,8 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
   const filters = useCallback((): Record<string, unknown> => {
     const p: Record<string, unknown> = {};
     if (scope) p.scope = scope;
-    if (stages.length) p.stages = stages;
+    const st = panelStages(panel, stages);   // VSAT Exam with no stage picked: its own stages, never "Not booked"
+    if (st) p.stages = st;
     if (statuses.length) p.statuses = statuses;
     if (vsatIds.length) p.exam_date_ids = vsatIds;
     if (campuses.length) p.campuses = campuses;
@@ -197,7 +198,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
     if (filterClauses.length) p.filters = filterClauses;
     if (search) p.search = search;
     return p;
-  }, [scope, stages, statuses, vsatIds, campuses, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
+  }, [scope, panel, stages, statuses, vsatIds, campuses, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
 
   const load = useCallback(async () => {
     if (!catalog.length) return;
@@ -246,10 +247,9 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
     return st.size === 1 ? [...st][0] : null;
   }, [rows, sel]);
 
-  const stageOpts: Opt[] = (scope ?? STAGES).map((s) => ({ value: s, label: STAGE_LABEL[s], count: facets ? facets.stage[s] ?? 0 : null }));
+  const stageOpts: Opt[] = (scope ?? STAGES).map((s) => ({ value: s, label: stageOptionLabel(panel, s), count: facets ? facets.stage[s] ?? 0 : null }));
   const statusOpts: Opt[] = STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], count: facets ? facets.status[s] ?? 0 : null }));
-  // 0261: "Not booked" (no VSAT slot yet) only on VSAT Applications — every other panel starts at Booked
-  const vsatOpts: Opt[] = vsatOptions(vsats, facets?.vsat, panel === "apps");
+  const vsatOpts: Opt[] = vsats.map((b) => ({ value: b.id, label: b.label, count: facets ? facets.vsat[b.id] ?? 0 : null }));
   const campusOpts: Opt[] = [
     { value: "pune", label: "Pune", count: facets ? facets.campus.pune ?? 0 : null },
     { value: "gurugram", label: "Gurugram", count: facets ? facets.campus.gurugram ?? 0 : null },
