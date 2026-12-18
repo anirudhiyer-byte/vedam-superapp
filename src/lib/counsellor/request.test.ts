@@ -229,3 +229,12 @@ describe("isTopic + dayLabel edge cases", () => {
     expect(dayLabel("today")).toBe("today");
   });
 });
+
+describe("FAQ honesty · internship / job", () => {
+  it("says plainly that internships and jobs are not guaranteed", () => {
+    const f = FAQS.other.find((x) => x.q === "Is an internship or a job guaranteed?");
+    expect(f?.a.startsWith("No.")).toBe(true);
+    expect(f?.a).toMatch(/not guaranteed/);
+    expect(Object.values(FAQS).flat().map((x) => x.a).join(" ")).not.toMatch(/guaranteed (job|placement|internship)|100% placement/i);
+  });
+});

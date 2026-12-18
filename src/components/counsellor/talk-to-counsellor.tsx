@@ -33,6 +33,8 @@ const inputCls = "w-full rounded-xl border border-white/15 bg-white/[0.06] px-4 
 const btnCls = "inline-flex w-full items-center justify-center rounded-xl bg-[linear-gradient(90deg,#8a18ff,#c200db)] px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
 const e164 = (raw: string) => "+91" + raw.replace(/\D/g, "").slice(-10);
 
+export const REMINDER_LENGTH_MSG = "Please write your message in 10 to 500 characters.";
+
 type Waiting = { id: string; created_at: string; reminders: number; reminder_at: string };
 type Me = { ok?: boolean; is_lead?: boolean; waiting?: Waiting | null; hours?: { start?: string; end?: string } };
 
@@ -300,7 +302,7 @@ export function ReminderBox({ waiting, onSent, onClosed, now }: {
   async function send() {
     setNote(null);
     const chk = checkQuestion(msg);
-    if (!chk.ok) return setNote(codeMessage(chk.code));
+    if (!chk.ok) return setNote(chk.code === "QUESTION_LENGTH" ? REMINDER_LENGTH_MSG : codeMessage(chk.code));
     setBusy(true);
     let body: Record<string, unknown> | null = null;
     try {
