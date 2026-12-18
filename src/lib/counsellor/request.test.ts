@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { FAQS, FAQ_URL, TOPICS, isTopic } from "./faqs";
 import {
-  CSV_HEAD, QUESTION_MAX, callingLabel, checkQuestion, cleanQuestion, codeMessage, csvCell, csvFileName, fmtIst, parseCode,
+  CSV_HEAD, DEFAULT_HOURS, QUESTION_MAX, REMINDER_FIELDS, callTimingLine, callingLabel, dayLabel, checkQuestion, fmtHour, istMinutes, pctLine, reminderOpen, cleanQuestion, codeMessage, csvCell, csvFileName, fmtIst, parseCode,
   pickRequestFields, sourceFromParam, toCsv, type CtcRow,
 } from "./request";
 
@@ -127,5 +128,104 @@ describe("callingLabel (Phase 2, 0260)", () => {
     };
     expect(CSV_HEAD.indexOf("Calling")).toBe(CSV_HEAD.indexOf("Status") + 1);
     expect(toCsv([row]).split("\r\n")[1]).toContain(",Open,Top of queue,");
+  });
+});
+
+describe("0262 · topic + reminder fields to the API", () => {
+  it("topic goes through to the request; the reminder takes only the message", () => {
+    expect(pickRequestFields({ question: "q", topic: "fees", user_id: "x" })).toEqual({ question: "q", topic: "fees" });
+    expect(pickRequestFields({ message: "m", reminders: 9, id: "x" }, REMINDER_FIELDS)).toEqual({ message: "m" });
+  });
+  it("reminder codes are known and read well", () => {
+    expect(parseCode({ code: "TOO_SOON" })).toBe("TOO_SOON");
+    expect(parseCode({ code: "NOT_WAITING" })).toBe("NOT_WAITING");
+    expect(codeMessage("TOO_SOON")).toBe("You can send a reminder once 24 hours have passed.");
+  });
+});
+
+describe("decision 6 · 9 am – 9 pm line (from the calling hours)", () => {
+  const at = (ist: string) => new Date(`2026-12-18T${ist}:00+05:30`);
+  it("formats hours", () => {
+    expect(fmtHour("09:00")).toBe("9 am");
+    expect(fmtHour("21:00")).toBe("9 pm");
+    expect(fmtHour("12:00")).toBe("12 pm");
+    expect(fmtHour("00:00")).toBe("12 am");
+    expect(fmtHour("13:30")).toBe("1:30 pm");
+    expect(fmtHour("bad")).toBe("bad");
+  });
+  it("inside the hours → within 24 hours", () => {
+    expect(callTimingLine(at("09:00"))).toBe("We call between 9 am and 9 pm. Expect a call within 24 hours.");
+    expect(callTimingLine(at("20:59"))).toBe("We call between 9 am and 9 pm. Expect a call within 24 hours.");
+  });
+  it("early morning → after 9 am today; after closing → after 9 am tomorrow", () => {
+    expect(callTimingLine(at("06:10"))).toBe("We call between 9 am and 9 pm, so expect a call after 9 am today.");
+    expect(callTimingLine(at("21:00"))).toBe("We call between 9 am and 9 pm, so expect a call after 9 am tomorrow.");
+    expect(callTimingLine(at("23:45"))).toBe("We call between 9 am and 9 pm, so expect a call after 9 am tomorrow.");
+  });
+  it("follows the hours in the settings, and falls back to 9–9 on bad data", () => {
+    expect(callTimingLine(at("09:30"), { start: "10:00", end: "19:00" })).toBe("We call between 10 am and 7 pm, so expect a call after 10 am today.");
+    expect(callTimingLine(at("12:00"), { start: "x", end: "19:00" })).toBe(callTimingLine(at("12:00")));
+    expect(callTimingLine(at("12:00"), null)).toBe(callTimingLine(at("12:00"), DEFAULT_HOURS));
+  });
+  it("uses India time whatever the browser's time zone", () => {
+    expect(istMinutes(new Date("2026-12-18T15:30:00Z"))).toBe(21 * 60);
+  });
+});
+
+describe("24-hour reminder window", () => {
+  it("opens exactly at reminder_at", () => {
+    const t = "2026-12-19T11:42:39Z";
+    expect(reminderOpen(t, new Date("2026-12-19T11:42:38Z"))).toBe(false);
+    expect(reminderOpen(t, new Date("2026-12-19T11:42:39Z"))).toBe(true);
+    expect(reminderOpen(null)).toBe(false);
+    expect(reminderOpen("rubbish")).toBe(false);
+  });
+});
+
+describe("admin · stats line + CSV columns", () => {
+  it("percentage line", () => {
+    expect(pctLine(3, 4)).toBe("3 of 4 (75%)");
+    expect(pctLine(0, 0)).toBe("—");
+  });
+  it("CSV has topic, reminders and over-24-h", () => {
+    const row: CtcRow = {
+      id: "1", created_at: "2026-12-16T06:59:04Z", status: "open", source: "vedam_one", question: "Fees please",
+      note: null, closed_at: null, closed_by: null, name: "A", phone: "6000000000", email: null, lead_stage: "lead",
+      topic: "scholarship", reminders: 2, overdue: true,
+    };
+    const head = CSV_HEAD.join(",");
+    expect(head).toContain("Topic,Question");
+    expect(head).toContain("Calling,Reminders,Over 24 h");
+    expect(toCsv([row]).split("\r\n")[1]).toContain(",Scholarship,Fees please,");
+    expect(toCsv([row]).split("\r\n")[1]).toContain(",2,Yes,");
+  });
+});
+
+describe("decision 5 · topics + FAQs", () => {
+  it("five topics in the owner's order, each with FAQs", () => {
+    expect(TOPICS.map((t) => t.label)).toEqual(["Fees", "Scholarship", "VSAT exam", "Campus", "Other"]);
+    for (const t of TOPICS) expect(FAQS[t.id].length).toBeGreaterThan(0);
+    expect(isTopic("vsat_exam")).toBe(true);
+    expect(isTopic("hostel")).toBe(false);
+    expect(FAQ_URL).toBe("https://www.vedam.org/faqs");
+  });
+  it("no fee amounts and no 'Vedam B.Tech' wording", () => {
+    const all = Object.values(FAQS).flat().map((f) => f.q + " " + f.a).join(" ");
+    expect(all).not.toMatch(/₹|lakh|\bRs\.?\b|\d{2},\d{3}/i);
+    expect(all).not.toMatch(/Vedam B\.?Tech/i);
+    expect(FAQS.campus.find((f) => f.q === "Which degree will I get?")?.a).toContain("partner university");
+  });
+});
+
+describe("isTopic + dayLabel edge cases", () => {
+  it("prototype keys are not topics", () => {
+    for (const k of ["constructor", "toString", "__proto__", "hasOwnProperty", ""]) expect(isTopic(k)).toBe(false);
+    expect(isTopic(null)).toBe(false);
+  });
+  it("day labels", () => {
+    expect(dayLabel("2026-12-18")).toBe("18 Dec");
+    expect(dayLabel("2026-01-05")).toBe("5 Jan");
+    expect(dayLabel("2026-13-05")).toBe("2026-13-05");
+    expect(dayLabel("today")).toBe("today");
   });
 });
