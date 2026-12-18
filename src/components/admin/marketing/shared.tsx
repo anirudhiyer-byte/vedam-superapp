@@ -54,6 +54,28 @@ export type PanelLink = { value: ReactNode; name: string; title?: string } | nul
  * steps on the right with what links them. Follows the width of the page area, not the screen:
  * spend moves on top under 900px, the steps stack under 600px.
  */
+/**
+ * A small (i) next to a spend figure. Hover shows the text as a tooltip; a click, a tap or Enter opens it under the
+ * icon, so it also works on phones. It closes on a second click, on Escape and when focus leaves it.
+ * Styles are inline so it looks the same on pages that do not load this file's CSS (Vedantu Performance).
+ */
+export function SpendInfo({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span style={{ position: "relative", display: "inline-flex" }}>
+      <button type="button" title={text} aria-label={`About this figure: ${text}`} aria-expanded={open}
+        onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
+        style={{ background: "none", border: 0, padding: "0 2px", margin: 0, cursor: "pointer", color: "inherit", font: "inherit", lineHeight: 1 }}>ⓘ</button>
+      {open && (
+        <span role="note" style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 20, width: "max-content", maxWidth: 260,
+          padding: "8px 10px", borderRadius: 8, fontSize: 12, fontWeight: 400, lineHeight: 1.4, whiteSpace: "normal",
+          background: "var(--bg2, #1b1f2a)", color: "var(--ink, #f4f6fb)", border: "1px solid var(--line, rgba(255,255,255,.15))",
+          boxShadow: "0 6px 20px rgba(0,0,0,.35)" }}>{text}</span>
+      )}
+    </span>
+  );
+}
+
 export function FunnelPanel({ aria, spendLabel, spendInfo, spend, meta, steps, links = [] }: {
   aria: string; spendLabel: string; spend: ReactNode; meta: { label: string; value: ReactNode; sub?: ReactNode; title?: string }[];
   steps: PanelStep[]; links?: PanelLink[];
@@ -63,7 +85,7 @@ export function FunnelPanel({ aria, spendLabel, spendInfo, spend, meta, steps, l
   return (
     <section className={`mk-fun${steps.length > 3 ? " mk-fun-wide" : ""}`} aria-label={aria}><div className="mk-fun-in">
       <div className="mk-fun-sp">
-        <div><div className="mk-fs-l">{spendLabel}{spendInfo && <> <span title={spendInfo} aria-label={spendInfo} role="note" tabIndex={0}>ⓘ</span></>}</div><div className="mk-fun-spv">{spend}</div></div>
+        <div><div className="mk-fs-l">{spendLabel}{spendInfo && <SpendInfo text={spendInfo} />}</div><div className="mk-fun-spv">{spend}</div></div>
         <div className="mk-fun-meta">{meta.map((x) => <div key={x.label} title={x.title}><span>{x.label}</span><b>{x.value}</b>{x.sub != null && <small>{x.sub}</small>}</div>)}</div>
       </div>
       <div className="mk-fun-st">
