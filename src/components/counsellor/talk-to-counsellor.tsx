@@ -217,44 +217,8 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
       )}
 
       {step === "question" && (
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submitQuestion(); }}>
-          <h2 className="text-lg font-semibold text-white">What would you like to ask?</h2>
-          <fieldset>
-            <legend className="mb-2 text-xs font-medium text-white/60">Your question is about</legend>
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Your question is about">
-              {TOPICS.map((t) => (
-                <button key={t.id} type="button" role="radio" aria-checked={topic === t.id} onClick={() => { setTopic(t.id); setError(null); }}
-                  className={`rounded-full border px-3.5 py-1.5 text-sm transition ${topic === t.id ? "border-[#c9a4ff] bg-[#8a18ff]/25 text-white" : "border-white/15 bg-white/[0.04] text-white/75 hover:border-white/35"}`}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-          {topic && (
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <p className="mb-2 text-xs font-medium text-white/60">Quick answers</p>
-              <div className="space-y-1.5">
-                {FAQS[topic].map((f) => (
-                  <details key={f.q} className="group rounded-lg px-2 py-1.5 open:bg-white/[0.04]">
-                    <summary className="cursor-pointer list-none text-sm text-white/85 marker:hidden">
-                      <span className="mr-1.5 inline-block text-[#c9a4ff] transition group-open:rotate-90" aria-hidden>›</span>{f.q}
-                    </summary>
-                    <p className="mt-1.5 pl-4 text-sm leading-relaxed text-white/60">{f.a}</p>
-                  </details>
-                ))}
-              </div>
-              <a href={FAQ_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-[#00cfe5] underline">Read all FAQs on vedam.org</a>
-              <p className="mt-1 text-xs text-white/45">Still have a question? Ask a counsellor below.</p>
-            </div>
-          )}
-          <Field label="Your question">
-            <textarea className={`${inputCls} min-h-[140px] resize-y`} value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={QUESTION_MAX + 50}
-              placeholder="For example: fees, scholarship, the VSAT exam, campus life" />
-          </Field>
-          <p className={`text-right text-xs ${left < 0 ? "text-[#ff8fa3]" : "text-white/45"}`}>{left} characters left · at least {QUESTION_MIN}</p>
-          {error && <p className="text-sm text-[#ff8fa3]" role="alert">{error}</p>}
-          <button className={btnCls} disabled={busy}>{busy ? "Sending…" : "Request a call back"}</button>
-        </form>
+        <QuestionForm question={question} onQuestion={setQuestion} topic={topic} onTopic={(t) => { setTopic(t); setError(null); }}
+          left={left} error={error} busy={busy} onSubmit={() => void submitQuestion()} />
       )}
 
       {(step === "done" || step === "waiting") && <ThankYou waiting={step === "waiting"} hours={hours} />}
@@ -263,6 +227,56 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
           onClosed={() => { setWaiting(null); setStep("question"); }} />
       )}
     </div>
+  );
+}
+
+/**
+ * The question step. Order (owner, 18 Dec 2026): the question box first, so a phone user sees "ask" straight away;
+ * then the topic (required, so it stays above the button); then the button; then Quick answers for that topic.
+ */
+export function QuestionForm({ question, onQuestion, topic, onTopic, left, error, busy, onSubmit }: {
+  question: string; onQuestion: (v: string) => void; topic: CtcTopic | null; onTopic: (t: CtcTopic) => void;
+  left: number; error: string | null; busy: boolean; onSubmit: () => void;
+}) {
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+      <h2 className="text-lg font-semibold text-white">What would you like to ask?</h2>
+      <Field label="Your question">
+        <textarea className={`${inputCls} min-h-[140px] resize-y`} value={question} onChange={(e) => onQuestion(e.target.value)} maxLength={QUESTION_MAX + 50}
+          placeholder="For example: fees, scholarship, the VSAT exam, campus life" />
+      </Field>
+      <p className={`text-right text-xs ${left < 0 ? "text-[#ff8fa3]" : "text-white/45"}`}>{left} characters left · at least {QUESTION_MIN}</p>
+      <fieldset>
+        <legend className="mb-2 text-xs font-medium text-white/60">Your question is about</legend>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Your question is about">
+          {TOPICS.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={topic === t.id} onClick={() => onTopic(t.id)}
+              className={`rounded-full border px-3.5 py-1.5 text-sm transition ${topic === t.id ? "border-[#c9a4ff] bg-[#8a18ff]/25 text-white" : "border-white/15 bg-white/[0.04] text-white/75 hover:border-white/35"}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {error && <p className="text-sm text-[#ff8fa3]" role="alert">{error}</p>}
+      <button className={btnCls} disabled={busy}>{busy ? "Sending…" : "Request a call back"}</button>
+      {topic && (
+        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <p className="mb-2 text-xs font-medium text-white/60">Quick answers</p>
+          <div className="space-y-1.5">
+            {FAQS[topic].map((f) => (
+              <details key={f.q} className="group rounded-lg px-2 py-1.5 open:bg-white/[0.04]">
+                <summary className="cursor-pointer list-none text-sm text-white/85 marker:hidden">
+                  <span className="mr-1.5 inline-block text-[#c9a4ff] transition group-open:rotate-90" aria-hidden>›</span>{f.q}
+                </summary>
+                <p className="mt-1.5 pl-4 text-sm leading-relaxed text-white/60">{f.a}</p>
+              </details>
+            ))}
+          </div>
+          <a href={FAQ_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-[#00cfe5] underline">Read all FAQs on vedam.org</a>
+          <p className="mt-1 text-xs text-white/45">Still have a question? Ask a counsellor above.</p>
+        </div>
+      )}
+    </form>
   );
 }
 
