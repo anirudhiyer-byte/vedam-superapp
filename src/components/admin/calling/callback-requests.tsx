@@ -184,7 +184,7 @@ function StatsView({ s }: { s: CtcStats }) {
   const max = Math.max(1, ...s.per_day.map((d) => d.n));
   const cards = [
     { k: "req", v: String(s.requests), label: "Requests", sub: `${s.students} student${s.students === 1 ? "" : "s"}` },
-    { k: "24h", v: pctLine(s.called_24h, s.called_24h_base), label: "Called within 24 h", sub: "Of requests at least 24 h old" },
+    { k: "24h", v: pctLine(s.called_24h, s.called_24h_base), label: "Called within 24 h", sub: "Of requests already called or waiting 24 h+" },
     { k: "new", v: String(s.new_leads), label: "New leads from this page", sub: "Signed up here first" },
     { k: "app", v: String(s.to_application), label: "Moved to application", sub: "Asked, then applied" },
   ];
