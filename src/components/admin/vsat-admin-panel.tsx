@@ -125,6 +125,7 @@ const GROWTH: Group[] = [
       { label: "Calling Data", page: "data" }, { label: "Dashboards", page: "dash" },
       { label: "UTM Listing", page: "utm" }, { label: "Callers", page: "callers" },
       { label: "Elevate", page: "elevate" },
+      { label: "Callback Requests", page: "callbacks" }, // 0258: Talk to your Counsellor
     ] },
     { id: "ads", label: "Ads", icon: ICON.ads, live: true, sub: [
       { label: "Ads Listing", page: "listing" }, { label: "Ad Performance", page: "perf" },
