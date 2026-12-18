@@ -4,7 +4,7 @@
 // The spend row comes from growth_season_spend (0225, 0255): Online and Offline totals and the channels inside them.
 // CPL / CPP per side (18 Dec 2026) = that side's spend ÷ that side's leads / paid, worked out here (no extra call).
 
-import { costPer } from "./season-spend";
+import { costPer, fmtInr } from "./season-spend";
 
 export type Mode = "online" | "offline";
 export const STAGES = ["leads", "paid", "enrolled"] as const;
@@ -186,4 +186,15 @@ export type CostStage = keyof typeof MODE_COST;
  */
 export function modeCost(spend: Pick<ModeSpend, "online" | "offline">, counts: Record<Mode, StageCounts>, stage: CostStage): Record<Mode, number | null> {
   return { online: costPer(spend.online, counts.online[stage]), offline: costPer(spend.offline, counts.offline[stage]) };
+}
+
+/**
+ * The text of the cost line per side. "…" while EITHER the spend or the counts are still loading: on a campaign or date
+ * change the old counts stay on screen (dimmed) until the new ones arrive, and the new spend may arrive first, so
+ * dividing then would flash a wrong number (new spend ÷ old counts; staging check 18 Dec 2026). "—" when there is no
+ * cost (the spend failed, or the side has 0 students).
+ */
+export function costText(cost: Record<Mode, number | null> | null, waiting: boolean): Record<Mode, string> {
+  const t = (m: Mode) => (waiting ? "…" : cost ? fmtInr(cost[m]) : "—");
+  return { online: t("online"), offline: t("offline") };
 }
