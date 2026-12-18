@@ -97,7 +97,7 @@ export function CallbackRequests({ supabase }: { supabase: Client }) {
       <div className="cl-tablewrap">
         <table className="cl-table">
           <thead>
-            <tr><th>Asked (IST)</th><th>Student</th><th>Question</th><th>From</th><th>Lead stage</th><th>Status</th><th>Note</th><th>Action</th></tr>
+            <tr><th>Asked (IST)</th><th>Student</th><th>Question</th><th>From</th><th>Lead stage</th><th>Status</th><th>Action</th><th>Note</th></tr>
           </thead>
           <tbody>
             {loading && <tr><td colSpan={8} className="cl-mid">Loading…</td></tr>}
@@ -111,23 +111,26 @@ export function CallbackRequests({ supabase }: { supabase: Client }) {
                     <span className="cl-sub">{r.email || ""}</span>
                   </div>
                 </td>
-                <td style={{ minWidth: 260, maxWidth: 420, whiteSpace: "pre-wrap", color: "var(--ink)" }}>{r.question}</td>
+                <td style={{ minWidth: 200, maxWidth: 320, whiteSpace: "pre-wrap", color: "var(--ink)" }}>{r.question}</td>
                 <td><span className="cl-tag">{SOURCE_LABEL[r.source] ?? r.source}</span></td>
                 <td>{r.lead_stage || "—"}</td>
                 <td>
                   <span className={r.status === "called" ? "cl-tag cl-tag-paid" : r.status === "open" ? "cl-tag cl-tag-a" : "cl-tag"}>{STATUS_LABEL[r.status] ?? r.status}</span>
                   {r.closed_at && <div className="cl-sub" style={{ marginTop: 4 }}>{fmtIst(r.closed_at)}{r.closed_by ? ` · ${r.closed_by}` : ""}</div>}
                 </td>
+                <td>
+                  {/* stacked, so the column stays narrow and fits a 1280px screen next to Status */}
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2, whiteSpace: "nowrap" }}>
+                    {(ACTIONS[r.status] ?? []).map((a) => (
+                      <button key={a.to} type="button" className="cl-link" disabled={busyId === r.id} onClick={() => void setStatus(r, a.to)}>{a.label}</button>
+                    ))}
+                  </div>
+                </td>
                 <td className="cl-rem">
                   <div className="cl-remedit">
                     <input aria-label="Note" maxLength={500} placeholder="Add a note" value={notes[r.id] ?? r.note ?? ""}
                       onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))} />
                   </div>
-                </td>
-                <td style={{ whiteSpace: "nowrap" }}>
-                  {(ACTIONS[r.status] ?? []).map((a) => (
-                    <button key={a.to} type="button" className="cl-link" disabled={busyId === r.id} onClick={() => void setStatus(r, a.to)}>{a.label}</button>
-                  ))}
                 </td>
               </tr>
             ))}
