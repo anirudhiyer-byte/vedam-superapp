@@ -81,7 +81,7 @@ export function LandingPage({ showPeerpath = true }: { showPeerpath?: boolean })
               </button>
               {/* Talk to your Counsellor (0258): Vedam One + vedam.org only, never the Apply page */}
               <Link href="/talk-to-counsellor" className="inline-flex items-center rounded-full border border-white/25 bg-white/[0.04] px-5 py-2.5 font-medium leading-none tracking-tight text-white/90 backdrop-blur-xl transition-colors hover:border-white/50 hover:text-white" style={{ fontSize: "clamp(12px,1.05vw,15px)" }}>
-                Talk to your Counsellor
+                Talk to a Counsellor
               </Link>
             </div>
             <div className="mt-6 font-normal tracking-[3px] text-transparent bg-clip-text" style={{ fontSize: "clamp(12px,0.95vw,16px)", backgroundImage: "linear-gradient(96deg,#35e8fb 0%,#7b5cff 55%,#c200db 100%)" }}>LEARN · BUILD · CONNECT · RISE</div>
