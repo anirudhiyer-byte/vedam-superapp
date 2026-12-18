@@ -2,6 +2,9 @@
 // The counts come from growth_season_modes (migrations 0226, 0254): the database checks the admin and puts every student
 // of the Total Leads / Paid Applications / Enrolments cards in exactly one of the nine buckets below. Nothing is stored.
 // The spend row comes from growth_season_spend (0225, 0255): Online and Offline totals and the channels inside them.
+// CPL / CPP per side (18 Dec 2026) = that side's spend ÷ that side's leads / paid, worked out here (no extra call).
+
+import { costPer, fmtInr } from "./season-spend";
 
 export type Mode = "online" | "offline";
 export const STAGES = ["leads", "paid", "enrolled"] as const;
@@ -165,4 +168,33 @@ export function parseModeSpend(raw: unknown): ModeSpend | null {
   }
   if (!samePaisa(sum.online, online) || !samePaisa(sum.offline, offline) || !samePaisa(online + offline, spend)) return null;
   return { online, offline, parts };
+}
+
+// ═══════════════════════ CPL / CPP per side (Ranita Ma'am, 18 Dec 2026; no CPE on purpose) ═══════════════════════
+
+/** The cost line under the Leads and Paid rows: that side's spend ÷ that side's count. Enrolled gets none (owner). */
+export const MODE_COST = {
+  leads: { tag: "CPL", full: "Cost per lead" },
+  paid: { tag: "CPP", full: "Cost per paid application" },
+} as const satisfies Partial<Record<Stage, { tag: string; full: string }>>;
+export type CostStage = keyof typeof MODE_COST;
+
+/**
+ * Online CPL = Online spend ÷ Online leads, Offline CPP = Offline spend ÷ Offline paid, and so on: each side only with
+ * itself, the same spend the Spend row shows and the same students the Leads / Paid rows count. A side is null (shown
+ * as "—") when its count is 0 or a number is bad (costPer's rule, same as the CPL / CPP under the cards).
+ */
+export function modeCost(spend: Pick<ModeSpend, "online" | "offline">, counts: Record<Mode, StageCounts>, stage: CostStage): Record<Mode, number | null> {
+  return { online: costPer(spend.online, counts.online[stage]), offline: costPer(spend.offline, counts.offline[stage]) };
+}
+
+/**
+ * The text of the cost line per side. "…" while EITHER the spend or the counts are still loading: on a campaign or date
+ * change the old counts stay on screen (dimmed) until the new ones arrive, and the new spend may arrive first, so
+ * dividing then would flash a wrong number (new spend ÷ old counts; staging check 18 Dec 2026). "—" when there is no
+ * cost (the spend failed, or the side has 0 students).
+ */
+export function costText(cost: Record<Mode, number | null> | null, waiting: boolean): Record<Mode, string> {
+  const t = (m: Mode) => (waiting ? "…" : cost ? fmtInr(cost[m]) : "—");
+  return { online: t("online"), offline: t("offline") };
 }
