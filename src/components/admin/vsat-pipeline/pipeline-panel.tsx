@@ -9,7 +9,7 @@ import {
 } from "@/lib/vsat/pipeline";
 import {
   DEFAULT_COLUMNS, FILTER_OPS, FORM_STAGES, FORM_STAGE_LABEL, GROUP_ORDER, NO_COUNSELLOR, NO_INTERVIEWER, PAYMENT_STAGES, PAYMENT_STAGE_LABEL, VALUE_CHOICES,
-  columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, parseSearchValues, peopleOptions, requestColumns,
+  columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, parseSearchValues, peopleOptions, requestColumns, vsatOptions,
   sanitizeColumns, toCsv,
   type FilterClause, type GridColumn, type GridColumnsResult, type GridResult, type GridRow, type GridSearch,
 } from "@/lib/vsat/grid";
@@ -248,7 +248,8 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
 
   const stageOpts: Opt[] = (scope ?? STAGES).map((s) => ({ value: s, label: STAGE_LABEL[s], count: facets ? facets.stage[s] ?? 0 : null }));
   const statusOpts: Opt[] = STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], count: facets ? facets.status[s] ?? 0 : null }));
-  const vsatOpts: Opt[] = vsats.map((b) => ({ value: b.id, label: b.label, count: facets ? facets.vsat[b.id] ?? 0 : null }));
+  // 0261: "Not booked" (no VSAT slot yet) only on VSAT Applications — every other panel starts at Booked
+  const vsatOpts: Opt[] = vsatOptions(vsats, facets?.vsat, panel === "apps");
   const campusOpts: Opt[] = [
     { value: "pune", label: "Pune", count: facets ? facets.campus.pune ?? 0 : null },
     { value: "gurugram", label: "Gurugram", count: facets ? facets.campus.gurugram ?? 0 : null },
