@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { buildCountsPayload, seasonError } from "@/lib/growth/season";
-import { STAGES, parseModeSpend, parseModes, proofNote, sideWidths, type Mode, type SeasonModes as Data, type Stage } from "@/lib/growth/season-modes";
+import { MODE_COST, STAGES, modeCost, parseModeSpend, parseModes, proofNote, sideWidths, type Mode, type SeasonModes as Data, type Stage } from "@/lib/growth/season-modes";
 import { fmtInr } from "@/lib/growth/season-spend";
 import { rpc } from "./shared";
 
@@ -13,6 +13,7 @@ import { rpc } from "./shared";
  * other side of the same row. Click a row to see the buckets inside each side.
  * Counts: growth_season_modes (0226, 0254) — admin only, checked in the database, the same students as the three cards.
  * Spend: growth_season_spend (0225, 0255), loaded once by the panel (the Total Spend card) and passed in here.
+ * CPL / CPP (18 Dec 2026): under the Leads and Paid numbers of each side, that side's spend ÷ that side's count (no CPE).
  * Drawn inline (no chart package), like the donuts above it.
  */
 
@@ -29,7 +30,9 @@ type Props = {
 
 type RowKey = "spend" | Stage;
 type Part = { key: string; label: string; hint?: string; value: number };
-type Row = { key: RowKey; label: string; online: number; offline: number; parts: Record<Mode, Part[]>; money: boolean };
+/** The cost line under a side's number: tag (CPL / CPP), its full name and the text per side ("₹1,234", "—" or "…"). */
+type Cost = { tag: string; full: string; text: Record<Mode, string> };
+type Row = { key: RowKey; label: string; online: number; offline: number; parts: Record<Mode, Part[]>; money: boolean; cost?: Cost };
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
 const ROW_LABEL: Record<RowKey, string> = { spend: "Spend", leads: "Leads", paid: "Paid", enrolled: "Enrolled" };
@@ -70,8 +73,15 @@ export function SeasonModes({ sb, from, to, campaignId, off, tick, spend, onRetr
   };
   const spendMsg = spend.loading ? "Loading spend…" : spend.err || (!ms ? "Spend could not be loaded." : "");
 
+  // CPL / CPP per side: "…" while the spend loads, "—" when it failed or the side's count is 0
+  const costFor = (s: Stage, d: Data): Cost | undefined => {
+    if (s !== "leads" && s !== "paid") return undefined;
+    const c = ms ? modeCost(ms, d.totals, s) : null;
+    const t = (m: Mode) => (spend.loading ? "…" : c ? fmtInr(c[m]) : "—");
+    return { ...MODE_COST[s], text: { online: t("online"), offline: t("offline") } };
+  };
   const countRows: Row[] = data ? STAGES.map((s) => ({
-    key: s, label: ROW_LABEL[s], online: data.totals.online[s], offline: data.totals.offline[s], money: false,
+    key: s, label: ROW_LABEL[s], online: data.totals.online[s], offline: data.totals.offline[s], money: false, cost: costFor(s, data),
     parts: {
       online: data.buckets.filter((b) => b.mode === "online").map((b) => ({ key: b.key, label: b.label, hint: b.hint, value: b[s] })),
       offline: data.buckets.filter((b) => b.mode === "offline").map((b) => ({ key: b.key, label: b.label, hint: b.hint, value: b[s] })),
@@ -125,6 +135,7 @@ export function SeasonModes({ sb, from, to, campaignId, off, tick, spend, onRetr
       <div className="sm-note" role="note">
         <p>Click a row to see its buckets. Each bar is compared only with the other side of the same row.</p>
         <p>Online spend = Paid Ads + Influencer Marketing (with Telegram) + Vedantu. Offline spend = Consultant + School Connect + Education Fair; the last two are filled by hand in School Connect → Spend and show ₹0 until someone fills them.</p>
+        <p>CPL = that side&apos;s spend ÷ its leads; CPP = that side&apos;s spend ÷ its paid applications. Offline CPL / CPP look too low while School Connect / Education Fair spend is not filled in. &quot;—&quot; = no students on that side.</p>
         <p>Offline students = the source (UTM) is School Connect, Education Fair, Consultant or the offline brochure, or they paid with a BDM coupon / through Elevate. Everything else is Online.{note && <> {note}</>}</p>
       </div>
       <style>{SM_CSS}</style>
@@ -135,15 +146,17 @@ export function SeasonModes({ sb, from, to, campaignId, off, tick, spend, onRetr
 function Butterfly({ row, open, onToggle, id }: { row: Row; open: boolean; onToggle: () => void; id: string }) {
   const f = row.money ? fmtInr : fmt;
   const w = sideWidths(row.online, row.offline);
-  const label = `${row.label}: Online ${f(row.online)}, Offline ${f(row.offline)}. ${open ? "Hide" : "Show"} buckets`;
+  const c = row.cost;
+  const cost = (m: Mode) => (c ? `, ${c.full} ${c.text[m]}` : "");
+  const label = `${row.label}: Online ${f(row.online)}${cost("online")}, Offline ${f(row.offline)}${cost("offline")}. ${open ? "Hide" : "Show"} buckets`;
   return (
     <div className="sm-row">
       <button type="button" className="sm-bf" aria-expanded={open} aria-controls={`${id}-p`} aria-label={label} onClick={onToggle}>
-        <span className="sm-vl">{f(row.online)}</span>
+        <span className="sm-vl">{f(row.online)}{c && <small className="sm-cpx" title={`${c.full} = Online spend ÷ Online ${row.label.toLowerCase()}`}><b>{c.tag}</b>{c.text.online}</small>}</span>
         <span className="sm-trk sm-tl"><span className="sm-bar sm-online" style={{ width: `${w?.online ?? 0}%` }} /></span>
         <span className="sm-mid-l"><b>{row.label}</b><small>{open ? "Hide buckets ▴" : "Show buckets ▾"}</small></span>
         <span className="sm-trk sm-tr"><span className="sm-bar sm-offline" style={{ width: `${w?.offline ?? 0}%` }} /></span>
-        <span className="sm-vr">{f(row.offline)}</span>
+        <span className="sm-vr">{f(row.offline)}{c && <small className="sm-cpx" title={`${c.full} = Offline spend ÷ Offline ${row.label.toLowerCase()}`}><b>{c.tag}</b>{c.text.offline}</small>}</span>
       </button>
       {open && (
         <div className="sm-parts" id={`${id}-p`}>
@@ -185,6 +198,9 @@ const SM_CSS = `
 .sm-vl,.sm-vr{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:64px}
 .sm-vl{color:#60a5fa;text-align:right}
 .sm-vr{color:#fb923c}
+.sm-cpx{display:flex;align-items:baseline;gap:5px;margin-top:2px;font-size:12px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.sm-vl .sm-cpx{justify-content:flex-end}
+.sm-cpx b{font-size:9.5px;font-weight:700;letter-spacing:.12em;color:var(--mut)}
 .sm-trk{display:flex;height:24px;min-width:0}
 .sm-tl{justify-content:flex-end}
 .sm-bar{display:block;height:100%;min-width:0;transition:width .25s cubic-bezier(.4,0,.2,1)}
@@ -215,6 +231,7 @@ const SM_CSS = `
   .sm-bf{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"m m" "vl vr" "tl tr";gap:4px 8px}
   .sm-mid-l{grid-area:m;flex-direction:row;justify-content:center;gap:8px}
   .sm-vl{grid-area:vl;min-width:0}.sm-vr{grid-area:vr;min-width:0;text-align:right}
+  .sm-vr .sm-cpx{justify-content:flex-end}
   .sm-tl{grid-area:tl}.sm-tr{grid-area:tr}
   .sm-trk{height:18px}
   .sm-parts{grid-template-columns:minmax(0,1fr);gap:8px}
