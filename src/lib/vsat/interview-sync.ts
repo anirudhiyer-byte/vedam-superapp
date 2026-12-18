@@ -127,6 +127,12 @@ export async function syncOne(g: GoogleAccount, row: SyncRow, now = Date.now(), 
         // event goes and a new one (no Meet, the Zoom link) is made under the next id
         await g.deleteEvent(row.calendar_event_id);
         gone = row.calendar_event_id;
+      } else if (ev && !zoom && ev.location && !ev.hangoutLink) {
+        // 0244: an event made for a Zoom link (no Meet, the Zoom link as its place) whose booking is now on Google Meet
+        // (moved to a counsellor with no Zoom link): a Meet can't be added by a patch, so the event goes and a new one
+        // with a Google Meet is made under the next id. Google Meet events never have a place, so this can't loop.
+        await g.deleteEvent(row.calendar_event_id);
+        gone = row.calendar_event_id;
       } else if (ev) {
         // already in step with this version → only the Meet link was missing; otherwise move / re-guest it
         const out = row.event_version === row.version ? ev : await g.patchEvent(row.calendar_event_id, want);

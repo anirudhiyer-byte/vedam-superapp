@@ -35,6 +35,8 @@ export type CalEvent = {
   etag?: string;
   status?: string;
   hangoutLink?: string;
+  /** set only on counselling events made for a Zoom link (0184) */
+  location?: string;
   start?: { dateTime?: string };
   end?: { dateTime?: string };
   attendees?: { email: string; responseStatus?: string }[];
