@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { TalkToCounsellor } from "@/components/counsellor/talk-to-counsellor";
+import { CounsellorHeading } from "@/components/counsellor/heading";
 import { sourceFromParam } from "@/lib/counsellor/request";
 
 /**
@@ -22,9 +23,7 @@ export default async function TalkToCounsellorPage({ searchParams }: { searchPar
       <section className="relative mx-auto grid max-w-[1100px] gap-10 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-[1fr_460px] lg:items-start lg:pt-16">
         <div className="space-y-5">
           <span className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#c9a4ff]">Talk to your Counsellor</span>
-          <h1 className="max-w-[16ch] text-[36px] font-bold leading-[1.08] tracking-[-0.02em] text-white sm:text-[48px]">
-            Have a question? We will call you back.
-          </h1>
+          <CounsellorHeading />
           <p className="max-w-[46ch] text-[16px] leading-relaxed text-white/65 sm:text-[18px]">
             Tell us what you want to know. A Vedam counsellor will give you a call back.
           </p>
