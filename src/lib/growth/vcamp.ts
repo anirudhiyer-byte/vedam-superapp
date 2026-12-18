@@ -1,8 +1,9 @@
 import { errorText } from "./marketing";
 
 /**
- * Growth → Overview → VSAT Campaign Report: the pure parts (request, numbers on the cards, row list, texts).
- * The counts and the windows come from public.growth_vcamp_report (migration 0116); "today" is decided there (IST).
+ * Growth → Overview → VSAT Online Acq Report (was "VSAT Campaign Report"): the pure parts (request, numbers on the cards,
+ * row list, texts). The counts and the windows come from public.growth_vcamp_report (migration 0116; since 0259 the
+ * achievement counts online paid students only); "today" is decided there (IST).
  * Card maths follow the CRM's /morning-report page.
  */
 
