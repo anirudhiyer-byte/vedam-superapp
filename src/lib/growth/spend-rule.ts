@@ -57,3 +57,11 @@ export function seasonSpendNotes(a: { to: string | null | undefined; today: stri
 
 /** The (i) note next to the Spend KPI on Ads / Influencer Performance and Vedantu Performance. */
 export const PERF_SPEND_INFO = "Cost of the rows in this list (influencer posts only when Live), counted till today.";
+
+/** The (i) note for each screen's spend figure, so each page says only what applies to it (docs/metrics/spend-rules.md). */
+export const SPEND_INFO = {
+  ads: "Cost of the ads in this list, counted till today.",
+  influencers: PERF_SPEND_INFO,
+  vedantu: "Spend of the videos in this list (Video Spend + CPA × Payments), counted till today.",
+  influencerListing: "Total of the Live posts in this list dated today or earlier. Planned posts are not counted.",
+} as const;

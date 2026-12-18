@@ -7,6 +7,7 @@ import {
 } from "@/lib/growth/marketing";
 import { AD_FIELDS, CampaignsDialog, ColumnsDialog, CsvDialog, INFL_FIELDS, RowDialog } from "./dialogs";
 import { Err, ExtLink, FunnelPanel, SearchSelect, colsOf, rpc, type Client } from "./shared";
+import { SPEND_INFO } from "@/lib/growth/spend-rule";
 import { UnmatchedBox } from "./unmatched";
 
 /**
@@ -430,7 +431,7 @@ export function InfluencerListing({ sb, meta, reloadMeta }: { sb: Client; meta: 
 
       <UnmatchedBox sb={sb} channel="influencers" campaigns={meta.campaigns} tick={tick} onLinked={reload} onAliases={(l) => setAliases(aliasesByRow(l))} />
 
-      <FunnelPanel aria="Spend, posts and views" spendLabel="Total spend" spend={fmtInr(cards.spend)}
+      <FunnelPanel aria="Spend, posts and views" spendLabel="Total spend" spendInfo={SPEND_INFO.influencerListing} spend={fmtInr(cards.spend)}
         meta={[{ label: "Unique channels", value: fmtInt(cards.channels) }]}
         steps={[
           { label: "Posts live", tone: "ps", value: fmtInt(cards.postsLive), chip: <><b>{fmtInt(filtered.length)}</b><span>in this view</span></> },
