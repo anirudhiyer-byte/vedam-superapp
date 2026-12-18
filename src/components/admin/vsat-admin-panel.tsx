@@ -115,7 +115,7 @@ const GROWTH: Group[] = [
   { g: "Overview", items: [
     { id: "season", label: "Season Dashboard", icon: ICON.season, live: true },
     { id: "cohort", label: "Payment Cohort", icon: ICON.cohort, live: true },
-    { id: "vcamp", label: "VSAT Campaign Report", icon: ICON.exam, live: true },
+    { id: "vcamp", label: "VSAT Online Acq Report", icon: ICON.exam, live: true },
     { id: "campaigns", label: "Campaigns", icon: ICON.campaign, live: true },
   ] },
   { g: "Marketing channels", items: [
