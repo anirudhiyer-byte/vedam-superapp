@@ -42,7 +42,7 @@ const GROUPS: { title: string; mods: Mod[] }[] = [
     mods: [
       { key: "season", label: "Season Dashboard", desc: "Leads · paid · enrolments for the active admissions season.", icon: I.season },
       { key: "cohort", label: "Payment Cohort", desc: "Day-wise payment cohort matrix and conversion.", icon: I.cohort },
-      { key: "vsat", label: "VSAT Campaign Report", desc: "Campaign-level VSAT registration performance.", icon: I.vsat },
+      { key: "vsat", label: "VSAT Online Acq Report", desc: "Campaign-level VSAT registration performance.", icon: I.vsat },
     ],
   },
   {
@@ -117,7 +117,7 @@ export function GrowthHub() {
       <div className="mx-auto max-w-6xl px-6 py-12">
         <Link href="/admin" className="font-mono text-xs text-accent hover:underline">← Admin overview</Link>
         <span className="mt-4 inline-flex items-center gap-2 font-mono text-xs font-semibold lowercase tracking-[0.12em] text-accent">
-          <span className="h-1.5 w-1.5 rounded-full bg-primary" style={{ boxShadow: "0 0 0 3px rgba(249,125,3,.22)" }} />// growth
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" style={{ boxShadow: "0 0 0 3px rgba(249,125,3,.22)" }} />{"// growth"}
         </span>
         <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
           <div>
