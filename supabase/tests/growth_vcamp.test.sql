@@ -99,7 +99,7 @@ begin
     perform pg_temp.mk_lead('p1', 'zz-p1@example.invalid', null, '2090-05-01 10:00+05:30', '2090-06-10 11:00+05:30', gg); -- paid today, app GGN
     perform pg_temp.mk_lead('p2', 'zz-p2@example.invalid', pu,   '2090-05-01 10:00+05:30', '2090-06-09 11:00+05:30');     -- paid yesterday, lead Pune
     perform pg_temp.mk_lead('p3', 'zz-p3@example.invalid', gg,   '2090-05-01 10:00+05:30', '2090-06-08 11:00+05:30', pu); -- paid -2d, app Pune wins
-    perform pg_temp.mk_lead('p4', 'zz-p4@vedam.org',       null, '2090-05-01 10:00+05:30', '2090-06-07 11:00+05:30', '');  -- paid -3d, no campus; vedam.org still counts as paid
+    perform pg_temp.mk_lead('p4', 'zz-p4@vedam.org',       null, '2090-05-01 10:00+05:30', '2090-06-07 11:00+05:30', '');  -- paid -3d, no campus; @vedam.org: not counted as paid since 0142 (internal email)
     perform pg_temp.mk_lead('p5', 'zz-p5@example.invalid', gg,   '2090-05-01 10:00+05:30', '2090-06-06 11:00+05:30');     -- paid -4d (outside last 3 days)
     perform pg_temp.mk_lead('p6', 'zz-p6@example.invalid', gg,   '2090-05-01 10:00+05:30', '2090-05-31 23:00+05:30');     -- paid before the campaign
     perform pg_temp.mk_lead('p7', 'zz-p7@example.invalid', gg,   '2090-05-01 10:00+05:30', '2090-06-11 10:00+05:30');     -- paid after "today"
@@ -163,11 +163,11 @@ begin
     t_pass := t_pass || (r->'campaign'->>'name' = 'ZZTEST VCR Main' and r->'campaign'->>'campaign_start' = '2090-06-01'
                          and r->'campaign'->>'campaign_end' = '2090-06-20' and (r->'campaign'->>'application_target')::int = 10
                          and r->>'today' = '2090-06-10' and r->>'over' = 'false' and r->>'last3_valid' = 'true');
-    t_name := t_name || text 'C achievement = paid 06-01..today: p1 GGN(app), p2 Pune, p3 Pune(app wins), p4 other, p5 GGN = 5/2/2/1';
-    t_det := t_det || pg_temp.split(r, 'achievement'); t_pass := t_pass || (pg_temp.split(r, 'achievement') = '5/2/2/1');
+    t_name := t_name || text 'C achievement = paid 06-01..today: p1 GGN(app), p2 Pune, p3 Pune(app wins), p5 GGN = 4/2/2/0 (p4 is @vedam.org: excluded from paid since 0142)';
+    t_det := t_det || pg_temp.split(r, 'achievement'); t_pass := t_pass || (pg_temp.split(r, 'achievement') = '4/2/2/0');
     t_name := t_name || text 'C today''s payments = p1 (ghost lead not counted)'; t_det := t_det || pg_temp.split(r, 'today_pay'); t_pass := t_pass || (pg_temp.split(r, 'today_pay') = '1/1/0/0');
     t_name := t_name || text 'C yesterday''s payments = p2'; t_det := t_det || pg_temp.split(r, 'yday_pay'); t_pass := t_pass || (pg_temp.split(r, 'yday_pay') = '1/0/1/0');
-    t_name := t_name || text 'C last 3 days = 06-07..06-09 (not today): p2, p3, p4'; t_det := t_det || pg_temp.split(r, 'last3_pay'); t_pass := t_pass || (pg_temp.split(r, 'last3_pay') = '3/0/2/1');
+    t_name := t_name || text 'C last 3 days = 06-07..06-09 (not today): p2, p3 (p4 @vedam.org excluded since 0142)'; t_det := t_det || pg_temp.split(r, 'last3_pay'); t_pass := t_pass || (pg_temp.split(r, 'last3_pay') = '2/0/2/0');
     t_name := t_name || text 'C today''s leads = a (GGN) + b (00:00 IST); vedam.org d not counted'; t_det := t_det || pg_temp.split(r, 'today_leads'); t_pass := t_pass || (pg_temp.split(r, 'today_leads') = '2/1/1/0');
     t_name := t_name || text 'C yesterday''s leads = c (23:59 IST, no campus); vedam.org e (any case) not counted'; t_det := t_det || pg_temp.split(r, 'yday_leads'); t_pass := t_pass || (pg_temp.split(r, 'yday_leads') = '1/0/0/1');
     t_name := t_name || text 'C total leads 06-01..today = a, b, c, f (no email, campus '''') = 4/1/1/2; g (day before) and h (tomorrow) not counted';
@@ -177,7 +177,7 @@ begin
     r := public.growth__vcamp_data(camp, '2090-06-25');   -- 5 days after the end
     t_name := t_name || text 'D ended campaign: over, achievement stops at the end date (p7 counted, it paid 06-11), today/yesterday 0, last 3 days outside';
     t_det := t_det || r::text;
-    t_pass := t_pass || (r->>'over' = 'true' and r->>'last3_valid' = 'false' and pg_temp.split(r, 'achievement') = '6/3/2/1'
+    t_pass := t_pass || (r->>'over' = 'true' and r->>'last3_valid' = 'false' and pg_temp.split(r, 'achievement') = '5/3/2/0'
                          and pg_temp.split(r, 'today_pay') = '0/0/0/0' and pg_temp.split(r, 'yday_pay') = '0/0/0/0'
                          and pg_temp.split(r, 'last3_pay') = '0/0/0/0' and pg_temp.split(r, 'today_leads') = '0/0/0/0'
                          and pg_temp.split(r, 'total_leads') = '5/1/2/2');
