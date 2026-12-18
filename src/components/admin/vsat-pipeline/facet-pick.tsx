@@ -2,6 +2,7 @@
 import { vx } from "@/components/admin/ui/vx";
 import { useEffect, useRef, useState } from "react";
 import { pickSummary } from "@/lib/vsat/grid";
+import { scrolledOutside } from "@/lib/ui/scroll-close";
 
 /** One option in a facet dropdown: a value, its label and a count (null = counts not loaded yet). */
 export type Opt = { value: string; label: string; count: number | null };
@@ -22,10 +23,12 @@ export function FacetPick({ title, options, value, onChange }:
     if (!open) return;
     const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const off = () => setOpen(false);
+    // scrolling inside the list keeps it open; any other scroll closes it (the list is fixed to the button)
+    const off = (e: Event) => { if (scrolledOutside(e.target, box.current)) setOpen(false); };
     document.addEventListener("mousedown", close); document.addEventListener("keydown", esc);
-    window.addEventListener("scroll", off, true); window.addEventListener("resize", off);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", off, true); window.removeEventListener("resize", off); };
+    const shut = () => setOpen(false);
+    window.addEventListener("scroll", off, true); window.addEventListener("resize", shut);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", off, true); window.removeEventListener("resize", shut); };
   }, [open]);
   const labelOf = (v: string) => options.find((o) => o.value === v)?.label ?? v;
   const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
@@ -38,7 +41,7 @@ export function FacetPick({ title, options, value, onChange }:
         <span className="text-vx-faint">▾</span>
       </button>
       {open && pos && (
-        <div ref={box} style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-80 min-w-[240px] overflow-auto rounded-xl border border-vx-line bg-vx-raised p-1 text-sm shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]">
+        <div ref={box} style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-80 min-w-[240px] overflow-auto overscroll-contain rounded-xl border border-vx-line bg-vx-raised p-1 text-sm shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]">
           {options.length === 0 && <div className="px-3 py-2 text-vx-faint">Nothing here</div>}
           {options.map((o) => (
             <label key={o.value} className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-vx-ink hover:bg-white/[0.07]">
