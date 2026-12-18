@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { CommsBroadcast } from "@/components/admin/comms-broadcast";
 import { DarkSelect } from "@/components/admin/dark-select";
+import { scrolledOutside } from "@/lib/ui/scroll-close";
 
 /** Product Users — NPF-style per-product user manager (admin).
  *  Each product tab pulls an admin-gated RPC that returns the product's own
@@ -162,10 +163,12 @@ function MultiPick({ options, value, onChange, className }: { options: string[];
     if (!open) return;
     const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const off = () => setOpen(false);
+    // scrolling inside the list keeps it open; any other scroll closes it (the list is fixed to the button)
+    const off = (e: Event) => { if (scrolledOutside(e.target, box.current)) setOpen(false); };
+    const shut = () => setOpen(false);
     document.addEventListener("mousedown", close); document.addEventListener("keydown", esc);
-    window.addEventListener("scroll", off, true); window.addEventListener("resize", off);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", off, true); window.removeEventListener("resize", off); };
+    window.addEventListener("scroll", off, true); window.addEventListener("resize", shut);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", off, true); window.removeEventListener("resize", shut); };
   }, [open]);
   const toggle = (o: string) => onChange(value.includes(o) ? value.filter((x) => x !== o) : [...value, o]);
   return (
@@ -177,7 +180,7 @@ function MultiPick({ options, value, onChange, className }: { options: string[];
         <span className="text-white/40">▾</span>
       </button>
       {open && pos && (
-        <div ref={box} style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-64 min-w-[180px] overflow-auto rounded-xl border border-white/10 bg-[#16161b] p-1 font-sans text-sm normal-case tracking-normal shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]">
+        <div ref={box} style={{ left: pos.left, top: pos.top }} className="fixed z-50 max-h-64 min-w-[180px] overflow-auto overscroll-contain rounded-xl border border-white/10 bg-[#16161b] p-1 font-sans text-sm normal-case tracking-normal shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]">
           {options.length === 0 && <div className="px-3 py-2 text-white/40">No values</div>}
           {options.map((o) => (
             <label key={o} className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-white/85 hover:bg-white/[0.07]">
