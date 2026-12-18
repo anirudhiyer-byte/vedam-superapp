@@ -71,11 +71,47 @@ export const STATUS_LABEL: Record<CtcStatus, string> = {
 };
 export const SOURCE_LABEL: Record<CtcSource, string> = { vedam_one: "Vedam One", vedam_org: "vedam.org" };
 
+/** Where the request stands in the Calling CRM (0260). Missing on rows from before 0260. */
+export type CtcCalling = {
+  linked: boolean; skip: "no_phone" | "stage_closed" | "error" | null;
+  level?: number | null; hold?: string | null; callback_at?: string | null; closed_reason?: string | null;
+  caller?: string | null; last_outcome?: string | null; last_called_at?: string | null;
+};
+
 export type CtcRow = {
   id: string; created_at: string; status: CtcStatus; source: CtcSource; question: string;
   note: string | null; closed_at: string | null; closed_by: string | null;
   name: string | null; phone: string | null; email: string | null; lead_stage: string | null;
+  calling?: CtcCalling | null;
 };
+
+const OUTCOME_LABEL: Record<string, string> = {
+  connected: "connected", not_connected: "not connected", wrong_number: "wrong number", interested: "interested",
+  not_interested: "not interested", callback: "callback set", dnd: "do not disturb",
+};
+
+/** One short line for the admin list / CSV: where this request is in Calling. */
+export function callingLabel(c: CtcCalling | null | undefined): string {
+  if (!c) return "—";
+  if (c.skip === "no_phone") return "Not in Calling: no phone";
+  if (c.skip === "error") return "Not in Calling: error";
+  if (c.skip === "stage_closed") return "Not queued: closed by VSAT stage";
+  if (!c.linked) return "—";
+  let where: string;
+  if (c.closed_reason) where = `Closed (${c.closed_reason.replace(/[_:]/g, " ").trim()})`;
+  else if (c.callback_at) where = `Callback ${fmtIst(c.callback_at)}`;
+  else if (c.hold === "priority" && c.level === 1) where = "Top of queue";
+  else if (c.hold === "retry") where = "Retry";
+  else if (typeof c.level === "number") where = `Queue level ${c.level}`;
+  else where = "In Calling";
+  const parts = [where];
+  if (c.caller) parts.push(c.caller);
+  if (c.last_outcome) {
+    const o = c.last_outcome.split(":")[0];
+    parts.push(`last: ${OUTCOME_LABEL[o] ?? o}`);
+  }
+  return parts.join(" · ");
+}
 
 /** "18 Dec 2026, 2:05 pm" in IST, or "—". */
 export function fmtIst(iso: string | null | undefined): string {
@@ -95,14 +131,14 @@ export function csvCell(v: string | number | null | undefined): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export const CSV_HEAD = ["Asked (IST)", "Name", "Phone", "Email", "Question", "From", "Lead stage", "Status", "Note", "Closed (IST)", "Closed by"];
+export const CSV_HEAD = ["Asked (IST)", "Name", "Phone", "Email", "Question", "From", "Lead stage", "Status", "Calling", "Note", "Closed (IST)", "Closed by"];
 
 export function toCsv(rows: CtcRow[]): string {
   const lines = [CSV_HEAD.map(csvCell).join(",")];
   for (const r of rows) {
     lines.push([
       fmtIst(r.created_at), r.name, r.phone, r.email, r.question, SOURCE_LABEL[r.source] ?? r.source,
-      r.lead_stage, STATUS_LABEL[r.status] ?? r.status, r.note, r.closed_at ? fmtIst(r.closed_at) : "", r.closed_by,
+      r.lead_stage, STATUS_LABEL[r.status] ?? r.status, callingLabel(r.calling), r.note, r.closed_at ? fmtIst(r.closed_at) : "", r.closed_by,
     ].map(csvCell).join(","));
   }
   return lines.join("\r\n");
