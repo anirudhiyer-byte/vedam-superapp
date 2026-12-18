@@ -6,18 +6,24 @@
  *   not logged in            → name, email, phone → phone OTP → lead (same as Apply part 1) → question
  *   logged in, not a lead    → same form (phone already verified: no OTP) → lead → question
  *   logged in, already lead  → question straight away
- *   request already waiting  → "your question is with us"
+ *   request already waiting  → "your question is with us" + after 24 h a reminder box (0261)
+ * The question step asks for a topic first and shows that topic's FAQs (vedam.org/faqs) — decision 5.
+ * The end screens say when we call, from the calling hours (9 am – 9 pm) — decision 6.
  *
  * The sign-up steps copy the Apply form (vsat-apply-form.tsx) so a lead made here is the same lead:
  * /api/vsat/lead with lead_source = "talk_to_counsellor". The question goes through
  * /api/counsellor/request → ctc_request_callback, which checks everything again in the database.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { saveProfile } from "@/lib/supabase/profile-write";
 import { readUtm } from "@/lib/utm";
 import { track } from "@/lib/analytics/track";
-import { QUESTION_MAX, QUESTION_MIN, checkQuestion, cleanQuestion, codeMessage, parseCode, type CtcSource } from "@/lib/counsellor/request";
+import {
+  DEFAULT_HOURS, QUESTION_MAX, QUESTION_MIN, callTimingLine, checkQuestion, cleanQuestion, codeMessage, fmtIst, parseCode, reminderOpen,
+  type CallHours, type CtcSource,
+} from "@/lib/counsellor/request";
+import { FAQS, FAQ_URL, TOPICS, type CtcTopic } from "@/lib/counsellor/faqs";
 import { PLAY_MS, Seal, reducedMotion } from "@/components/referral/celebrate";
 
 type Step = "loading" | "signup" | "otp" | "question" | "waiting" | "done";
@@ -26,6 +32,9 @@ const LEAD_SOURCE = "talk_to_counsellor";
 const inputCls = "w-full rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white placeholder-white/35 outline-none transition focus:border-[#00cfe5] [color-scheme:dark]";
 const btnCls = "inline-flex w-full items-center justify-center rounded-xl bg-[linear-gradient(90deg,#8a18ff,#c200db)] px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
 const e164 = (raw: string) => "+91" + raw.replace(/\D/g, "").slice(-10);
+
+type Waiting = { id: string; created_at: string; reminders: number; reminder_at: string };
+type Me = { ok?: boolean; is_lead?: boolean; waiting?: Waiting | null; hours?: { start?: string; end?: string } };
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block"><span className="mb-1.5 block text-xs font-medium text-white/60">{label}</span>{children}</label>;
@@ -43,6 +52,18 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
   const [otp, setOtp] = useState("");
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [question, setQuestion] = useState("");
+  const [topic, setTopic] = useState<CtcTopic | null>(null);
+  const [hours, setHours] = useState<CallHours>(DEFAULT_HOURS);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+
+  /** Read my state (lead? waiting? calling hours) and keep the parts the screens need. */
+  const readMe = useCallback(async (): Promise<Me> => {
+    const { data } = await supabase.rpc("ctc_my_request");
+    const me = (data ?? {}) as Me;
+    if (me.hours?.start && me.hours?.end) setHours({ start: me.hours.start, end: me.hours.end });
+    setWaiting(me.waiting ?? null);
+    return me;
+  }, [supabase]);
 
   // where does this visitor stand? (login → lead → waiting request)
   useEffect(() => {
@@ -50,8 +71,7 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
     (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.user) { if (on) setStep("signup"); return; }
-      const { data } = await supabase.rpc("ctc_my_request");
-      const me = (data ?? {}) as { ok?: boolean; is_lead?: boolean; waiting?: unknown };
+      const me = await readMe();
       if (!on) return;
       if (me.ok && me.waiting) return setStep("waiting");
       if (me.ok && me.is_lead) return setStep("question");
@@ -68,7 +88,7 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
       setStep("signup");
     })();
     return () => { on = false; };
-  }, [supabase]);
+  }, [supabase, readMe]);
 
   async function makeLead(): Promise<boolean> {
     const utm = readUtm();
@@ -136,8 +156,7 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
     track("sign_up", { method: "otp", surface: "talk_to_counsellor" });
     setPhoneVerified(true);
     // an existing lead (verified on another device before) keeps its lead as it is
-    const { data: me } = await supabase.rpc("ctc_my_request");
-    const st = (me ?? {}) as { is_lead?: boolean; waiting?: unknown };
+    const st = await readMe();
     if (st.waiting) { setBusy(false); return setStep("waiting"); }
     if (!st.is_lead && !(await makeLead())) { setBusy(false); return setError("Couldn't save your details. Please try again."); }
     setBusy(false);
@@ -146,17 +165,18 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
 
   async function submitQuestion() {
     setError(null);
+    if (!topic) return setError("Please choose what your question is about.");
     const chk = checkQuestion(question);
     if (!chk.ok) return setError(codeMessage(chk.code));
     setBusy(true);
     let code;
     try {
-      const res = await fetch("/api/counsellor/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: chk.value, source }) });
+      const res = await fetch("/api/counsellor/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: chk.value, source, topic }) });
       code = parseCode(await res.json().catch(() => null));
     } catch { code = parseCode(null); }
     setBusy(false);
-    if (code === "OK") { track("counsellor_request", { source }); return setStep("done"); }
-    if (code === "ALREADY_WAITING") return setStep("waiting");
+    if (code === "OK") { track("counsellor_request", { source, topic }); return setStep("done"); }
+    if (code === "ALREADY_WAITING") { await readMe(); return setStep("waiting"); }
     if (code === "NOT_A_LEAD" || code === "NOT_LOGGED_IN") { setStep("signup"); return setError(codeMessage(code)); }
     setError(codeMessage(code));
   }
@@ -197,6 +217,34 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
       {step === "question" && (
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submitQuestion(); }}>
           <h2 className="text-lg font-semibold text-white">What would you like to ask?</h2>
+          <fieldset>
+            <legend className="mb-2 text-xs font-medium text-white/60">Your question is about</legend>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Your question is about">
+              {TOPICS.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={topic === t.id} onClick={() => { setTopic(t.id); setError(null); }}
+                  className={`rounded-full border px-3.5 py-1.5 text-sm transition ${topic === t.id ? "border-[#c9a4ff] bg-[#8a18ff]/25 text-white" : "border-white/15 bg-white/[0.04] text-white/75 hover:border-white/35"}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          {topic && (
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <p className="mb-2 text-xs font-medium text-white/60">Quick answers</p>
+              <div className="space-y-1.5">
+                {FAQS[topic].map((f) => (
+                  <details key={f.q} className="group rounded-lg px-2 py-1.5 open:bg-white/[0.04]">
+                    <summary className="cursor-pointer list-none text-sm text-white/85 marker:hidden">
+                      <span className="mr-1.5 inline-block text-[#c9a4ff] transition group-open:rotate-90" aria-hidden>›</span>{f.q}
+                    </summary>
+                    <p className="mt-1.5 pl-4 text-sm leading-relaxed text-white/60">{f.a}</p>
+                  </details>
+                ))}
+              </div>
+              <a href={FAQ_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-[#00cfe5] underline">Read all FAQs on vedam.org</a>
+              <p className="mt-1 text-xs text-white/45">Still have a question? Ask a counsellor below.</p>
+            </div>
+          )}
           <Field label="Your question">
             <textarea className={`${inputCls} min-h-[140px] resize-y`} value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={QUESTION_MAX + 50}
               placeholder="For example: fees, scholarship, the VSAT exam, campus life" />
@@ -207,7 +255,11 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
         </form>
       )}
 
-      {(step === "done" || step === "waiting") && <ThankYou waiting={step === "waiting"} />}
+      {(step === "done" || step === "waiting") && <ThankYou waiting={step === "waiting"} hours={hours} />}
+      {step === "waiting" && waiting && (
+        <ReminderBox waiting={waiting} onSent={(at) => setWaiting({ ...waiting, reminder_at: at, reminders: waiting.reminders + 1 })}
+          onClosed={() => { setWaiting(null); setStep("question"); }} />
+      )}
     </div>
   );
 }
@@ -217,7 +269,7 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
  * sheen, ripples and confetti. Coming back while the request still waits → the same seal at rest, no animation.
  * Reduce motion → always at rest (the resting look is the animation's last frame).
  */
-export function ThankYou({ waiting }: { waiting: boolean }) {
+export function ThankYou({ waiting, hours = DEFAULT_HOURS, now }: { waiting: boolean; hours?: CallHours; now?: Date }) {
   const [play, setPlay] = useState(() => !waiting && !reducedMotion());
   useEffect(() => {
     if (!play) return;
@@ -228,6 +280,58 @@ export function ThankYou({ waiting }: { waiting: boolean }) {
     <div className="space-y-4 py-6 text-center" role="status">
       <div className="flex justify-center"><Seal size={56} play={play} burst={play} ripples={2} /></div>
       <p className="text-base font-semibold text-white">{codeMessage(waiting ? "ALREADY_WAITING" : "OK")}</p>
+      <p className="text-sm text-white/60">{callTimingLine(now ?? new Date(), hours)}</p>
+    </div>
+  );
+}
+
+/**
+ * 24-hour reminder (0261). Shown while a request waits. Opens 24 h after asking (or after the last reminder); the
+ * database checks the time again (TOO_SOON) and keeps the reminder on the same request.
+ */
+export function ReminderBox({ waiting, onSent, onClosed, now }: {
+  waiting: Waiting; onSent: (nextAt: string) => void; onClosed: () => void; now?: Date;
+}) {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const open = reminderOpen(waiting.reminder_at, now ?? new Date());
+
+  async function send() {
+    setNote(null);
+    const chk = checkQuestion(msg);
+    if (!chk.ok) return setNote(codeMessage(chk.code));
+    setBusy(true);
+    let body: Record<string, unknown> | null = null;
+    try {
+      const res = await fetch("/api/counsellor/reminder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: chk.value }) });
+      body = await res.json().catch(() => null);
+    } catch { body = null; }
+    setBusy(false);
+    const code = parseCode(body);
+    const at = typeof body?.reminder_at === "string" ? body.reminder_at : null;
+    if (code === "OK" && at) { track("counsellor_reminder", {}); setMsg(""); setNote("Reminder sent. A counsellor will call you soon."); return onSent(at); }
+    if (code === "TOO_SOON" && at) return onSent(at);
+    if (code === "NOT_WAITING") return onClosed();
+    setNote(codeMessage(code));
+  }
+
+  return (
+    <div className="mt-2 space-y-3 border-t border-white/10 pt-4 text-left">
+      <p className="text-xs text-white/50">Asked on {fmtIst(waiting.created_at)}{waiting.reminders ? ` · ${waiting.reminders} reminder${waiting.reminders > 1 ? "s" : ""} sent` : ""}</p>
+      {open ? (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <p className="text-sm text-white/80">Still waiting for a call? Send us a reminder.</p>
+          <textarea className={`${inputCls} min-h-[90px] resize-y`} value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={QUESTION_MAX + 50}
+            aria-label="Reminder message" placeholder="For example: I am still waiting for a call about my scholarship" />
+          {note && <p className="text-sm text-white/70" role="status">{note}</p>}
+          <button className={btnCls} disabled={busy}>{busy ? "Sending…" : "Send a reminder"}</button>
+        </form>
+      ) : (
+        <p className="text-sm text-white/60">
+          {note ?? `No call yet? You can send us a reminder after ${fmtIst(waiting.reminder_at)}.`}
+        </p>
+      )}
     </div>
   );
 }
