@@ -18,6 +18,7 @@ import { saveProfile } from "@/lib/supabase/profile-write";
 import { readUtm } from "@/lib/utm";
 import { track } from "@/lib/analytics/track";
 import { QUESTION_MAX, QUESTION_MIN, checkQuestion, cleanQuestion, codeMessage, parseCode, type CtcSource } from "@/lib/counsellor/request";
+import { PLAY_MS, Seal, reducedMotion } from "@/components/referral/celebrate";
 
 type Step = "loading" | "signup" | "otp" | "question" | "waiting" | "done";
 
@@ -206,12 +207,27 @@ export function TalkToCounsellor({ source }: { source: CtcSource }) {
         </form>
       )}
 
-      {(step === "done" || step === "waiting") && (
-        <div className="space-y-3 py-6 text-center" role="status">
-          <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#8a18ff]/20 text-2xl text-[#c9a4ff]" aria-hidden>✓</div>
-          <p className="text-base font-semibold text-white">{codeMessage(step === "done" ? "OK" : "ALREADY_WAITING")}</p>
-        </div>
-      )}
+      {(step === "done" || step === "waiting") && <ThankYou waiting={step === "waiting"} />}
+    </div>
+  );
+}
+
+/**
+ * The end screen. Just sent → the brand wavy seal (referral page, celebrate.tsx) plays once: violet seal, orange tick,
+ * sheen, ripples and confetti. Coming back while the request still waits → the same seal at rest, no animation.
+ * Reduce motion → always at rest (the resting look is the animation's last frame).
+ */
+export function ThankYou({ waiting }: { waiting: boolean }) {
+  const [play, setPlay] = useState(() => !waiting && !reducedMotion());
+  useEffect(() => {
+    if (!play) return;
+    const t = setTimeout(() => setPlay(false), PLAY_MS);
+    return () => clearTimeout(t);
+  }, [play]);
+  return (
+    <div className="space-y-4 py-6 text-center" role="status">
+      <div className="flex justify-center"><Seal size={56} play={play} burst={play} ripples={2} /></div>
+      <p className="text-base font-semibold text-white">{codeMessage(waiting ? "ALREADY_WAITING" : "OK")}</p>
     </div>
   );
 }
