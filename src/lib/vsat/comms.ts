@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { deliverEmail } from "@/lib/email/deliver";
 import { vsatSender } from "./sender";
-import { waSendSingle } from "@/lib/whatsapp/client";
+import { waReceipt, waSendSingle } from "@/lib/whatsapp/client";
 
 /**
  * VSAT stage-driven comms. One entry point — sendVsatStepComms(step, ctx) — fired from
@@ -118,12 +118,12 @@ export async function sendVsatStepComms(step: VsatCommStep, ctx: VsatCommCtx): P
           to: toPhone, templateId: cfg.wa_template_id, messageType: "text",
           wabaId: cfg.wa_waba_id, sample: { bodyvar: waBodyvar(step, v) },
         });
-        const d = res.data as { transaction_id?: string; cost?: number } | undefined;
+        const d = waReceipt(res.data); // TrustSignal puts it in results[0]
         try {
           await db.from("whatsapp_sends").insert({
             to_number: toPhone, template_id: cfg.wa_template_id, message_type: "text",
             status: res.ok ? "sent" : "failed", http_status: res.status, provider_response: res.data as object,
-            transaction_id: d?.transaction_id ?? null, cost: d?.cost ?? null, campaign_name: `VSAT · ${cfg.title}`,
+            transaction_id: d.transaction_id, cost: d.cost, campaign_name: `VSAT · ${cfg.title}`,
           });
         } catch { /* logging best-effort */ }
         try {

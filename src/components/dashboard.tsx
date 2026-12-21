@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { ACTION_LABEL, linkedInShareUrl } from "@/lib/events";
 import { CertificateModal } from "@/components/events/certificate-modal";
+import { ReferFriendCard } from "@/components/referral/refer-friend-card";
 
 type LedgerRow = { points: number; action: string; app: string; created_at: string; object_name: string | null };
 type CertRow = { id: string; kind: "participation" | "winner" | "completion"; source: string; event_id: string | null; module_id: string | null; issued_on: string; events: { name: string | null } | null; cs_modules: { title: string | null } | null };
@@ -102,6 +103,9 @@ export function Dashboard() {
         <div className="flex items-center gap-3"><span className="text-xl">🏆</span><div><p className="font-display text-sm font-bold text-white">Leaderboard</p><p className="font-mono text-[11px] text-white/50">See where you rank</p></div></div>
         <span className="font-mono text-sm text-accent">→</span>
       </Link>
+
+      {/* refer a friend: renders nothing unless the database says this person may refer (referral_my_status) */}
+      <ReferFriendCard variant="dark" />
 
       {/* upcoming events */}
       {upcomingRegs.length > 0 && (
