@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  REWARD_ACTION_LABEL, REWARD_STATUSES, REWARD_STATUS_LABEL, fmtInr, fmtInt, fmtWhen, rewardActions,
+  REWARD_ACTION_LABEL, REWARD_STATUSES, REWARD_STATUS_LABEL, fmtInr, fmtInt, fmtWhen, referrerFlagNote, reviewBadges, rewardActions,
   type Reward, type RewardAction, type RewardList, type RewardStatus,
 } from "@/lib/referral/admin";
 import { rpc, type Client } from "./api";
@@ -92,11 +92,13 @@ export function ReferralRewards({ sb }: { sb: Client }) {
               )}
               {rows.map((w) => (
                 <tr key={w.id}>
-                  <td><div className="vrf-cell2"><b>{w.referrer_name || "—"}</b><span className="vrf-mut"><code>{w.referrer_code}</code>{w.referrer_kind ? ` · ${w.referrer_kind === "campus" ? "Campus" : "Applicant"}` : ""}</span></div></td>
+                  <td><div className="vrf-cell2"><b>{w.referrer_name || "—"}</b><span className="vrf-mut"><code>{w.referrer_code}</code>{w.referrer_kind ? ` · ${w.referrer_kind === "campus" ? "Campus" : "Applicant"}` : ""}</span>
+                    {referrerFlagNote(w) && <span className="vrf-mut" title="Review hint: how many of this referrer's invites show the same device or network as the referrer.">{referrerFlagNote(w)}</span>}</div></td>
                   <td><div className="vrf-cell2"><span>{w.referrer_email || "—"}</span><span className="vrf-mut">{w.referrer_phone || ""}</span></div></td>
                   <td>{w.reward_label}</td>
                   <td className="r vcn-num">{fmtInr(w.reward_value)}</td>
-                  <td>{w.friend_name || <span className="vrf-mut">Milestone</span>}</td>
+                  <td><div className="vrf-cell2"><span>{w.friend_name || <span className="vrf-mut">Milestone</span>}</span>
+                    {reviewBadges(w).length > 0 && <span className="vrf-row" style={{ gap: 4 }}>{reviewBadges(w).map((bd) => <span key={bd.key} title={bd.title}><Pill k={bd.tone}>{bd.label}</Pill></span>)}</span>}</div></td>
                   <td><Pill k={w.status}>{REWARD_STATUS_LABEL[w.status]}</Pill></td>
                   <td>{fmtWhen(w.earned_at)}</td>
                   <td>{fmtWhen(w.status === "sent" ? w.sent_at : w.status === "cancelled" ? w.cancelled_at : w.approved_at)}</td>

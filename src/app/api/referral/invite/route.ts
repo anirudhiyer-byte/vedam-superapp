@@ -27,6 +27,7 @@ import { bearerToken, readJsonObject, sameOrigin } from "@/lib/peerpath/book-req
 import { inviteStatus, parseInviteResult, type InviteFailCode, type InviteResult } from "@/lib/referral/invite-codes";
 import { MAX_INVITE_BODY_BYTES, pickInviteFields } from "@/lib/referral/invite-request";
 import { logRouteBlock, rateHit, serviceDb, trustedIp } from "@/lib/referral/server";
+import { deviceCookie, deviceFromCookie, newDeviceId, noteSignal } from "@/lib/referral/signal";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
@@ -83,5 +84,15 @@ export async function POST(req: Request) {
     console.error(`[referral] referral_create_invite failed (code ${String(error.code ?? "unknown")})`);
     return fail(error.code === "42501" ? "FORBIDDEN" : "SERVER");
   }
-  return answer(parseInviteResult(data));
+  const result = parseInviteResult(data);
+  const res = answer(result);
+  if (result.ok) {
+    // review flag (0251): remember which device and network made this invite. Best effort, after the invite exists;
+    // a Bearer caller (no cookies) gets no device cookie and is noted by IP only.
+    const had = deviceFromCookie(req.headers.get("cookie"));
+    const device = had ?? (token ? null : newDeviceId());
+    await noteSignal(svc, { side: "referrer", invite_id: result.inviteId, ip, device });
+    if (!had && device) res.headers.append("Set-Cookie", deviceCookie(device));
+  }
+  return res;
 }

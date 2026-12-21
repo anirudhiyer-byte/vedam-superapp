@@ -2,6 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import { readVsatMoneyFlags, computeVsatFee, isEarlyRegistrant } from "@/lib/payments/vsat-fee";
 import { resolveCheckoutCoupon } from "@/lib/referral/checkout";
 import { clearRefCookie } from "@/lib/referral/link";
+import { trustedIp } from "@/lib/referral/server";
+import { deviceFromCookie, noteSignal } from "@/lib/referral/signal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +37,10 @@ export async function POST(req: Request) {
   const typed = (typeof b.code === "string" ? b.code : "").trim();
   const pick = await resolveCheckoutCoupon(svc, u.user.id, typed, req.headers.get("cookie"));
   const couponInput = pick.coupon, couponError = pick.error;
+  // review flag (0251): the matched friend is looking at their referral price — note the device and network (best effort)
+  if (pick.referral) {
+    await noteSignal(svc, { side: "friend", code: pick.referral.code, ip: trustedIp(req), device: deviceFromCookie(req.headers.get("cookie")) });
+  }
 
   const fee = computeVsatFee({ fee: flags.fee, discount24h: flags.discount24h, applicantCreatedAt: createdAt, coupon: couponInput, earlyReg, earlyRegDiscount: flags.earlyRegDiscount });
 

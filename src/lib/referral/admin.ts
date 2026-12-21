@@ -33,7 +33,41 @@ export type Reward = {
   referrer_email: string | null; referrer_phone: string | null; friend_name: string | null; reward_label: string;
   reward_value: number | null; status: RewardStatus; note: string | null; earned_at: string; approved_at: string | null;
   sent_at: string | null; cancelled_at: string | null;
+  /** 0251 review flag for this reward's own invite; null for a milestone reward; absent before 0251. */
+  review?: RewardReview | null;
+  /** 0251: how many of this referrer's invites carry each flag. */
+  referrer_flagged?: { same_device: number; same_network: number } | null;
 };
+export type RewardReview = { checked: boolean; same_device: boolean; same_network: boolean };
+export type ReviewBadge = { key: "device" | "network" | "unchecked"; label: string; tone: string; title: string };
+
+/**
+ * The review badges of one reward (0251), strongest first. A hint for the admin, never a verdict:
+ * "same network" is also what a real brother or room-mate on one Wi-Fi looks like.
+ */
+export function reviewBadges(w: Pick<Reward, "review">): ReviewBadge[] {
+  const r = w.review;
+  if (!r || typeof r !== "object") return [];
+  const out: ReviewBadge[] = [];
+  if (r.same_device === true) out.push({ key: "device", label: "Same device", tone: "blocked",
+    title: "The friend's link or checkout was on the device this invite was made on. Check before you approve." });
+  if (r.same_network === true) out.push({ key: "network", label: "Same network", tone: "earned",
+    title: "Same internet address as the referrer. One home or hostel Wi-Fi is many people, so this is only a hint." });
+  if (r.checked !== true && out.length === 0) out.push({ key: "unchecked", label: "Not checked", tone: "",
+    title: "This invite was not made through the app (or is older than the check), so there is nothing to compare." });
+  return out;
+}
+
+/** One line about the referrer's other invites (0251), or null when none is flagged. */
+export function referrerFlagNote(w: Pick<Reward, "referrer_flagged">): string | null {
+  const f = w.referrer_flagged;
+  const dev = Number(f?.same_device) || 0, net = Number(f?.same_network) || 0;
+  const friends = (n: number) => `${n} ${n === 1 ? "friend" : "friends"}`;
+  if (dev > 0 && net > 0) return `${friends(dev)} on the same device, ${net} on the same network`;
+  if (dev > 0) return `${friends(dev)} on the same device`;
+  if (net > 0) return `${friends(net)} on the same network`;
+  return null;
+}
 export type RewardList = { ok: true; total: number; counts: Record<RewardStatus, number>; rows: Reward[] };
 
 export type SlabKind = "each_paid" | "paid_milestone" | "each_enrolled";

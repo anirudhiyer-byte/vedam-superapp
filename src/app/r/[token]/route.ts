@@ -8,6 +8,7 @@
  */
 import { REF_LANDING, isBot, isRefToken, openLink, refCookie } from "@/lib/referral/link";
 import { rateHit, serviceDb, trustedIp } from "@/lib/referral/server";
+import { deviceFromCookie, noteSignal } from "@/lib/referral/signal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,5 +39,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ token: string }
   const open = await openLink(db, token, bot);
   if (bot) return go(req); // previews never get the cookie
   // a dead link leaves any earlier cookie alone (it may belong to a newer, live invite)
-  return open.ok ? go(req, refCookie(token, open.expiresAt)) : go(req);
+  if (!open.ok) return go(req);
+  // review flag (0251): which device and network opened this live link. The device cookie is only READ here (it is set
+  // when someone makes an invite), so this response is unchanged. Best effort; a failure never stops the redirect.
+  await noteSignal(db, { side: "friend", token, ip: ip === "unknown" ? null : ip, device: deviceFromCookie(req.headers.get("cookie")) });
+  return go(req, refCookie(token, open.expiresAt));
 }

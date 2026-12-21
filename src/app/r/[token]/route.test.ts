@@ -80,3 +80,40 @@ describe("GET /r/<token>", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 });
+
+
+describe("review signal (0251): which device and network opened the link", () => {
+  const DEV = "fedcba9876543210fedcba9876543210";
+  const withCookie = (cookie: string) =>
+    GET(new Request(`https://one.vedam.org/r/${TOKEN}`, { headers: { "user-agent": PHONE, cookie } }), { params: Promise.resolve({ token: TOKEN }) });
+  const signals = () => m.db!.rpc.mock.calls.filter((c) => c[0] === "referral_note_signal").map((c) => (c[1] as { p: Record<string, string> }).p);
+
+  it("a live link opened on a browser that carries the device cookie: friend signal with token, IP and that device", async () => {
+    const res = await withCookie(`vedam_dev=${DEV}`);
+    expect(signals()).toEqual([{ side: "friend", token: TOKEN, ip: "203.0.113.7", device: DEV }]);
+    // the response is exactly as before: one cookie (the link token), the device cookie is never set here
+    expect(res.headers.get("set-cookie")).toMatch(new RegExp(`^vedam_ref=${TOKEN}; `));
+    expect(res.headers.get("set-cookie")).not.toContain("vedam_dev");
+  });
+  it("a browser without the device cookie: noted by IP only, and still gets no device cookie", async () => {
+    const res = await call(TOKEN);
+    expect(signals()).toEqual([{ side: "friend", token: TOKEN, ip: "203.0.113.7" }]);
+    expect(res.headers.get("set-cookie")).not.toContain("vedam_dev");
+  });
+  it("a link preview (bot) and a dead link leave no signal", async () => {
+    await call(TOKEN, "WhatsApp/2.23.20.0 A");
+    m.db = { rpc: vi.fn(async () => ({ data: { ok: false, code: "EXPIRED" }, error: null })) };
+    await call(TOKEN);
+    expect(signals()).toEqual([]);
+  });
+  it("a failing signal never stops the redirect or the link cookie", async () => {
+    m.db = { rpc: vi.fn(async (fn: string) => {
+      if (fn === "referral_note_signal") throw new Error("signal store down");
+      return { data: { ok: true, code: "OK", expires_at: new Date(Date.now() + 3600_000).toISOString() }, error: null };
+    }) };
+    const res = await call(TOKEN);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(LANDING);
+    expect(res.headers.get("set-cookie")).toMatch(new RegExp(`^vedam_ref=${TOKEN}; `));
+  });
+});
