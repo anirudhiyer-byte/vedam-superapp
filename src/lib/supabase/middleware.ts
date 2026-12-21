@@ -13,7 +13,7 @@ type CookieToSet = { name: string; value: string; options?: CookieOptions };
  * paths here as they get built. `/admin` is handled separately (needs the
  * admin role, not just any session).
  */
-const AUTH_REQUIRED = ["/account", "/dashboard"];
+const AUTH_REQUIRED = ["/account", "/dashboard", "/partner"];
 
 /** Auth pages a logged-in user shouldn't sit on — bounce them home. */
 const AUTH_PAGES = ["/login", "/register"];
