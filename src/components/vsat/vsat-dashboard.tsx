@@ -630,9 +630,16 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
           </div>
         </nav>
 
-        <div className="mt-5 grid items-start gap-5 lg:mt-[22px] lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-[22px]">
+        <div className="mt-5 grid items-start gap-5 lg:mt-[22px] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:gap-x-[22px] lg:gap-y-0">
+          {/* Refer a friend, rendered once (owner, 21 Dec 2026): seen without scrolling. Phones: right under the steps bar.
+              Desktop: top of the right column. Renders nothing unless the database says this applicant may refer
+              (referral_my_status); the wrapper then hides itself (empty:hidden), so no gap is left behind. */}
+          <div className="empty:hidden lg:col-start-2 lg:row-start-1 lg:mb-[22px]">
+            <ReferFriendCard variant="light" />
+          </div>
+
           {/* MAIN · banners, this stage's action, the exam cards, form / performance */}
-          <main className="flex min-w-0 flex-col gap-5 lg:gap-[22px]">
+          <main className="flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:gap-[22px]">
             {isAdmin && simPaid && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
                 <span className="inline-flex items-center gap-2"><Zap size={16} />Admin: a <b>simulated</b> payment is active (not a real payment).</span>
@@ -835,7 +842,7 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
           </main>
 
           {/* RIGHT · resources + help */}
-          <aside className="flex flex-col gap-5 lg:gap-[22px]">
+          <aside className="flex flex-col gap-5 lg:col-start-2 lg:row-start-2 lg:gap-[22px]">
             <section className={card} aria-labelledby="vsat-resources">
               <h2 id="vsat-resources" className="font-display text-[15px] font-bold">Resources</h2>
               {resources.map((g) => (
@@ -860,8 +867,6 @@ export function VsatDashboard({ isAdmin = false, initialApp = null, initialLead 
                 </div>
               ))}
             </section>
-            {/* Refer a friend: renders nothing unless the database says this applicant may refer (referral_my_status) */}
-            <ReferFriendCard variant="light" />
             <HelpBox />
           </aside>
         </div>
