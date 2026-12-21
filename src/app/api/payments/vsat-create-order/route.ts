@@ -2,7 +2,8 @@ import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { createOrder, cashfreeConfigured } from "@/lib/payments/cashfree";
 import { safeBaseUrl } from "@/lib/payments/base-url";
-import { readVsatMoneyFlags, computeVsatFee, fetchValidCoupon, isEarlyRegistrant } from "@/lib/payments/vsat-fee";
+import { readVsatMoneyFlags, computeVsatFee, isEarlyRegistrant } from "@/lib/payments/vsat-fee";
+import { resolveCheckoutCoupon } from "@/lib/referral/checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,15 +54,13 @@ export async function POST(req: Request) {
     } | null;
     if (!app) return Response.json({ ok: false, error: "not_an_applicant" }, { status: 409 });
 
-    // optional manual coupon — validated server-side against the catalog. If a code was
-    // typed but isn't usable, reject rather than silently charging a different amount.
-    const typedCode = (body.code ?? "").trim();
-    let couponInput = null;
-    if (typedCode) {
-      const look = await fetchValidCoupon(svc, typedCode);
-      if (!look.ok) return Response.json({ ok: false, error: "invalid_coupon", reason: look.reason }, { status: 400 });
-      couponInput = look.coupon;
-    }
+    // optional manual coupon — validated server-side against the catalog, or a referral code that the database
+    // matched to this user (Phase 4). If a code was typed but isn't usable, reject rather than silently charging a
+    // different amount. With no code typed, the referral link this browser opened applies (same rule as vsat-quote).
+    const typedCode = (typeof body.code === "string" ? body.code : "").trim();
+    const pick = await resolveCheckoutCoupon(svc, userId, typedCode, req.headers.get("cookie"));
+    if (typedCode && pick.error) return Response.json({ ok: false, error: "invalid_coupon", reason: pick.error }, { status: 400 });
+    const couponInput = pick.coupon;
 
     // server-authoritative amount: the BEST of the 24h early-bird discount, the manual coupon,
     // and the ₹500 early-registration floor (merged, never stacked) — all read from the DB.

@@ -28,7 +28,11 @@ export const VSAT_EARLY_REG_COUPON = "VSAT early registration";
 export const VSAT_EARLY_REG_SOURCE = "early_registration";
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
-export type CouponInput = { code: string; amount: number; discount_type: "flat" | "percent" };
+export type CouponInput = {
+  code: string; amount: number; discount_type: "flat" | "percent";
+  /** discount_source when this coupon wins; default manual_coupon (a referral code says referral_invite) */
+  source?: string;
+};
 
 export type VsatFee = {
   base: number;              // full VSAT fee, e.g. 1000
@@ -144,7 +148,7 @@ export function computeVsatFee(opts: {
 
   // coupon NAME stored on the application: manual code wins, else early-reg, else the 24h name.
   const coupon = couponWins ? couponCode : earlyRegWins ? VSAT_EARLY_REG_COUPON : (auto > 0 ? VSAT_24H_COUPON : null);
-  const source = couponWins ? VSAT_MANUAL_SOURCE : earlyRegWins ? VSAT_EARLY_REG_SOURCE : (auto > 0 ? VSAT_24H_SOURCE : null);
+  const source = couponWins ? (opts.coupon?.source || VSAT_MANUAL_SOURCE) : earlyRegWins ? VSAT_EARLY_REG_SOURCE : (auto > 0 ? VSAT_24H_SOURCE : null);
 
   return {
     base: opts.fee,
