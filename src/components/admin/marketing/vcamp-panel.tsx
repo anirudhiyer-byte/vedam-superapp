@@ -7,6 +7,7 @@ import {
   buildReportPayload, campaignOption, fmtIN, metrics, reportRows, toSplit, vcampError, type Report,
 } from "@/lib/growth/vcamp";
 import { CSS, rpc } from "./shared";
+import { VcampSourcesTable } from "./vcamp-sources-table";
 
 /**
  * Growth → Overview → VSAT Online Acq Report (was "VSAT Campaign Report"; renamed 18 Dec 2026).
@@ -17,6 +18,8 @@ import { CSS, rpc } from "./shared";
  * still returns the split, unused here). Every number comes from growth_vcamp_report (migration 0116): admin only, checked in
  * the database, which also decides "today" (IST) and the default campaign. The browser never touches the tables.
  * Colours stay on the staging palette. Mobile does not clip (dropdown full width, 4 cards from 1024, table scrolls).
+ * Below the matrix: "Source-wise performance (online)" (vcamp-sources-table.tsx, migration 0265), the same online
+ * students split by source, for the same campaign.
  */
 
 // lucide icon shapes (same as the CRM), drawn inline so no package is added
@@ -167,6 +170,8 @@ export function VcampPanel() {
                 </table>
               </div>
             </div>
+
+            <VcampSourcesTable sb={sb} campaignId={campaignId} reload={tick} />
           </div>
         )}
       </div>
