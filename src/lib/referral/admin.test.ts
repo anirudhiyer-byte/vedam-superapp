@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adminError, attemptLabel, campusMobile, checkSetting, checkSlab, fmtInr, fmtInt, fmtWhen, funnelSteps, inviteStatusLabel, parseCampusPaste, pct,
-  perfKpis, rate, rewardActions, settingShown, slabRule, splitCsvLine, weekLabel, type Perf,
+  perfKpis, rate, referrerFlagNote, reviewBadges, rewardActions, settingShown, slabRule, splitCsvLine, weekLabel, type Perf,
 } from "./admin";
 
 describe("adminError", () => {
@@ -204,5 +204,42 @@ describe("checkSlab", () => {
     for (const bad of ["../x.png", "slabs/x.png", `${path} `, "https://evil.example/a.png", ""]) {
       expect(checkSlab({ ...base, image_path: bad })).toEqual({ ok: false, error: "That photo could not be used. Upload it again." });
     }
+  });
+});
+
+describe("review flag in the Rewards Queue (0251)", () => {
+  const rv = (checked: boolean, same_device: boolean, same_network: boolean) => ({ review: { checked, same_device, same_network } });
+  it("flagged rewards show the strongest hint first; a clean, checked reward shows nothing", () => {
+    expect(reviewBadges(rv(true, true, false)).map((b) => b.key)).toEqual(["device"]);
+    expect(reviewBadges(rv(true, false, true)).map((b) => b.key)).toEqual(["network"]);
+    expect(reviewBadges(rv(true, true, true)).map((b) => b.label)).toEqual(["Same device", "Same network"]);
+    expect(reviewBadges(rv(true, false, false))).toEqual([]);
+  });
+  it("an invite that was never compared says so; a flag wins over 'not checked'", () => {
+    expect(reviewBadges(rv(false, false, false)).map((b) => b.label)).toEqual(["Not checked"]);
+    expect(reviewBadges(rv(false, true, false)).map((b) => b.key)).toEqual(["device"]);
+  });
+  it("a milestone reward (null), an old database (no field) and a wrong shape show nothing", () => {
+    expect(reviewBadges({ review: null })).toEqual([]);
+    expect(reviewBadges({})).toEqual([]);
+    expect(reviewBadges({ review: "true" as unknown as null })).toEqual([]);
+    // only a real true counts: text or a number from a broken answer is not a flag
+    expect(reviewBadges({ review: { checked: true, same_device: "true", same_network: 1 } as unknown as null })).toEqual([]);
+  });
+  it("every badge explains itself and never calls anyone a cheat", () => {
+    for (const b of reviewBadges(rv(false, true, true)).concat(reviewBadges(rv(false, false, false)))) {
+      expect(b.title.length).toBeGreaterThan(30);
+      expect(`${b.label} ${b.title}`).not.toMatch(/fraud|cheat|fake|scam/i);
+    }
+  });
+  it("the referrer line counts flagged friends, singular and plural, or is absent", () => {
+    expect(referrerFlagNote({ referrer_flagged: { same_device: 1, same_network: 0 } })).toBe("1 friend on the same device");
+    expect(referrerFlagNote({ referrer_flagged: { same_device: 3, same_network: 0 } })).toBe("3 friends on the same device");
+    expect(referrerFlagNote({ referrer_flagged: { same_device: 0, same_network: 2 } })).toBe("2 friends on the same network");
+    expect(referrerFlagNote({ referrer_flagged: { same_device: 2, same_network: 5 } })).toBe("2 friends on the same device, 5 on the same network");
+    expect(referrerFlagNote({ referrer_flagged: { same_device: 0, same_network: 0 } })).toBeNull();
+    expect(referrerFlagNote({ referrer_flagged: null })).toBeNull();
+    expect(referrerFlagNote({})).toBeNull();
+    expect(referrerFlagNote({ referrer_flagged: { same_device: "x", same_network: -1 } as unknown as null })).toBeNull();
   });
 });

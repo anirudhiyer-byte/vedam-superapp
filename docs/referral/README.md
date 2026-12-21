@@ -1,6 +1,6 @@
 # Referral Program ("Refer a friend") — how it works and how it is protected
 
-Status: Phases 1–6 and Ma'am's decisions (0234) on staging only. Production: not released.
+Status: Phases 1–6, Ma'am's decisions (0234) and the second-SIM review flag (0251) on staging only. Production: not released.
 Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026).
 
 ## Decisions (Ma'am, 14 Dec 2026)
@@ -28,6 +28,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Reward menu for the referrer's page (reward stage, Your rewards) | `supabase/migrations/0247_referral_reward_menu.sql`, `src/lib/referral/reward-menu.ts`, `src/components/referral/reward-stream.tsx`, `reward-list.tsx` |
 | Reward photos (admin upload, shown in Your rewards) | `supabase/migrations/0248_referral_reward_photos.sql`, `src/app/api/admin/referral/reward-image/route.ts`, `src/lib/referral/reward-image.ts` |
 | Campus students by verified mobile + account link | `supabase/migrations/0250_referral_campus_mobile.sql`, `src/lib/referral/admin.ts` (`parseCampusPaste`, `campusMobile`), `src/components/referral/my-referrals.tsx` (claim) |
+| Review flag for a second-number self-referral | `supabase/migrations/0251_referral_review_flag.sql`, `src/lib/referral/signal.ts`, `src/lib/referral/admin.ts` (`reviewBadges`), `src/components/admin/marketing/referral/rewards.tsx` |
 | One-time celebrations (invite sent, reward earned once per account) | `supabase/migrations/0253_referral_reward_seen.sql`, `src/components/referral/celebrate.tsx`, `src/app/globals.css` ("Referral page · one-time celebrations"), `src/lib/referral/reward-menu.ts` (`unseen`, `fresh`, `seenBody`) |
 
 | Admin pages (Growth → Marketing channels → Referral Channel) | `src/components/admin/marketing/referral/`, `src/lib/referral/admin.ts`, `supabase/migrations/0240_referral_admin.sql` |
@@ -64,7 +65,7 @@ Plan: "Referral Program on Vedam One: discussion notes and roadmap" (12 Dec 2026
 | Cross-site request with the victim's cookie | Origin check on cookie requests; JSON only. |
 | Sending price, status, discount, referrer id from the browser | The route forwards three fields only; the database refuses unknown keys. |
 | Reading someone else's referrals | `referral_my_invites` reads `referrer_id = auth.uid()` only; contacts are masked. |
-| Self-referral | Friend's contact is compared with the referrer's own login, profile, lead and application contacts. A second SIM is NOT caught here (planned: device / IP review flag, Phase 7). |
+| Self-referral | Friend's contact is compared with the referrer's own login, profile, lead and application contacts. A second SIM passes that check; it is caught as a **review flag** in the Rewards Queue (same device / same network, 0251) — a hint for the admin, never a block. |
 | Markup in a friend's name shown on a page | Refused on input; rendered as text only (render test). |
 | Flooding with junk tokens | Per-IP limit runs before the login check; limiter failure → 503 (fail closed). |
 | Blocking a referrer while they create an invite | Same advisory lock in both paths (0232). |
@@ -244,6 +245,32 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 - Rollback: `supabase/rollback/0248_referral_reward_photos_down.sql` restores the exact 0231 / 0247 functions, drops the
   column and the bucket. It **refuses while the bucket holds photos** (empty it in the Storage dashboard first).
 
+## Review flag: same device / same network (migration 0251)
+
+The self-referral check compares contacts, so a second SIM passes it. This adds a hint the admin sees in the
+**Rewards Queue** before approving. It never blocks an invite, a discount or a payment, and holds no reward.
+
+- **Signals** (`referral_invite_signals`, one private row per invite): the referrer's side is noted once when the invite is
+  made through `/api/referral/invite`; the friend's side when the link `/r/<token>` is opened and when the matched friend
+  sees the referral price (`vsat-quote`). `vsat-create-order` is not touched.
+- **What is compared**: the trusted Vercel IP ("same network") and a random device id in the httpOnly cookie `vedam_dev`
+  ("same device"). The cookie is set only when someone makes an invite and is only read on the friend's side. Both values
+  are stored as sha256 hashes (a hash of an IP is not strong anonymity; it only keeps the value from being read).
+  After 90 days the hashes are removed by the daily cleanup; the two flags stay.
+- **Flags are sticky** and are worked out when a signal is written (`referral_note_signal`, service role only).
+- **Rewards Queue**: `Same device` (strong), `Same network` (weak: one home or hostel Wi-Fi is many people, so a real
+  brother or room-mate also shows it), `Not checked` (the invite was not made through the app route, or is older than
+  0251). Under the referrer: how many of their invites are flagged. A milestone reward has no invite, so it shows the
+  referrer line only.
+- **Limits**: another phone or a cleared browser gives no "same device"; mobile data gives no "same network". It raises
+  the cost of a second-SIM referral and shows patterns; it does not prove anything by itself.
+- **Before production**: `vedam_dev` is a new first-party cookie used only for this check — confirm with whoever handles
+  privacy / legal (cookie notice), as for the reward photos.
+- Tests: `supabase/tests/referral_review_flag.test.sql`, `src/lib/referral/signal.test.ts`, route tests of the invite and
+  the link, `admin.test.ts` (badges).
+- Rollback: `supabase/rollback/0251_referral_review_flag_down.sql` restores the exact 0240 / 0232 functions and drops the
+  signal table (the flags are lost).
+
 ## Campus students (migration 0250)
 
 - **One table**, `referral_campus_students`: e-mail (optional), mobile (optional, 10 digits, unique), name, campus, and
@@ -299,8 +326,8 @@ Owner's choice (16 Dec 2026): a **product photo** (not a brand logo) per reward,
 
 Apply by name, in order: `0231_referral_core`, `0232_referral_hardening`, `0234_referral_decisions`, `0235_referral_sending`,
 `0238_referral_friend_link`, `0239_referral_paid_rewards`, `0240_referral_admin`, `0247_referral_reward_menu`, `0248_referral_reward_photos`,
-`0250_referral_campus_mobile`, `0253_referral_reward_seen`.
-Rollbacks, newest first: `0253_referral_reward_seen_down.sql`, `0250_referral_campus_mobile_down.sql`, `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
+`0250_referral_campus_mobile`, `0251_referral_review_flag`, `0253_referral_reward_seen`.
+Rollbacks, newest first: `0253_referral_reward_seen_down.sql`, `0251_referral_review_flag_down.sql`, `0250_referral_campus_mobile_down.sql`, `0248_referral_reward_photos_down.sql`, `0247_referral_reward_menu_down.sql`, `0240_referral_admin_down.sql`, `0239_referral_paid_rewards_down.sql`, `0238_referral_friend_link_down.sql`, `0235_referral_sending_down.sql`, `0234_referral_decisions_down.sql`, `0232_referral_hardening_down.sql`,
 `0231_referral_core_down.sql`. The Vercel cron `/api/cron/referral-send` ships with the code (`vercel.json`); it sends
 nothing until `referral_send` is set. Before switching it on, check that **Production** has
 `TRUSTSIGNAL_SENDER_2005071317139500 = +918796767983` (or the template's current WABA number).

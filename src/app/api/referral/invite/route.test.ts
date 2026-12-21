@@ -1,7 +1,8 @@
 /**
  * Referral · POST /api/referral/invite: integration + break-it.
  * Supabase is faked: a user client (auth + referral_create_invite) and the service-role
- * client, which may only hit the limiter and write a route block into the attempt log.
+ * client, which may only hit the limiter, write a route block into the attempt log and (0251)
+ * note the review signal of an invite that was made.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -165,14 +166,21 @@ describe("break it", () => {
     const res = await POST(req(GOOD, { "x-vercel-forwarded-for": null }));
     expect(res.status).toBe(429);
     expect(m.rpc).not.toHaveBeenCalled();
+    m.rateHit.mockClear();
     await POST(req(GOOD, { "x-forwarded-for": "198.51.100.9, 10.0.0.1" }));
-    expect(m.rateHit).toHaveBeenLastCalledWith("pp_rate_hit", expect.objectContaining({ p_key: "ref_invite:ip:203.0.113.7" }));
+    // 0251: a successful invite now makes one more service call after the limiter (referral_note_signal), so "last call"
+    // no longer means the limiter. Same intent: the limiter key and the noted IP both use the trusted Vercel IP, never X-Forwarded-For.
+    const limiter = m.rateHit.mock.calls.filter((c) => c[0] === "pp_rate_hit");
+    expect(limiter).toHaveLength(1);
+    expect(limiter[0][1]).toEqual(expect.objectContaining({ p_key: "ref_invite:ip:203.0.113.7" }));
+    expect(JSON.stringify(m.rateHit.mock.calls)).not.toContain("198.51.100.9");
   });
-  it("the service-role client only ever touches the limiter and the attempt log", async () => {
+  it("the service-role client only ever touches the limiter, the attempt log and the review-signal writer (0251)", async () => {
     await POST(req(GOOD));
     m.rateHit.mockResolvedValue({ data: false, error: null });
     await POST(req(GOOD));
-    expect(m.rateHit.mock.calls.every((c) => c[0] === "pp_rate_hit")).toBe(true);
+    expect(m.rateHit.mock.calls.every((c) => c[0] === "pp_rate_hit" || c[0] === "referral_note_signal")).toBe(true);
+    expect(m.rateHit.mock.calls.map((c) => c[0])).toContain("pp_rate_hit");
     expect(m.svcTables.every((t) => t === "referral_invite_attempts")).toBe(true);
   });
   it("a database error → 500 SERVER with no database text in the answer or the log line", async () => {
@@ -200,5 +208,61 @@ describe("break it", () => {
   it("missing Supabase config → 503", async () => {
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     expect((await POST(req(GOOD))).status).toBe(503);
+  });
+});
+
+describe("review signal (0251): which device and network made the invite", () => {
+  const DEV = "0123456789abcdef0123456789abcdef";
+  const signals = () => m.rateHit.mock.calls.filter((c) => c[0] === "referral_note_signal").map((c) => (c[1] as { p: Record<string, string> }).p);
+
+  it("an invite that is made: the signal has the invite id, the trusted IP and a new device id, and the device cookie is set", async () => {
+    const res = await POST(req(GOOD));
+    expect(res.status).toBe(200);
+    const [sig] = signals();
+    expect(signals()).toHaveLength(1);
+    expect(sig).toEqual({ side: "referrer", invite_id: ID, ip: "203.0.113.7", device: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect(res.headers.get("set-cookie")).toBe(`vedam_dev=${sig.device}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`);
+    // the answer itself is unchanged and carries no device id
+    const body = await res.json();
+    expect(body).toEqual({ ok: true, code: "OK", inviteId: ID, expiresAt: "2026-12-14T18:00:00.000Z", discount: 900 });
+    expect(JSON.stringify(body)).not.toContain(sig.device);
+  });
+  it("a browser that already has the device cookie keeps it: same id in the signal, no new cookie", async () => {
+    const res = await POST(req(GOOD, { cookie: `sb-x=1; vedam_dev=${DEV}` }));
+    expect(signals()).toEqual([{ side: "referrer", invite_id: ID, ip: "203.0.113.7", device: DEV }]);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+  it("a device cookie that is not ours is ignored and replaced", async () => {
+    const res = await POST(req(GOOD, { cookie: "vedam_dev=<script>" }));
+    expect(signals()[0].device).toMatch(/^[0-9a-f]{32}$/);
+    expect(res.headers.get("set-cookie")).toContain("vedam_dev=");
+  });
+  it("a Bearer caller (no cookies) is noted by IP only and gets no cookie", async () => {
+    const res = await POST(req(GOOD, { origin: null, authorization: "Bearer user-token" }));
+    expect(res.status).toBe(200);
+    expect(signals()).toEqual([{ side: "referrer", invite_id: ID, ip: "203.0.113.7" }]);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+  it("no invite, no signal and no cookie: a business refusal, a bad request, no login, a database error", async () => {
+    m.rpc.mockResolvedValue({ data: { ok: false, code: "FRIEND_NOT_NEW" }, error: null });
+    const refused = await POST(req(GOOD));
+    const invalid = await POST(req({ friend_name: 123 }));
+    m.getUser.mockResolvedValue({ data: { user: null }, error: null });
+    const noLogin = await POST(req(GOOD));
+    m.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
+    m.rpc.mockResolvedValue({ data: null, error: { code: "XX000", message: "boom" } });
+    const broken = await POST(req(GOOD));
+    expect([refused.status, invalid.status, noLogin.status, broken.status]).toEqual([200, 400, 401, 500]);
+    expect(signals()).toEqual([]);
+    for (const r of [refused, invalid, noLogin, broken]) expect(r.headers.get("set-cookie")).toBeNull();
+  });
+  it("a failing signal never changes the answer: the invite is still reported as made", async () => {
+    m.rateHit.mockImplementation(async (fn: string) => {
+      if (fn === "referral_note_signal") throw new Error("signal store down");
+      return { data: true, error: null };
+    });
+    const res = await POST(req(GOOD));
+    expect(res.status).toBe(200);
+    expect((await res.json()).code).toBe("OK");
   });
 });
