@@ -1,6 +1,6 @@
 # 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
 
-Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Step 4 pushed · FAQ in the database (0272, on staging) and step 5 (admin page) written, not yet pushed · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Steps 1 to 5 on the `staging` branch (PR #558) · first staging test done, two fixes in a follow-up PR · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
 
 ## Context
 
@@ -228,6 +228,29 @@ stub for the load test only.
 6. Staging test page that looks like vedam.org; break-it, prompt-injection and load tests.
 7. Release notes: one PR `staging` → `main`, production migration (run by the owner / Anirudh sir, rollback
    ready), production env vars, then the script line on vedam.org.
+
+## First test on the staging site (22 Dec 2026, after PR #558)
+
+Run in a real browser with an admin login. `app_flags.ved_chat` stayed `off`: admins can chat while it is off.
+
+Worked: answers from the FAQ in 1 to 2 seconds; fee question → the two official links, no amount; a question outside the
+FAQ → "no confirmed answer" + Talk to a Counsellor, and it shows up in `/admin/ved`; a prompt-injection message leaked
+nothing; HTML in a message is shown as text; a word from the abuse list → no AI call, stored as `[filtered]`, one strike;
+the embed script on another staging page; every admin action (ignore, back to new, add form, filters, search, save).
+The existing `ANTHROPIC_API_KEY` works on staging and prompt caching works (5,627 tokens written once, then read).
+
+Two bugs found and fixed (branch `fix/ved-truncated-reply-admin-theme`):
+1. **A long answer was cut off and became an error.** "hostel milta hai kya?" stopped at the 350-token limit; a cut-off
+   reply has no closing brace, so the parser returned "error" before its own cut-off fallback could run. Now: when the
+   API reports `stop_reason = max_tokens`, the FAQ ID is read on its own and the FAQ's own answer is shown; the limit is
+   700 tokens (`VED_MAX_TOKENS`). Any other broken reply is still an error.
+2. **`/admin/ved` was unreadable.** The admin shell is always black, but the page used the site's theme colours, which
+   are dark in a light-theme browser. The page now uses the admin kit (`src/components/admin/ui/vx.ts`); a test checks
+   the file for theme colours. Checked inside the real admin shell in light and dark: every text ≥ 6:1 on black.
+
+Numbers to redo: the cached part of each call is 5,627 tokens (the plan assumed about 3,950), so the cost estimate in
+this document is too low. Left for later: the account card with a real OTP, the cookie inside a frame on vedam.org,
+Import/Export CSV with a real file, phone width on staging, load test.
 
 ## Still needed from the owner
 

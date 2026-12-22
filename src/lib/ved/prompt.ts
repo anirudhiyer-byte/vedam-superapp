@@ -5,7 +5,9 @@
  *   system = short rules (~350 tokens, no examples) + the whole FAQ list, marked for prompt caching, so repeat
  *            calls read it from the cache at about a tenth of the normal input price;
  *   user   = the last 2 turns (from the database, never from the browser) + the new question, as ONE message;
- *   output = a small JSON object, max 350 tokens.
+ *   output = a small JSON object, max 700 tokens. (350 until 22 Dec 2026: on staging a long FAQ answer rewritten in
+ *            Hinglish needed more and was cut off. Only the tokens actually written are billed, so a higher limit
+ *            costs nothing by itself; a reply that is still cut off falls back to the FAQ's own answer, see answer.ts.)
  * The old bot made two calls per question (pick a FAQ, then rewrite it) and carried long examples with fee
  * numbers in the prompt. Here: one call, no examples, no fee numbers in the rules.
  *
@@ -16,7 +18,7 @@ import type { FaqMap } from "./faq";
 import { VED_TEXT_MAX } from "./text";
 
 export const VED_MODEL = "claude-haiku-5-5";
-export const VED_MAX_TOKENS = 350;
+export const VED_MAX_TOKENS = 700;
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 export const ANTHROPIC_VERSION = "2023-06-01";
 

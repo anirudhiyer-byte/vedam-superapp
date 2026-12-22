@@ -10,8 +10,12 @@
  *        every link in it is a link of that FAQ,
  *        it does not say "Vedam B.Tech" (the degree is the partner university's).
  *      Otherwise — or if the reply was cut off or empty — the team's own FAQ answer is shown word for word.
+ *   4. A reply cut off at the token limit (stop_reason "max_tokens") has no closing brace, so it is not JSON any more. faq_id is the first key,
+ *      so it is read on its own and the same rules apply: a real FAQ → that FAQ's own answer, word for word (the
+ *      AI's half-written text is never shown). Only when not even the ID is complete → "error".
  *
  * Data structure: a Set of the FAQ's numbers / links per reply → O(length of the reply + the FAQ answer).
+ * The cut-off case is one regex pass over the reply, O(length of the reply).
  */
 import { RESERVED_IDS, type FaqMap } from "./faq";
 
@@ -35,6 +39,10 @@ function firstJsonObject(raw: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+/** The faq_id of a reply that is not valid JSON (cut off at the token limit). The ID must be complete: closing quote seen. */
+const FAQ_ID_IN_TEXT = /"faq_id"\s*:\s*"([^"\\\n]{1,40})"/;
+const faqIdFromText = (raw: string): string => (FAQ_ID_IN_TEXT.exec(raw)?.[1] ?? "").trim();
 
 /** "₹1,000" and "1000" are the same number; "7" in "7 days" counts too. */
 const numbersIn = (s: string): string[] => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, "").replace(/\.0+$/, ""));
@@ -60,8 +68,10 @@ export function staysInsideFaq(text: string, faqQuestion: string, faqAnswer: str
 export function parseAiReply(raw: unknown, faq: FaqMap, stopReason?: string | null): VedReply {
   if (typeof raw !== "string" || !raw.trim()) return { kind: "error" };
   const o = firstJsonObject(raw);
-  const id = o && typeof o.faq_id === "string" ? o.faq_id.trim() : "";
-  if (!o || !id) return { kind: "error" };
+  // Not JSON, and the API says the reply was cut off at the token limit → the ID alone, if it is complete.
+  // Any other broken reply stays an error (the student is asked to try again).
+  const id = o ? (typeof o.faq_id === "string" ? o.faq_id.trim() : "") : stopReason === "max_tokens" ? faqIdFromText(raw) : "";
+  if (!id) return { kind: "error" };
 
   const upper = id.toUpperCase();
   if (upper === "NONE") return { kind: "unanswered" };
@@ -70,7 +80,7 @@ export function parseAiReply(raw: unknown, faq: FaqMap, stopReason?: string | nu
   if (!row) return { kind: "unanswered" };
 
   const own: VedReply = { kind: "answer", faqId: row.id, text: row.answer.slice(0, ANSWER_MAX), source: "faq" };
-  if (stopReason === "max_tokens" || typeof o.answer !== "string") return own;
+  if (!o || stopReason === "max_tokens" || typeof o.answer !== "string") return own;
   const text = o.answer.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/\n{3,}/g, "\n\n").trim();
   if (!text || text.length > ANSWER_MAX || !staysInsideFaq(text, row.question, row.answer)) return own;
   return { kind: "answer", faqId: row.id, text, source: "ai" };
