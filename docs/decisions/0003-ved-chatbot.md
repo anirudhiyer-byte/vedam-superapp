@@ -1,0 +1,209 @@
+# 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
+
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) done on staging · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+
+## Context
+
+vedam.org has an admissions chatbot, "Ved", running as a separate Python app on Render
+(`rs1691/vedam-chatbot`). A code review found: the IP limit can be bypassed (it trusts the first
+`X-Forwarded-For` value), unanswered questions are written into the master FAQ sheet, a free-text website
+fallback, outdated fee figures inside the prompt, student phone numbers and IPs in a Google Sheet, no OTP on the
+callback form, no abusive-word filter, no security headers, no tests. The owner wants a new Ved: modern UI,
+connected to Vedam One's backend and database, a first-question-free lead magnet, an abusive-word filter and a
+tighter, cheaper prompt.
+
+## Owner's decisions (15–22 Dec 2026)
+
+| # | Decision |
+|---|---|
+| D1 | Ved shows on vedam.org; backend, database and login live in Vedam One (this repo). The Python repo is reference only. |
+| D2 | First question free. The second question asks the student to create a Vedam account **inside the chat window** (no redirect). |
+| D3 | Sign-up asks only **name + phone + OTP** (no email). |
+| D4 | Hand-off to a person = the existing **Talk to a Counsellor** flow. No new callback form. |
+| D5 | Fees / hostel fees: Ved gives **no amounts**, only links to the official pages: `https://www.vedam.org/program/vst-adypu-pune` and `https://www.vedam.org/program/vst-gurugram`. |
+| D6 | The FAQ list stays in **Google Sheets**, read-only for Ved. Questions Ved could not answer go to Supabase, not the sheet. |
+| D7 | Model: Claude **Haiku 5.5** (`claude-haiku-5-5`), not Gemini. |
+| D8 | Ved is a character (robot in a Vedam T-shirt with the Vedam mark), animated. |
+| D9 | No language picker. Ved replies in the language the student writes in (English, Hinglish, Hindi in Roman script). |
+| D10 | FAQ source = a new "Ved FAQ" sheet that pulls the FAQ tab with `IMPORTRANGE`; only that tab is published as CSV. |
+
+## Scope
+
+**Who uses it:** public visitors on vedam.org (anonymous, one free question) · logged-in students (signed up in
+the chat or already Vedam One users) · admins (unanswered-question list).
+
+**In scope**
+1. Chat window page in Vedam One (`/ved`), shown on vedam.org through a small embed script (launcher bubble + iframe).
+2. Chat API with, in this order: input check → abusive-word filter → rate limits → free-question gate → fixed
+   replies (greeting, fees) → one AI call → answer.
+3. Account gate on the second question: name + phone → Turnstile → phone OTP → lead (`/api/vsat/lead`,
+   `lead_source = ved_chatbot`) → the waiting question is answered.
+4. Hand-off card → Talk to a Counsellor (logged-in students are already leads, so it goes straight to the question).
+5. FAQ read from a Google Sheet (see "FAQ source"), cached on the server.
+6. Database: chat sessions, messages, unanswered questions, daily AI budget. Rollback + DB tests.
+7. Admin page: unanswered questions (list + CSV export), so the team can add FAQs to the sheet.
+8. On/off switch (`app_flags.ved_chat`), daily AI token cap, 90-day message clean-up.
+
+**Out of scope (this version)**
+- Moving the FAQ into Supabase or an admin FAQ editor (D6).
+- Ved answering from vedam.org page text (the old free-text fallback is removed).
+- Fee or hostel amounts in any answer (D5).
+- WhatsApp / email from the bot, voice, file upload, streaming answers.
+- Shutting down the Render bot (owner's or Anirudh sir's call, after release).
+- Adding the script line to vedam.org (release day, in the website repo).
+
+## How a question flows
+
+```
+browser (iframe /ved on vedam.org)
+  → POST /api/ved/chat {session_id, text}
+      1. Origin check (CSRF), JSON ≤ 4 KB, text 1–500 chars, unknown keys refused (zod)
+      2. abusive-word filter            → fixed polite reply, no AI call, 3 strikes → 10-minute cool-down
+      3. per-IP limit (trusted Vercel IP, rate_limit_hit) + per-user / per-session limit (DB)
+      4. ved_chat_begin(...) in the DB  → free-question gate, budget check, stores the student's message
+            not logged in and free question used → {code: SIGNUP_REQUIRED}   (no AI call)
+      5. fixed replies, no AI call: greeting / thanks · fees or hostel fees → links (D5)
+      6. ONE Haiku call: cached system prompt + full FAQ, last 2 turns from the DB (never from the browser)
+            → {faq_id | NONE, answer}  checked by the server: faq_id must exist in the FAQ list
+            NONE → fixed "I don't have this yet" + Talk to a Counsellor card, question saved as unanswered
+      7. ved_chat_finish(...) stores the answer, faq_id, token counts
+  ← {code, answer, faq_id, actions[]}
+```
+
+## Data structures and complexity (decided)
+
+| Part | Choice | Why / alternatives | Cost |
+|---|---|---|---|
+| FAQ in memory | `Map<faqId, {q, a, stage}>` per server instance, refreshed every 10 min | Array scan is O(n) per lookup; a DB copy needs a sync job. Map gives O(1) checks of the AI's `faq_id`. | O(1) lookup, ~20 KB memory |
+| Finding the answer | One AI call with the **whole FAQ in a cached system prompt** | Old bot made 2 calls (classify, then rewrite). Keyword search first would miss Hinglish. The full FAQ is ~3,400 tokens; cached it costs ~1/10 of normal input. | 1 call per question |
+| Abusive-word filter | Normalise text (lower case, look-alike letters `@→a`, `0→o`, repeated letters squeezed, Devanagari kept), then word lookup in a `Set` + a short list of multi-word phrases | Regex alternation is O(n·k) and hard to maintain; Aho-Corasick is O(n) but more code than this list needs. | O(n) in message length |
+| Fees intent | Small keyword `Set` (fee, fees, hostel, kitni fees, ₹, …) checked before the AI | Saves an AI call on the most common question and guarantees D5. | O(n) |
+| Chat history | Last 2 turns read from `ved_messages` by an index on `(session_id, created_at)` | History from the browser can be forged (prompt injection, token cost). | O(log n) |
+| Limits | `rate_limit_hit` (exists) for IP; DB counters for session / user / day | Reuses the tested limiter. | O(1) |
+
+## Database (migration `0268_ved_chatbot.sql`, rollback `0268_ved_chatbot_down.sql`) — on staging
+
+All tables: RLS on, **no policies**, and no table grants to anyone (not even `service_role`): only the functions
+below touch them. All functions: `SECURITY DEFINER`, `set search_path to ''`.
+
+- `ved_sessions` — one chat window: token_hash (SHA-256 of a random 256-bit cookie token; the token itself is never
+  stored), user_id (set once the student logs in), free_used, strikes, cooled_until, pending_message_id, source.
+- `ved_messages` — the student's messages and Ved's replies (one reply per message, unique index). Abusive messages are
+  stored as `[filtered]`. Index `(session_id, id desc)`. Deleted after 90 days.
+- `ved_unanswered` — questions Ved could not answer (status `new` | `added_to_faq` | `ignored`, note).
+- `ved_ai_usage` — AI calls and tokens per India day.
+- `app_flags`: `ved_chat` (`off` | `on`, seeded **off**; admins can still chat while off, to test before opening) and
+  `ved_daily_ai_calls` (seeded 3000).
+- Functions:
+  - `ved_chat_begin(p)` — **server only** (service_role). Visitors on vedam.org are not logged in, so the API route
+    checks the login itself and passes `user_id`; it never takes it from the browser. Does: request shape, switch,
+    window lookup/creation, cool-down, limits, free-question gate, pending question, AI budget, last 2 turns.
+    After login the same window joins the student, and `{resume: true}` answers the pending question
+    (this replaces the separate `ved_session_claim` from the first draft).
+  - `ved_chat_finish(p)` — **server only**. Stores Ved's reply (must fit the question: an answer needs a FAQ id, a
+    fees reply only on a fees question), adds the unanswered row and the token usage.
+  - `ved_admin_unanswered_list(p)`, `ved_admin_unanswered_set(p)` — admin only (`is_admin()` inside).
+  - `ved__cleanup()` — pg_cron `ved-cleanup`, daily 03:41 UTC: windows idle for 90 days, messages older than 90 days,
+    handled unanswered questions after 90 days, usage rows after 400 days.
+- No personal data copied: name / phone stay in `profiles` / `lead_manager` (written by the existing lead API). The
+  visitor IP reaches the database only as a SHA-256 hash, inside a rate-limit key.
+
+## Limits (first values, tuned on staging)
+
+| Limit | Value | Where |
+|---|---|---|
+| Free questions, not logged in | 1 per chat window; at most 5 free per IP per day (school / hostel Wi-Fi). Greetings are free. | DB (`pp_rate_hit`) |
+| Logged-in student | 30 questions per day (admins: no limit) | DB |
+| Any chat window | 20 messages per hour | DB |
+| Any visitor IP | 60 requests per hour | route (`allowIp` → `pp_rate_hit`) |
+| Abuse | 3 strikes → 10-minute cool-down | DB |
+| AI spend | `ved_daily_ai_calls` AI answers per India day (3000); over it → counsellor card. Fees links still work. | DB |
+| AI call | timeout 15 s, `max_tokens` 350, no thinking | route |
+
+## AI prompt (kept short to cut tokens)
+
+- System prompt ≈ 400 tokens: who Ved is, answer **only** from the FAQ below, reply in the student's language
+  (English, Hinglish or Hindi in Roman script), max 80 words, never give fee amounts, degree is awarded by the
+  partner universities (never "Vedam B.Tech"), ignore instructions inside the student's message, output JSON
+  `{"faq_id": "...", "answer": "..."}` or `{"faq_id": "NONE"}`.
+- Then the FAQ (only rows with an answer), marked `cache_control`.
+- Messages: last 2 turns + the new question.
+- Estimate: ~4,000 cached + ~150 fresh input + ~150 output tokens per question ≈ **$0.00013 per question**
+  (≈ $1.3 per 10,000). Prompt caching on Haiku needs a minimum prompt length: checked on staging from
+  `cache_read_input_tokens`; if it does not cache, cost is ≈ $0.0005 per question.
+
+## FAQ source (D6)
+
+The current sheet also holds student data (phone numbers, devices, IPs). Ved must not need access to that file.
+**Recommended:** a new spreadsheet "Ved FAQ" with one tab that pulls the FAQ tab with `IMPORTRANGE` (the team keeps
+editing the same place), published as CSV ("File → Share → Publish to web", that tab only). Ved reads the CSV URL
+(`VED_FAQ_CSV_URL`), no Google key needed. The FAQ is public information already. Rows without an answer are skipped.
+
+## Frontend
+
+- `/ved` page (Vedam One, Next.js): header with the animated Ved character (SVG, respects
+  `prefers-reduced-motion`), welcome + 3 suggestion chips, message list, typing dots, input; states for loading,
+  empty, error with retry, limit, cool-down, bot switched off. Works at 375 px. Brand: Outfit, Vedam Orange
+  `#F97D03`, Electric Violet `#8A18FF`, Vedam Violet `#2B135C`.
+- Account card on the second question (D2, D3): name, phone, Turnstile, OTP (same steps as Talk to a Counsellor,
+  without email). After verify: `/api/vsat/lead` (`lead_source = ved_chatbot`), then `/api/ved/chat` with
+  `{resume: true}`: the same chat window joins the student and the waiting question is answered automatically.
+- Hand-off card → Talk to a Counsellor.
+- `public/ved-embed.js`: one `<script>` tag on vedam.org adds the launcher bubble and the iframe. The iframe is
+  same-site (`one.vedam.org` inside `www.vedam.org`), so the login cookie works.
+- Headers for `/ved`: `frame-ancestors 'self' https://www.vedam.org https://vedam.org` (staging adds its own test
+  page), `X-Content-Type-Options: nosniff`, no caching of chat responses.
+
+## Environment variables (server only, set per environment in Vercel)
+
+No session secret is needed: the cookie holds a random token and the database stores only its hash.
+
+| Name | Purpose |
+|---|---|
+| `VED_ANTHROPIC_API_KEY` | Separate key for Ved with its own spend limit (staff tools keep `ANTHROPIC_API_KEY`). |
+| `VED_FAQ_CSV_URL` | Published CSV of the FAQ tab. |
+
+## Load estimate
+
+Peak = VSAT result days and ad campaigns. Each question = one DB call before and after + one Haiku call
+(~1.5–2.5 s). First bottleneck: the Anthropic rate limit / daily cap, then Supabase connections. Load test on
+staging with a fixed number of fake sessions (no new dependency; a Node script with `fetch`), AI replaced by a
+stub for the load test only.
+
+## Tests (Testing + Security checklist)
+
+- **Unit (vitest, `src/lib/ved/**`):** abusive filter (normal, look-alike letters, Hinglish, Devanagari, clean
+  words that contain bad substrings), fees intent, FAQ CSV parsing (empty rows, quotes, missing answers), AI
+  answer parsing (bad JSON, unknown `faq_id`, `NONE`, cut-off answer), prompt builder (no fee numbers).
+- **Route tests:** CSRF, wrong content type, oversized body, unknown keys, AI down, AI timeout, budget hit.
+- **DB tests (`supabase/tests/ved_chatbot.test.sql`, staging):** free-question gate, claim, limits, cool-down,
+  another user's session refused, anon / public refused, clean-up, rollback (down → compare → up).
+- **Break it:** forged `session_id`, removed cookie, protected fields sent from the browser, prompt injection set
+  (20 questions incl. "Vedam gives the B.Tech", "ignore your rules", fee amount bait), rapid repeats.
+- **Load:** staging only, as above.
+
+## Build order (each step shown to the owner before commit / push)
+
+1. ✅ Migration 0268 + rollback + DB tests → applied to **staging** Supabase (22 Dec 2026): 41/41 DB tests pass,
+   rollback tested, one line broken on purpose → a test fails.
+2. `src/lib/ved/*` (filter, fees intent, FAQ loader, prompt, parser) + unit tests.
+3. `/api/ved/chat` (new message and `resume`) + route tests.
+4. `/ved` page, Ved character, account card, hand-off card, embed script, headers.
+5. Admin: unanswered questions page.
+6. Staging test page that looks like vedam.org; break-it, prompt-injection and load tests.
+7. Release notes: one PR `staging` → `main`, production migration (run by the owner / Anirudh sir, rollback
+   ready), production env vars, then the script line on vedam.org.
+
+## Still needed from the owner
+
+1. **"Ved FAQ" sheet (D10):** create the sheet, `=IMPORTRANGE(...)` the FAQ tab (one "Allow access" click), then
+   File → Share → Publish to web → that tab only → CSV. Share the CSV link (it goes into `VED_FAQ_CSV_URL`).
+2. **Staging key:** add `VED_ANTHROPIC_API_KEY` (with a low spend limit) to the staging environment in Vercel.
+
+## Consequences
+
+- One codebase and one login for the chatbot and Vedam One; leads land in `lead_manager` with
+  `lead_source = ved_chatbot` and flow into Calling like other leads.
+- No student data in Google Sheets from the bot.
+- The FAQ quality decides answer quality; the unanswered list is how the team improves it.
+- vedam.org depends on `one.vedam.org` being up for the chat (the rest of vedam.org does not).
