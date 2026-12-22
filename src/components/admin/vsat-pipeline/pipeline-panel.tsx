@@ -17,6 +17,7 @@ import { CommsBroadcast } from "@/components/admin/comms-broadcast";
 import { StudentDrawer } from "./student-drawer";
 import { BulkImportDialog } from "@/components/admin/vsat-app-admin-tools";
 import { FacetPick, type Opt } from "./facet-pick";
+import { PaidNoApplication, usePaidNoAppCount } from "./paid-no-app";
 import { ProctoringBar, VpsEditDialog, type VpsTarget } from "./exam-tools";
 import { MeetBadge } from "./interview-tools";
 import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
@@ -154,6 +155,9 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
   const [notice, setNotice] = useState("");
   const [vpsEdit, setVpsEdit] = useState<VpsTarget | null>(null);
   const [showImport, setShowImport] = useState(false);
+  // 0267: VSAT Applications → students who paid but never opened an application (admin / admissions only)
+  const [paidNoApp, setPaidNoApp] = useState(false);
+  const paidNoAppCount = usePaidNoAppCount(panel === "apps" && manager, reload);
   const [planMsg, setPlanMsg] = useState<PlanMessage | null>(null);
   const [offerMsg, setOfferMsg] = useState<OfferMessage | null>(null);
 
@@ -305,6 +309,14 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
     setComm("email");
   }
 
+  if (paidNoApp && panel === "apps" && manager) {
+    return (
+      <div className="space-y-4 p-4 font-sans text-vx-ink sm:p-8">
+        <PageHead title={TITLE[panel]} />
+        <PaidNoApplication onBack={() => { setPaidNoApp(false); setReload((n) => n + 1); }} />
+      </div>
+    );
+  }
   const total = data?.total ?? 0;
   return (
     <div className="space-y-4 p-4 font-sans text-vx-ink sm:p-8">
@@ -344,6 +356,12 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
           </button>
         )}
         <button className={ghost} onClick={() => { shimmer.start(); setReload((n) => n + 1); }}>Refresh</button>
+        {panel === "apps" && manager && (
+          <button className={`${ghost} inline-flex items-center gap-2`} onClick={() => setPaidNoApp(true)}
+            title="Students who paid the VSAT fee but never opened an application">
+            Paid, no application{paidNoAppCount !== null && <span className="rounded-full bg-vx-orange/20 px-1.5 text-[11px] tabular-nums text-vx-orange-t">{paidNoAppCount}</span>}
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-vx-mut">
