@@ -11,7 +11,7 @@
  *   4. who is asking: the login cookie only (never a user id from the body); the chat window: the ved_sid cookie
  *   5. abusive-word filter and greeting / fees check on the server → the message kind
  *   6. ved_chat_begin (service role): switch, cool-down, limits, free-question gate, AI budget; stores the message
- *   7. greeting / fees → fixed reply · question → ONE AI call over the cached FAQ, reply checked by answer.ts
+ *   7. greeting / fees → fixed reply · question → ONE AI call over the cached FAQ (public.ved_faq), reply checked by answer.ts
  *   8. ved_chat_finish stores exactly what the student is shown
  *
  * The browser only gets a code, Ved's reply and actions; never the raw database answer and never AI error text.
@@ -40,8 +40,14 @@ const HEADERS = { "Cache-Control": "no-store, max-age=0", "X-Content-Type-Option
 const FEE_ACTIONS: VedAction[] = FEE_LINKS.map((l) => ({ type: "link", label: l.label, url: l.url }));
 const COUNSELLOR: VedAction[] = [{ type: "counsellor" }];
 
-/** One FAQ cache per server instance (10 minutes). */
-const faqLoader = createFaqLoader();
+/** One FAQ cache per server instance (2 minutes). The list is public.ved_faq, read through ved_faq_for_chat (0271). */
+const faqLoader = createFaqLoader({
+  fetchRows: async () => {
+    const { data, error } = await adminDb().rpc("ved_faq_for_chat");
+    if (error) throw new Error(String(error.code ?? "rpc"));
+    return data;
+  },
+});
 
 type Db = ReturnType<typeof adminDb>;
 type AiResult = { text: string; stopReason: string | null; usage: unknown };

@@ -1,6 +1,6 @@
 # 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
 
-Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Step 4 (page, character, account card, embed script, frame header) pushed · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Step 4 pushed · FAQ in the database (0271, on staging) and step 5 (admin page) written, not yet pushed · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
 
 ## Context
 
@@ -21,11 +21,11 @@ tighter, cheaper prompt.
 | D3 | Sign-up asks only **name + phone + OTP** (no email). |
 | D4 | Hand-off to a person = the existing **Talk to a Counsellor** flow. No new callback form. |
 | D5 | Fees / hostel fees: Ved gives **no amounts**, only links to the official pages: `https://www.vedam.org/program/vst-adypu-pune` and `https://www.vedam.org/program/vst-gurugram`. |
-| D6 | The FAQ list stays in **Google Sheets**, read-only for Ved. Questions Ved could not answer go to Supabase, not the sheet. |
+| D6 | ~~The FAQ list stays in Google Sheets, read-only for Ved.~~ **Changed by the owner on 22 Dec 2026:** the FAQ list lives in the database (`public.ved_faq`, migration 0271) and the team edits it in the admin page `/admin/ved`. Questions Ved could not answer are in the same page. |
 | D7 | Model: Claude **Haiku 5.5** (`claude-haiku-5-5`), not Gemini. |
 | D8 | Ved is a character (robot in a Vedam T-shirt with the Vedam mark), animated. |
 | D9 | No language picker. Ved replies in the language the student writes in (English, Hinglish, Hindi in Roman script). |
-| D10 | FAQ source = a new "Ved FAQ" sheet that pulls the FAQ tab with `IMPORTRANGE`; only that tab is published as CSV. |
+| D10 | ~~FAQ source = a new "Ved FAQ" sheet published as CSV.~~ Dropped with D6 (22 Dec 2026): no published sheet, no `VED_FAQ_CSV_URL`. |
 
 **How D5 is applied (confirmed by the owner, 22 Dec 2026, loans and scholarships included):** "fees" means the program (course / tuition) fee, the hostel fee and
 the total cost: those always get the two official links, with no AI call. The FAQ sheet already has the team's own
@@ -138,12 +138,21 @@ below touch them. All functions: `SECURITY DEFINER`, `set search_path to ''`.
   (≈ $1.3 per 10,000). Prompt caching on Haiku needs a minimum prompt length: checked on staging from
   `cache_read_input_tokens`; if it does not cache, cost is ≈ $0.0005 per question.
 
-## FAQ source (D6)
+## FAQ source (D6, as changed on 22 Dec 2026)
 
-The current sheet also holds student data (phone numbers, devices, IPs). Ved must not need access to that file.
-**Recommended:** a new spreadsheet "Ved FAQ" with one tab that pulls the FAQ tab with `IMPORTRANGE` (the team keeps
-editing the same place), published as CSV ("File → Share → Publish to web", that tab only). Ved reads the CSV URL
-(`VED_FAQ_CSV_URL`), no Google key needed. The FAQ is public information already. Rows without an answer are skipped.
+`public.ved_faq` (migration `0271_ved_faq.sql`, rollback `0271_ved_faq_down.sql`, tests `supabase/tests/ved_faq.test.sql`).
+- One row per FAQ; `id` is the FAQ ID the AI answers with. Ved uses a row only when it is active and has an answer.
+- `ved_faq_for_chat()` (server only) feeds the chat route; the server keeps the list for 2 minutes per instance, so an
+  edit reaches Ved within about 2 minutes.
+- Admin page `/admin/ved` (`ved_admin_faq_list / _save / _import`, all check `is_admin()`): add, edit, hide, search,
+  import a CSV (columns FAQ ID, Admission Stage, Student Question, Answer), export. Rows are hidden, never deleted.
+- An import never wipes an answer (an empty cell keeps the stored answer) and accepts only `FAQ-<number>` IDs, and
+  reading stops where another tab starts: the team's workbook has tabs with student phone numbers and IP addresses,
+  and none of that may become a FAQ row.
+- Seed: `scripts/ved/seed-faq.sql`, the team's 73 FAQ rows of 22 Dec 2026 (65 with an answer, 8 drafts). Left out:
+  FAQ-078 and FAQ-079, which the old bot had copied into the sheet from a visitor's attack message and an off-topic
+  request. Safe to re-run; it never overwrites an edit.
+- Not touched: `public.faqs`, the FAQ accordion of the Vedam One site (browser-readable through its own policies).
 
 ## Frontend
 
@@ -167,7 +176,6 @@ No session secret is needed: the cookie holds a random token and the database st
 | Name | Purpose |
 |---|---|
 | `ANTHROPIC_API_KEY` | Already set in Vercel. Owner's decision (22 Dec 2026): Ved uses the same key as the staff tools, no separate key. Ved's own guard is the daily cap `ved_daily_ai_calls` in the database. |
-| `VED_FAQ_CSV_URL` | Published CSV of the FAQ tab. |
 
 ## Load estimate
 
@@ -200,8 +208,8 @@ stub for the load test only.
    `src/lib/ved/chat.ts`. Chat window = random token in an httpOnly cookie `ved_sid` (path `/api/ved`, SameSite=Lax);
    the database gets only its SHA-256. The visitor IP reaches the database only as a daily HMAC. Body: `{ text }` or
    `{ resume: true }`, nothing else. 63 more tests (229 Ved tests in total); the exact request shapes were also run
-   against the real staging functions (rolled back). Not yet tested with the real AI: needs `VED_FAQ_CSV_URL` on staging (the AI key is the
-   app's existing `ANTHROPIC_API_KEY`).
+   against the real staging functions (rolled back). Not yet tested with the real AI (that happens on the staging site; the AI key is the app's existing
+   `ANTHROPIC_API_KEY`).
 4. `/ved` page, Ved character, account card, hand-off card, embed script (22 Dec 2026, checked in a real browser against a faked
    backend): `src/app/ved/page.tsx`, `src/components/ved/*`,
    `src/lib/ved/ui.ts`, `public/ved-embed.js`, `public/ved/mark.png`.
@@ -211,15 +219,17 @@ stub for the load test only.
      in `security-headers.mjs`; `src/lib/security-headers.test.ts` now expects two rules (/admin and /ved).
    - The line under the account card ("By continuing you agree to be contacted by Vedam about admissions.") stays
      (owner's OK, 22 Dec 2026).
-5. Admin: unanswered questions page.
+5. ✅ Admin page `/admin/ved` (22 Dec 2026): unanswered questions (add as FAQ, ignore, export) and the FAQ list
+   (add, edit, hide, search, import CSV, export). `src/components/admin/ved-admin.tsx`, `src/lib/ved/admin.ts`; one
+   link added on the admin home. Checked in a real browser against a faked database.
 6. Staging test page that looks like vedam.org; break-it, prompt-injection and load tests.
 7. Release notes: one PR `staging` → `main`, production migration (run by the owner / Anirudh sir, rollback
    ready), production env vars, then the script line on vedam.org.
 
 ## Still needed from the owner
 
-1. **"Ved FAQ" sheet (D10):** create the sheet, `=IMPORTRANGE(...)` the FAQ tab (one "Allow access" click), then
-   File → Share → Publish to web → that tab only → CSV. Share the CSV link (it goes into `VED_FAQ_CSV_URL`).
+Nothing blocks staging testing now. At release: the owner or Anirudh sir runs migrations 0268 and 0271 and
+`scripts/ved/seed-faq.sql` on production (rollbacks ready), and sets `app_flags.ved_chat = 'on'`.
 
 ## Consequences
 

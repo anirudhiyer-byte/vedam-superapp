@@ -1,13 +1,16 @@
 /**
- * Ved chatbot · the FAQ list. Read-only from the "Ved FAQ" Google Sheet, published as CSV (decisions D6, D10).
- * Ved never writes to the sheet. Server-only for the loader; the parser is a pure function.
+ * Ved chatbot · the FAQ list. It lives in the database (public.ved_faq, migration 0271; owner's decision of
+ * 22 Dec 2026, replacing the published Google Sheet). The team edits it in the admin page; Ved only reads it.
+ * Pure functions: the chat route supplies the database read, the admin page uses the CSV parser for "Import CSV".
  *
- * Sheet columns (header row, any order): FAQ ID · Admission Stage · Student Question · Answer.
- * Rows without an answer are skipped (the team is still writing them).
+ * CSV columns for an import (header row, any order): FAQ ID · Admission Stage · Student Question · Answer.
+ * Ved uses a row only when it has an answer; rows without one are drafts the team is still writing.
  *
  * Data structure: Map<FAQ ID, Faq>, built once per refresh → O(1) check that the AI picked a real FAQ.
- *   Not used: an array (O(n) per check), a copy in Supabase (needs a sync job; the owner chose the sheet).
- * Cost: parsing is O(size of the CSV) once every 10 minutes per server instance; ~20 KB in memory.
+ *   Not used: an array (O(n) per check), a database read on every message (an extra query each time for data
+ *   that changes a few times a month).
+ * Cost: one database read of ~100 short rows every 2 minutes per server instance; ~20 KB in memory.
+ *   Trade-off: an edit in the admin page reaches Ved within about 2 minutes, not at once.
  */
 
 export type Faq = { id: string; stage: string; question: string; answer: string };
@@ -21,7 +24,6 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set(["NONE", "FEES"]);
 export const FAQ_MAX_ROWS = 400;
 export const FAQ_MAX_QUESTION = 300;
 export const FAQ_MAX_ANSWER = 1500;
-const CSV_MAX_BYTES = 1_000_000;
 
 /** RFC 4180 CSV → rows of cells. Handles quotes, "" inside quotes, commas and new lines inside quotes, CRLF, BOM. O(n). */
 export function parseCsv(text: string): string[][] {
@@ -51,13 +53,24 @@ export function parseCsv(text: string): string[][] {
 const clean = (v: string | undefined): string =>
   (v ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim();
 
+/** One row as the admin import sends it to ved_admin_faq_import (the answer may be empty: a draft). */
+export type FaqRow = { id: string; stage: string; question: string; answer: string };
+
+/** An imported row must carry the team's own kind of ID: FAQ-1 … FAQ-999999. */
+export const IMPORT_ID_RE = /^FAQ-\d{1,6}$/;
+
 /**
- * CSV text → the FAQ map. Skips: rows before the header, rows without a valid FAQ ID, rows without a question
- * or an answer, repeated IDs (the first one wins), anything after FAQ_MAX_ROWS. Long cells are cut.
- * Returns an empty map when there is no header row with the four column names.
+ * CSV text → rows, for the admin page's "Import CSV". Skips: rows before the header, rows whose ID is not
+ * FAQ-<number>, rows without a question, repeated IDs (the first one wins), anything after FAQ_MAX_ROWS. Long cells
+ * are cut. Rows without an answer are kept (drafts). Returns [] when there is no header row with the column names.
+ *
+ * Privacy: the team's workbook has other tabs with student data (sessions, devices, phone numbers, IP addresses).
+ * Only FAQ rows may come out of this function, so (1) reading stops where another tab starts ("## Sheet name: …"
+ * in a multi-tab export, or a second header-like row), and (2) only FAQ-<number> IDs pass: a date, a device ID or
+ * a session ID in the first column can never become a FAQ row.
  */
-export function parseFaqCsv(text: string): Map<string, Faq> {
-  const out = new Map<string, Faq>();
+export function parseFaqCsvRows(text: string): FaqRow[] {
+  const out: FaqRow[] = [];
   if (typeof text !== "string" || !text) return out;
   const rows = parseCsv(text);
   const head = rows.findIndex((r) => r.some((c) => clean(c).toLowerCase() === "faq id"));
@@ -66,76 +79,84 @@ export function parseFaqCsv(text: string): Map<string, Faq> {
   const col = { id: names.indexOf("faq id"), stage: names.indexOf("admission stage"), q: names.indexOf("student question"), a: names.indexOf("answer") };
   if (col.q < 0 || col.a < 0) return out;
 
-  for (let i = head + 1; i < rows.length && out.size < FAQ_MAX_ROWS; i++) {
+  const seen = new Set<string>();
+  for (let i = head + 1; i < rows.length && out.length < FAQ_MAX_ROWS; i++) {
     const r = rows[i];
     const id = clean(r[col.id]);
-    if (!FAQ_ID_RE.test(id) || RESERVED_IDS.has(id.toUpperCase()) || out.has(id)) continue;
+    if (id.startsWith("##")) break; // the next tab of a multi-tab export starts here
+    if (!IMPORT_ID_RE.test(id) || seen.has(id)) continue;
     const question = clean(r[col.q]).slice(0, FAQ_MAX_QUESTION);
-    const answer = clean(r[col.a]).slice(0, FAQ_MAX_ANSWER);
-    if (!question || !answer) continue;
-    out.set(id, { id, stage: col.stage >= 0 ? clean(r[col.stage]).slice(0, 60) : "", question, answer });
+    if (!question) continue;
+    seen.add(id);
+    out.push({ id, stage: col.stage >= 0 ? clean(r[col.stage]).slice(0, 60) : "", question, answer: clean(r[col.a]).slice(0, FAQ_MAX_ANSWER) });
   }
   return out;
 }
 
+/**
+ * Rows (from ved_faq_for_chat, or from a parsed CSV) → the FAQ map Ved answers from. The rows are checked again
+ * here: wrong shapes, bad or reserved IDs, repeated IDs and rows without a question or an answer are dropped.
+ */
+export function faqFromRows(raw: unknown): Map<string, Faq> {
+  const out = new Map<string, Faq>();
+  if (!Array.isArray(raw)) return out;
+  for (const r of raw) {
+    if (out.size >= FAQ_MAX_ROWS) break;
+    if (!r || typeof r !== "object") continue;
+    const { id, stage, question, answer } = r as Record<string, unknown>;
+    if (typeof id !== "string" || typeof question !== "string" || typeof answer !== "string") continue;
+    const fid = id.trim();
+    if (!FAQ_ID_RE.test(fid) || RESERVED_IDS.has(fid.toUpperCase()) || out.has(fid)) continue;
+    const q = clean(question).slice(0, FAQ_MAX_QUESTION);
+    const a = clean(answer).slice(0, FAQ_MAX_ANSWER);
+    if (!q || !a) continue;
+    out.set(fid, { id: fid, stage: typeof stage === "string" ? clean(stage).slice(0, 60) : "", question: q, answer: a });
+  }
+  return out;
+}
+
+/** CSV text → the FAQ map (answered rows only). Used by tests and to preview an import. */
+export const parseFaqCsv = (text: string): Map<string, Faq> => faqFromRows(parseFaqCsvRows(text));
+
 export class VedFaqError extends Error {
-  constructor(public code: "NOT_CONFIGURED" | "BAD_URL" | "FETCH_FAILED" | "EMPTY") {
+  constructor(public code: "FETCH_FAILED" | "EMPTY") {
     super(code);
     this.name = "VedFaqError";
   }
 }
 
-/** Only a published Google Sheet may be the source (the URL comes from the server's env, never from a request). */
-export const isAllowedFaqUrl = (url: string): boolean => {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && u.hostname === "docs.google.com" && u.pathname.startsWith("/spreadsheets/");
-  } catch {
-    return false;
-  }
-};
-
 type LoaderDeps = {
-  /** where the CSV is; default: process.env.VED_FAQ_CSV_URL */
-  url?: () => string | undefined;
-  /** for tests: replaces the network */
-  fetch?: typeof fetch;
+  /** reads the rows Ved may use (the chat route passes the ved_faq_for_chat call); may throw */
+  fetchRows: () => Promise<unknown>;
   /** for tests: replaces the clock */
   now?: () => number;
-  /** how long a loaded list is used before it is fetched again (default 10 minutes) */
+  /** how long a loaded list is used before it is read again (default 2 minutes) */
   ttlMs?: number;
   /** after a failed refresh, how long the old list keeps being used before the next try (default 1 minute) */
   retryMs?: number;
 };
 
 /**
- * The FAQ list with a per-instance cache. One fetch at a time (callers share it). If a refresh fails and an older
- * list exists, the older list keeps being served (a broken sheet must not switch Ved off); with nothing loaded yet
- * it throws VedFaqError and the route answers with the counsellor card.
+ * The FAQ list with a per-instance cache. One read at a time (callers share it). If a refresh fails and an older
+ * list exists, the older list keeps being served (a database hiccup must not switch Ved off); with nothing loaded
+ * yet it throws VedFaqError and the route answers with the counsellor card.
  */
-export function createFaqLoader(deps: LoaderDeps = {}) {
-  const getUrl = deps.url ?? (() => process.env.VED_FAQ_CSV_URL);
+export function createFaqLoader(deps: LoaderDeps) {
   const now = deps.now ?? (() => Date.now());
-  const ttlMs = deps.ttlMs ?? 10 * 60_000;
+  const ttlMs = deps.ttlMs ?? 2 * 60_000;
   const retryMs = deps.retryMs ?? 60_000;
   let cache: { faq: FaqMap; until: number } | null = null;
   let inFlight: Promise<FaqMap> | null = null;
 
   async function refresh(): Promise<FaqMap> {
-    const url = getUrl();
-    if (!url) throw new VedFaqError("NOT_CONFIGURED");
-    if (!isAllowedFaqUrl(url)) throw new VedFaqError("BAD_URL");
-    let text: string;
+    let rows: unknown;
     try {
-      const r = await (deps.fetch ?? fetch)(url, { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(8000) });
-      if (!r.ok) throw new Error(String(r.status));
-      text = await r.text();
+      rows = await deps.fetchRows();
     } catch {
       throw new VedFaqError("FETCH_FAILED");
     }
-    if (text.length > CSV_MAX_BYTES) throw new VedFaqError("FETCH_FAILED");
-    const faq = parseFaqCsv(text);
-    if (faq.size === 0) throw new VedFaqError("EMPTY"); // e.g. a sign-in page instead of the CSV
+    const faq = faqFromRows(rows);
+    if (faq.size === 0) throw new VedFaqError("EMPTY"); // no answered FAQ yet, or an unexpected answer
     return faq;
   }
 

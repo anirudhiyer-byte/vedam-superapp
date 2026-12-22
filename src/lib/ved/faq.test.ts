@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { FAQ_MAX_ANSWER, FAQ_MAX_ROWS, VedFaqError, createFaqLoader, isAllowedFaqUrl, parseCsv, parseFaqCsv } from "./faq";
+import { FAQ_MAX_ANSWER, FAQ_MAX_ROWS, VedFaqError, createFaqLoader, faqFromRows, parseCsv, parseFaqCsv, parseFaqCsvRows } from "./faq";
 
 const HEAD = "FAQ ID,Admission Stage,Student Question,Answer";
 const CSV = [
@@ -53,36 +53,92 @@ describe("parseFaqCsv", () => {
   });
 });
 
-describe("isAllowedFaqUrl", () => {
-  it("only an https Google Sheets link", () => {
-    expect(isAllowedFaqUrl("https://docs.google.com/spreadsheets/d/e/abc/pub?gid=0&single=true&output=csv")).toBe(true);
-    for (const u of ["http://docs.google.com/spreadsheets/d/e/abc/pub", "https://docs.google.com.evil.example/spreadsheets/x", "https://evil.example/spreadsheets/x",
-      "https://docs.google.com/document/d/abc", "file:///etc/passwd", "http://169.254.169.254/latest/meta-data", "not a url", ""]) {
-      expect(isAllowedFaqUrl(u)).toBe(false);
+describe("parseFaqCsvRows (admin import)", () => {
+  it("keeps rows without an answer as drafts, in sheet order", () => {
+    expect(parseFaqCsvRows(CSV)).toEqual([
+      { id: "FAQ-001", stage: "General", question: "What is Vedam School of Technology?", answer: "A 4-year full-time program." },
+      { id: "FAQ-002", stage: "VSAT", question: "What is VSAT, exactly?", answer: 'It is the entrance test. It says "top 5%". Second line.' },
+      { id: "FAQ-003", stage: "Hostel", question: "What is the hostel fee?", answer: "" },
+      { id: "FAQ-004", stage: "Application", question: "What is the application fee?", answer: "The application fee is ₹1,000." },
+    ]);
+  });
+  it("skips bad, reserved and repeated IDs and rows without a question; other tabs of an export are ignored", () => {
+    const rows = parseFaqCsvRows([HEAD, "bad id!,G,Q?,A", "NONE,G,Q?,A", "FAQ-1,G,,A", "FAQ-2,G,Q2?,A2", "FAQ-2,G,again?,B", "## Sheet name: Interested Students", "Submitted,Name,Phone,Language", "22 Dec,Asha,9876543210,en"].join("\n"));
+    expect(rows).toEqual([{ id: "FAQ-2", stage: "G", question: "Q2?", answer: "A2" }]);
+    expect(JSON.stringify(rows)).not.toContain("9876543210");
+  });
+  it("student data from other tabs can never become a FAQ row, with or without the tab marker", () => {
+    const other = ["Date (IST),IP Address,Questions Asked,Last Updated (UTC)", "2026-12-20,203.0.113.7,4,2026-12-20 10:00", "dev-8f3a21,2026-12-01,2026-12-20,3",
+      "Submitted,Name,Phone,Language", "a1b2c3d4-e5f6,Asha Rao,9876543210,en"];
+    for (const csv of [[HEAD, "FAQ-1,G,Q1?,A1", "## Sheet name: Daily Usage", ...other, "FAQ-7,G,after the marker?,ignored"], [HEAD, "FAQ-1,G,Q1?,A1", ...other]]) {
+      const rows = parseFaqCsvRows(csv.join("\n"));
+      expect(rows.map((r) => r.id)).toEqual(["FAQ-1"]);
+      expect(JSON.stringify(rows)).not.toMatch(/203\.0\.113\.7|9876543210|Asha|dev-8f3a21/);
     }
+  });
+  it("no header / empty / not a string → []", () => {
+    expect(parseFaqCsvRows("a,b\n1,2")).toEqual([]);
+    expect(parseFaqCsvRows("")).toEqual([]);
+    expect(parseFaqCsvRows(null as unknown as string)).toEqual([]);
   });
 });
 
-describe("createFaqLoader", () => {
-  const URL_OK = "https://docs.google.com/spreadsheets/d/e/abc/pub?output=csv";
-  const ok = (body: string) => vi.fn(async () => new Response(body, { status: 200 }));
+describe("faqFromRows (what Ved answers from)", () => {
+  const ROWS = [
+    { id: "FAQ-001", stage: "VSAT", question: "What is VSAT?", answer: "The entrance test." },
+    { id: "FAQ-002", stage: "Hostel", question: "What is the hostel fee?", answer: "" },
+    { id: "FAQ-003", stage: "General", question: " Is it  full time? ", answer: "Yes.\u0000" },
+  ];
+  it("answered rows only, text cleaned, order kept", () => {
+    const faq = faqFromRows(ROWS);
+    expect([...faq.keys()]).toEqual(["FAQ-001", "FAQ-003"]);
+    expect(faq.get("FAQ-003")).toEqual({ id: "FAQ-003", stage: "General", question: "Is it full time?", answer: "Yes." });
+  });
+  it("wrong shapes, bad / reserved / repeated IDs are dropped; not an array → empty", () => {
+    const faq = faqFromRows([null, "x", 5, {}, { id: 1, question: "q", answer: "a" }, { id: "FAQ-1", question: "q" }, { id: "bad id!", question: "q", answer: "a" },
+      { id: "FEES", question: "q", answer: "a" }, { id: "none", question: "q", answer: "a" }, { id: "FAQ-9", question: "q?", answer: "first" }, { id: "FAQ-9", question: "q?", answer: "second" },
+      { id: "constructor", question: "q?", answer: "a", stage: 7 }]);
+    expect([...faq.keys()]).toEqual(["FAQ-9", "constructor"]);
+    expect(faq.get("FAQ-9")?.answer).toBe("first");
+    expect(faq.get("constructor")?.stage).toBe("");
+    for (const v of [null, undefined, "rows", 5, {}, { rows: ROWS }]) expect(faqFromRows(v).size).toBe(0);
+  });
+  it("very long cells are cut and the row count is capped", () => {
+    expect(faqFromRows([{ id: "FAQ-1", question: "q?", answer: "x".repeat(FAQ_MAX_ANSWER + 9) }]).get("FAQ-1")?.answer.length).toBe(FAQ_MAX_ANSWER);
+    expect(faqFromRows(Array.from({ length: FAQ_MAX_ROWS + 20 }, (_, i) => ({ id: `F-${i}`, question: "q?", answer: "a" }))).size).toBe(FAQ_MAX_ROWS);
+  });
+});
 
-  it("loads once, then serves from the cache until the 10 minutes are over", async () => {
+describe("createFaqLoader (reads the database rows, cached per server instance)", () => {
+  const ROWS = [{ id: "FAQ-001", stage: "VSAT", question: "What is VSAT?", answer: "The entrance test." }, { id: "FAQ-002", stage: "G", question: "Full time?", answer: "Yes." }];
+
+  it("loads once, then serves from the cache until the 2 minutes are over", async () => {
     let t = 0;
-    const f = ok(CSV);
-    const loader = createFaqLoader({ url: () => URL_OK, fetch: f as unknown as typeof fetch, now: () => t });
-    expect((await loader.load()).size).toBe(3);
-    t = 9 * 60_000;
+    const f = vi.fn(async () => ROWS);
+    const loader = createFaqLoader({ fetchRows: f, now: () => t });
+    expect((await loader.load()).size).toBe(2);
+    t = 119_000;
     await loader.load();
     expect(f).toHaveBeenCalledTimes(1);
-    t = 10 * 60_000 + 1;
+    t = 120_001;
     await loader.load();
     expect(f).toHaveBeenCalledTimes(2);
   });
 
-  it("many callers at the same time share one fetch", async () => {
-    const f = ok(CSV);
-    const loader = createFaqLoader({ url: () => URL_OK, fetch: f as unknown as typeof fetch });
+  it("an edit in the admin page shows up after the next refresh", async () => {
+    let t = 0;
+    let rows = ROWS;
+    const loader = createFaqLoader({ fetchRows: async () => rows, now: () => t });
+    expect((await loader.load()).get("FAQ-002")?.answer).toBe("Yes.");
+    rows = [ROWS[0], { ...ROWS[1], answer: "Yes, on campus." }];
+    expect((await loader.load()).get("FAQ-002")?.answer).toBe("Yes.");
+    t = 120_001;
+    expect((await loader.load()).get("FAQ-002")?.answer).toBe("Yes, on campus.");
+  });
+
+  it("many callers at the same time share one read", async () => {
+    const f = vi.fn(async () => ROWS);
+    const loader = createFaqLoader({ fetchRows: f });
     await Promise.all([loader.load(), loader.load(), loader.load()]);
     expect(f).toHaveBeenCalledTimes(1);
   });
@@ -90,30 +146,26 @@ describe("createFaqLoader", () => {
   it("a failed refresh keeps the old list and tries again after a minute", async () => {
     let t = 0;
     let fail = false;
-    const f = vi.fn(async () => (fail ? new Response("down", { status: 500 }) : new Response(CSV, { status: 200 })));
-    const loader = createFaqLoader({ url: () => URL_OK, fetch: f as unknown as typeof fetch, now: () => t });
+    const f = vi.fn(async () => { if (fail) throw new Error("db down"); return ROWS; });
+    const loader = createFaqLoader({ fetchRows: f, now: () => t });
     await loader.load();
     fail = true;
-    t = 11 * 60_000;
-    expect((await loader.load()).size).toBe(3); // old list
+    t = 121_000;
+    expect((await loader.load()).size).toBe(2); // old list
     t += 30_000;
     await loader.load();
-    expect(f).toHaveBeenCalledTimes(2); // not hammering the sheet
+    expect(f).toHaveBeenCalledTimes(2); // not hammering the database
     fail = false;
     t += 31_000;
     await loader.load();
     expect(f).toHaveBeenCalledTimes(3);
   });
 
-  it("nothing loaded yet: no URL, a bad URL, a failed fetch, a page that is not the CSV → VedFaqError", async () => {
+  it("nothing loaded yet: the read fails, or there is no answered FAQ → VedFaqError", async () => {
     const code = (p: Promise<unknown>) => p.then(() => "no error", (e) => (e instanceof VedFaqError ? e.code : "other"));
-    expect(await code(createFaqLoader({ url: () => undefined }).load())).toBe("NOT_CONFIGURED");
-    const never = vi.fn();
-    expect(await code(createFaqLoader({ url: () => "https://evil.example/x.csv", fetch: never as unknown as typeof fetch }).load())).toBe("BAD_URL");
-    expect(never).not.toHaveBeenCalled();
-    const boom = vi.fn(async () => { throw new Error("network"); });
-    expect(await code(createFaqLoader({ url: () => URL_OK, fetch: boom as unknown as typeof fetch }).load())).toBe("FETCH_FAILED");
-    expect(await code(createFaqLoader({ url: () => URL_OK, fetch: ok("<html>Sign in</html>") as unknown as typeof fetch }).load())).toBe("EMPTY");
-    expect(await code(createFaqLoader({ url: () => URL_OK, fetch: ok("x".repeat(1_000_001)) as unknown as typeof fetch }).load())).toBe("FETCH_FAILED");
+    expect(await code(createFaqLoader({ fetchRows: async () => { throw new Error("42501"); } }).load())).toBe("FETCH_FAILED");
+    expect(await code(createFaqLoader({ fetchRows: async () => [] }).load())).toBe("EMPTY");
+    expect(await code(createFaqLoader({ fetchRows: async () => ({ message: "permission denied" }) }).load())).toBe("EMPTY");
+    expect(await code(createFaqLoader({ fetchRows: async () => [{ id: "FAQ-1", question: "q?", answer: "" }] }).load())).toBe("EMPTY");
   });
 });
