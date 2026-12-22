@@ -147,3 +147,23 @@ Before production: register the **staging** webhook, make one real test call, an
 stored `raw` payload with these names. Tests: `supabase/tests/calling_telecmi_cdr.test.sql`
 (staging only) and `src/lib/calling/telecmi-webhook.test.ts`. Rollback:
 `supabase/rollback/0246_calling_telecmi_cdr_names_down.sql` (restores the 0233 function).
+
+## One click-to-call = two CDRs (migration 0269)
+
+TeleCMI sends **two** call reports for one click-to-call. Both carry the same `request_id`; each has its
+own `cmiuuid` (seen on staging, 22 Dec 2026):
+
+| | leg `a` — the caller's own leg | leg `b` — the student's leg |
+|---|---|---|
+| `to` | a dummy number (`919999999999`) | the real number |
+| `answeredsec` | the caller's time on the line | the talk seconds |
+| `filename` | none | the recording |
+| stored? | **no** — answered `ok`, `ignored: true` | yes — fills the logged attempt |
+
+- Ignored only when **all** hold: `type = cdr`, `leg = a`, `direction = outbound`, and a `request_id`.
+  Nothing is stored and `last_called_at` is not touched. One call = one row, in either order.
+- Inbound CDRs, CDRs without a `leg`, and leg `b` work as in 0246.
+- If the caller never picks up, there may be no leg `b`: the logged attempt then stays `initiated`.
+
+Tests: `supabase/tests/calling_telecmi_two_leg.test.sql` (staging only). Rollback:
+`supabase/rollback/0269_calling_telecmi_two_leg_cdr_down.sql` (restores the 0246 function).
