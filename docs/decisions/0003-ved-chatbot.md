@@ -252,6 +252,30 @@ Numbers to redo: the cached part of each call is 5,627 tokens (the plan assumed 
 this document is too low. Left for later: the account card with a real OTP, the cookie inside a frame on vedam.org,
 Import/Export CSV with a real file, phone width on staging, load test.
 
+## Ved acts out what is happening (owner's request, 22 Dec 2026)
+
+The first page version of the character only floated and blinked. The owner asked for the acting of the approved
+animation, and for Ved to react like a person. Built in the same inline SVG, CSS only, no library and no video.
+
+| When | What Ved does |
+|---|---|
+| The chat opens | waves |
+| Nothing is happening | floats and blinks; now and then codes on his laptop or has a coffee (Vedam mug) |
+| The student is typing | head tilts, eyes follow the typing |
+| A question was asked, waiting for the answer | laptop out, types fast, eyes scan, a search card, antenna becomes an idea light |
+| Answer found | smiles, hops, points at an answer card |
+| No answer / an error | head tilts, shrugs, a drop of sweat |
+| Abuse, and for the whole pause after 3 strikes | red eyes, angry brows, frown, red antenna, steam, shakes |
+| He is touched (tap, click, Enter) | giggles; 4 quick touches → dizzy. An angry Ved is not cheered up by a touch |
+
+- Rules (pure, tested): `src/lib/ved/character.ts` (`stageMood`, `sceneFor`, `idleActAt`, `registerPoke`, `stageSize`).
+  Drawing: `src/components/ved/ved-character.tsx`. `readResponse` now returns mood `angry` for ABUSE / COOL_DOWN.
+- Ved stays visible after the first question, in a strip above the messages. Its size follows the window height; in a
+  panel shorter than 440px the strip is hidden and only the small head in the header reacts.
+- Reduced motion: nothing moves and idle acts do not start; the pose of each scene is still shown.
+- Arms are straight lines, so "arms crossed" is not possible; a raised arm stays 55° to 95° from rest so the head
+  does not hide it.
+
 ## Still needed from the owner
 
 Nothing blocks staging testing now. At release: the owner or Anirudh sir runs migrations 0268 and 0272 and

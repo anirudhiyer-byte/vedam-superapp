@@ -16,6 +16,7 @@ import { VED_TEXT_MAX } from "@/lib/ved/text";
 import type { VedAction } from "@/lib/ved/chat";
 import { NETWORK_ERROR, SUGGESTIONS, WELCOME, counsellorPath, minutesLeft, readResponse, type ChatItem, type VedMood, type VedSource } from "@/lib/ved/ui";
 import { VedAccountCard } from "./ved-account-card";
+import { HELLO_MS, SETTLE_MS, stageMood, stageSize } from "@/lib/ved/character";
 import { VedCharacter } from "./ved-character";
 
 type Body = { text: string } | { resume: true };
@@ -24,18 +25,38 @@ export function VedChat({ source }: { source: VedSource }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mood, setMood] = useState<VedMood>("idle");
+  const [mood, setMood] = useState<VedMood>("hello");
   const [signup, setSignup] = useState(false);
   const [pausedUntil, setPausedUntil] = useState<string | null>(null);
   const [closed, setClosed] = useState(false);
   const [retry, setRetry] = useState<Body | null>(null);
   const [embedded, setEmbedded] = useState(false);
+  const [viewH, setViewH] = useState(800);
   const [, tick] = useState(0);
   const nextId = useRef(1);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { setEmbedded(window.self !== window.top); }, []);
+
+  // Ved's size follows the height of the window (the chat is a small panel when it is embedded)
+  useEffect(() => {
+    const read = () => setViewH(window.innerHeight);
+    read();
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
+
+  // he waves when the chat opens, then relaxes; after an answer his reaction also fades back to idle
+  useEffect(() => {
+    const t = setTimeout(() => setMood((m) => (m === "hello" ? "idle" : m)), HELLO_MS);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (busy || (mood !== "happy" && mood !== "sorry" && mood !== "angry")) return;
+    const t = setTimeout(() => setMood("idle"), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [mood, busy, items.length]);
 
   // keep the newest line in view
   useEffect(() => {
@@ -97,11 +118,14 @@ export function VedChat({ source }: { source: VedSource }) {
   const locked = busy || signup || closed || pauseMin > 0;
   const placeholder = closed ? "Ved is not available right now" : pauseMin > 0 ? `Paused for about ${pauseMin} min` : signup ? "Verify your number to continue" : "Ask about Vedam admissions…";
   const welcome = items.length === 0;
+  // what Ved is doing right now: searching while we wait, angry while paused, listening while the student types
+  const shown = stageMood({ mood, busy, pausedMinutes: pauseMin, typing: !locked && input.trim().length > 0 });
+  const stage = stageSize(viewH);
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#FAF8FE] font-sans text-[#160a30] [color-scheme:light]">
       <header className="flex shrink-0 items-center gap-3 bg-[#2B135C] px-4 py-3 text-white">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10"><VedCharacter crop="head" size={38} mood={mood} /></span>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10"><VedCharacter crop="head" size={38} mood={shown} /></span>
         <div className="min-w-0 flex-1">
           <p className="text-[16px] font-semibold leading-tight">Ved</p>
           <p className="truncate text-[12px] text-white/70">Vedam admissions assistant</p>
@@ -114,11 +138,17 @@ export function VedChat({ source }: { source: VedSource }) {
         )}
       </header>
 
+      {!welcome && stage.strip > 0 && (
+        <div className="flex shrink-0 justify-center border-b border-[#EFE8FA] bg-[#FAF8FE] pt-1.5">
+          <VedCharacter size={stage.strip} mood={shown} interactive />
+        </div>
+      )}
+
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4" role="log" aria-live="polite" aria-label="Chat with Ved">
         <div className="mx-auto flex max-w-[640px] flex-col gap-3">
           {welcome && (
             <div className="flex flex-col items-center gap-3 pb-1 pt-4 text-center">
-              <VedCharacter size={112} mood={mood} />
+              <VedCharacter size={stage.welcome} mood={shown} interactive />
               <p className="max-w-[34ch] text-[15px] leading-relaxed text-[#3B2F58]">{WELCOME}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
