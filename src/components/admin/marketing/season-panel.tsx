@@ -15,7 +15,6 @@ import { SeasonSources } from "./season-sources";
 import { SeasonPaid } from "./season-paid";
 import { SeasonModes } from "./season-modes";
 import { SeasonFunnel } from "./season-funnel";
-import { parseSlotApps, slotLink, type AppsPreset, type SlotApps } from "@/lib/growth/season-slot";
 
 /** A source picked in a chart: the donut opens the Total Leads list, the paid bars the Paid Applications list, filtered to it. */
 type Preset = { value: string; label: string };
@@ -73,8 +72,7 @@ function Cell({ v }: { v: unknown }) {
   return <>{String(v)}</>;
 }
 
-/** onOpenSlotApps: given only to people who can open VSAT Applications; it opens that panel on these students (0273). */
-export function SeasonPanel({ onOpenSlotApps }: { onOpenSlotApps?: (preset: AppsPreset) => void } = {}) {
+export function SeasonPanel() {
   const [sb] = useState(() => createClient());
   const today = useMemo(() => todayIst(), []);
   const [from, setFrom] = useState(() => academicYearStart(todayIst()));
@@ -98,10 +96,6 @@ export function SeasonPanel({ onOpenSlotApps }: { onOpenSlotApps?: (preset: Apps
   const [spendErr, setSpendErr] = useState("");
   const seq = useRef(0);
   const spendSeq = useRef(0);
-  // 0273: the Paid Applications card's students who picked a VSAT slot, and their VSAT Applications ids
-  const [slot, setSlot] = useState<SlotApps | null>(null);
-  const [slotLoading, setSlotLoading] = useState(false);
-  const slotSeq = useRef(0);
 
   useEffect(() => {
     const t = setTimeout(() => { setFrom(dFrom); setTo(dTo); }, 250);
@@ -132,20 +126,6 @@ export function SeasonPanel({ onOpenSlotApps }: { onOpenSlotApps?: (preset: Apps
       setCounts(r.data);
     });
   }, [sb, from, to, campaignId, rangeError, tick]);
-
-  // 0273: "Slot selected" for the same window (its own call: the cards keep working if this one fails)
-  const canOpenApps = Boolean(onOpenSlotApps);
-  useEffect(() => {
-    if (!canOpenApps || rangeError) { setSlot(null); setSlotLoading(false); return; }
-    const id = ++slotSeq.current;
-    setSlotLoading(true);
-    void rpc<unknown>(sb, "growth_season_slot_apps", buildCountsPayload({ from, to, campaignId })).then((r) => {
-      if (id !== slotSeq.current) return; // an older answer arrived late
-      setSlotLoading(false);
-      setSlot(r.error ? null : parseSlotApps(r.data));
-    });
-  }, [sb, from, to, campaignId, rangeError, tick, canOpenApps]);
-  const slotOpen = slotLink(slot);
 
   // Total Spend for the same window (its own call: the three cards keep working if this one fails)
   useEffect(() => {
@@ -245,14 +225,6 @@ export function SeasonPanel({ onOpenSlotApps }: { onOpenSlotApps?: (preset: Apps
                   <span className="sd-cost" title={`${c.costFull} = Total Spend ÷ ${c.label}`}><b>{c.cost}</b>{costText(c.kind)}</span>
                   <span className="sd-chint">Click to drill into rows →</span>
                 </button>
-                {c.kind === "paid" && onOpenSlotApps && (
-                  <button type="button" className="sd-slot" disabled={!slotOpen.open}
-                    onClick={() => { if (slotOpen.open) onOpenSlotApps(slotOpen.preset); }}
-                    title={slotOpen.open ? "Open these students in VSAT Applications" : slotOpen.why}
-                    aria-label={slot ? `Slot selected: ${fmt(slot.students)}. ${slotOpen.open ? "Open them in VSAT Applications." : slotOpen.why}` : "Slot selected: loading"}>
-                    Slot selected <b>{slotLoading ? "…" : slot ? fmt(slot.students) : "—"}</b>{slotOpen.open && <i aria-hidden="true">→</i>}
-                  </button>
-                )}
               </div>
             );
           })}
@@ -525,12 +497,6 @@ const SD_CSS = `
 .sd-static{cursor:default}
 .sd-serr{font-size:12px;font-weight:600;color:#ffd4dc;line-height:1.5}
 .sd-retry{font:inherit;font-weight:700;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
-.sd-slot{position:absolute;right:12px;bottom:12px;z-index:2;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid rgba(251,146,60,.35);background:rgba(251,146,60,.1);color:var(--ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background-color .15s,border-color .15s}
-.sd-slot b{font-weight:800;color:#fb923c;font-variant-numeric:tabular-nums}
-.sd-slot i{font-style:normal;color:var(--mut)}
-.sd-slot:hover:not(:disabled){background:rgba(251,146,60,.18);border-color:rgba(251,146,60,.6)}
-.sd-slot:focus-visible{outline:2px solid #fb923c;outline-offset:2px}
-.sd-slot:disabled{cursor:default;opacity:.65}
 .sd-chint{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);opacity:0;transition:opacity .15s;min-height:15px;line-height:15px}
 .sd-card:hover:not(:disabled) .sd-chint,.sd-card:focus-visible .sd-chint{opacity:1}
 .sd-err{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;cursor:default}

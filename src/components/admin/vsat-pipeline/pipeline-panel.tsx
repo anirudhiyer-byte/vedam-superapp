@@ -18,7 +18,6 @@ import { StudentDrawer } from "./student-drawer";
 import { BulkImportDialog } from "@/components/admin/vsat-app-admin-tools";
 import { FacetPick, type Opt } from "./facet-pick";
 import { PaidNoApplication, usePaidNoAppCount } from "./paid-no-app";
-import { withPreset, type AppsPreset } from "@/lib/growth/season-slot";
 import { ProctoringBar, VpsEditDialog, type VpsTarget } from "./exam-tools";
 import { MeetBadge } from "./interview-tools";
 import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
@@ -110,13 +109,7 @@ function loadCols(panel: PanelKey): unknown { try { const s = localStorage.getIt
 function saveCols(panel: PanelKey, cols: string[]) { try { localStorage.setItem(colsKey(panel), JSON.stringify(cols)); } catch { /* ignore */ } }
 
 /** onOpenEvaluation (VSAT Exam / Interview panels): opens the Exam / Interview Evaluation page in the VSAT admin shell. */
-/**
- * preset (0273): VSAT Applications opened from Season Dashboard → Paid Applications → Slot selected. Every request
- * (list, counts, Export CSV, Send Communication) is narrowed to these application ids; onClearPreset shows everyone.
- */
-export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearPreset }: {
-  panel: PanelKey; roles: VsatRoles; onOpenEvaluation?: () => void; preset?: AppsPreset; onClearPreset?: () => void;
-}) {
+export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: PanelKey; roles: VsatRoles; onOpenEvaluation?: () => void }) {
   const [supabase] = useState(() => createClient());
   const scope = useMemo(() => panelScope(panel), [panel]);
   const manager = canManage(roles);
@@ -210,8 +203,8 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
     if (csPanel && csIds.length) p.counsellor_ids = csIds;
     if (filterClauses.length) p.filters = filterClauses;
     if (search) p.search = search;
-    return panel === "apps" ? withPreset(p, preset) : p;   // 0273: never an empty list (that would mean "no filter")
-  }, [scope, panel, stages, statuses, vsatIds, campuses, sources, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search, preset]);
+    return p;
+  }, [scope, panel, stages, statuses, vsatIds, campuses, sources, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
 
   const load = useCallback(async () => {
     if (!catalog.length) return;
@@ -329,15 +322,6 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
     <div className="space-y-4 p-4 font-sans text-vx-ink sm:p-8">
       <PageHead title={TITLE[panel]} count={`${loading && !data ? "…" : total.toLocaleString("en-IN")} student${total === 1 ? "" : "s"}${anyFilter ? " match" : ""}`}
         actions={panel === "apps" && roles.admin ? <button className={cx(vx.btn, vx.secondary)} onClick={() => setShowImport(true)}>Import CSV</button> : undefined} />
-      {panel === "apps" && preset && preset.ids.length > 0 && (
-        <div className={cx(vx.well, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")} role="status">
-          <p className="text-[13.5px] text-vx-mut">
-            From Season Dashboard: <span className="font-semibold text-vx-ink">{preset.label}</span> · {preset.students.toLocaleString("en-IN")} student{preset.students === 1 ? "" : "s"}.
-            {" "}The filters below work inside this list.
-          </p>
-          {onClearPreset && <button className={cx(vx.btn, vx.secondary, vx.sm)} onClick={onClearPreset}>Show all applications</button>}
-        </div>
-      )}
       {/* ── filters ───────────────────────────────── */}
       <div className="flex flex-wrap items-start gap-2">
         <div className="flex h-10 items-stretch overflow-hidden rounded-[11px] border border-vx-line2 bg-black/20 focus-within:border-vx-violet focus-within:ring-2 focus-within:ring-vx-violet/30">
