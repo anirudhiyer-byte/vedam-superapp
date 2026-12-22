@@ -124,17 +124,17 @@ begin
     -- ════ B. who is in it ════
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_paid_no_app_list', pg_temp.q(null)));
     t_name := t_name || text 'B admin: paid + no application, not internal (A, B, C, G); not D (application), E (unpaid), F (internal)';
-    t_det := t_det || pg_temp.names(r) || ' total ' || coalesce(r->>'total', r::text);
+    t_det := t_det || (pg_temp.names(r) || ' total ' || coalesce(r->>'total', r::text));
     t_pass := t_pass || (pg_temp.names(r) = 'Alpha,Bravo,Charlie,Golf' and (r->>'total')::int = 4);
     t_name := t_name || text 'B rows are newest payment first (C, B, A, G)';
     t_det := t_det || (select string_agg(replace(x->>'name', 'ZZTEST PNA ', ''), ',') from jsonb_array_elements(r->'rows') x);
     t_pass := t_pass || ((select string_agg(replace(x->>'name', 'ZZTEST PNA ', ''), ',') from jsonb_array_elements(r->'rows') x) = 'Charlie,Bravo,Alpha,Golf');
     t_name := t_name || text 'B campus / via / days are worked out (A: pune, partner, 3 days; C: none, other)';
     t_det := t_det || left((r->'rows')::text, 400);
-    t_pass := t_pass || exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'name' = 'ZZTEST PNA Alpha'
+    t_pass := t_pass || (exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'name' = 'ZZTEST PNA Alpha'
                                   and x->>'campus' = 'pune' and x->>'via' = 'partner' and (x->>'days')::int = 3 and x->>'school' = 'Lead School A')
                      and exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'name' = 'ZZTEST PNA Charlie'
-                                  and x->>'campus' = 'none' and x->>'via' = 'other');
+                                  and x->>'campus' = 'none' and x->>'via' = 'other'));
     t_name := t_name || text 'B Elevate details come from the prepaid push, not the later one';
     t_det := t_det || coalesce((select x::text from jsonb_array_elements(r->'rows') x where x->>'name' = 'ZZTEST PNA Golf'), 'no Golf row');
     t_pass := t_pass || exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'name' = 'ZZTEST PNA Golf'
@@ -162,7 +162,7 @@ begin
     -- ════ D. filters and search ════
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_paid_no_app_list', pg_temp.q('{"campuses":["pune"],"via":["partner"]}')));
     t_name := t_name || text 'D campus pune + via partner = A, G; each dropdown counts without its own filter';
-    t_det := t_det || pg_temp.names(r) || ' ' || (r->'facets')::text;
+    t_det := t_det || (pg_temp.names(r) || ' ' || (r->'facets')::text);
     t_pass := t_pass || (pg_temp.names(r) = 'Alpha,Golf' and r->'facets'->'campus' = '{"pune":2}'::jsonb
                          and r->'facets'->'via' = '{"partner":2}'::jsonb);
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_paid_no_app_list', '{"search":"zztest pna bravo"}'));
@@ -175,7 +175,7 @@ begin
     t_name := t_name || text 'D % in the search is a plain character, not a wildcard'; t_det := t_det || r::text; t_pass := t_pass || ((r->>'total')::int = 0);
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_paid_no_app_list', pg_temp.q('{"limit":1,"offset":1}')));
     t_name := t_name || text 'D paging: limit 1 offset 1 = the second newest (B), total still 4';
-    t_det := t_det || pg_temp.names(r) || ' ' || coalesce(r->>'total', ''); t_pass := t_pass || (pg_temp.names(r) = 'Bravo' and (r->>'total')::int = 4);
+    t_det := t_det || (pg_temp.names(r) || ' ' || coalesce(r->>'total', '')); t_pass := t_pass || (pg_temp.names(r) = 'Bravo' and (r->>'total')::int = 4);
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_paid_no_app_list', pg_temp.q('{"limit":100000}')));
     t_name := t_name || text 'D limit is capped at 200'; t_det := t_det || coalesce(r->>'limit', r::text); t_pass := t_pass || ((r->>'limit')::int = 200);
 
@@ -202,7 +202,7 @@ begin
     r := pg_temp.call_as(adm, pg_temp.rpc('vsat_paid_no_app_export', pg_temp.q('{"limit":1}')));
     select count(*) into n1 from public.vsat_grid_audit where user_id = adm and filters->>'view' = 'paid_no_application' and row_count = 4;
     t_name := t_name || text 'F export: the whole filtered set (limit ignored) and one audit row';
-    t_det := t_det || 'total ' || coalesce(r->>'total', r::text) || ', audit +' || (n1 - n0);
+    t_det := t_det || ('total ' || coalesce(r->>'total', r::text) || ', audit +' || (n1 - n0));
     t_pass := t_pass || ((r->>'total')::int = 4 and jsonb_array_length(r->'rows') = 4 and n1 - n0 = 1);
     r := pg_temp.call_as(ivw, pg_temp.rpc('vsat_paid_no_app_export', pg_temp.q(null)));
     t_name := t_name || text 'F export is refused for an interviewer'; t_det := t_det || r::text; t_pass := t_pass || (r->>'message' = 'FORBIDDEN');
