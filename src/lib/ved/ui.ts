@@ -6,7 +6,8 @@
  */
 import type { VedAction, VedCode } from "./chat";
 
-export type VedMood = "idle" | "thinking" | "happy" | "sorry";
+/** hello: the chat just opened · listening: the student is typing · angry: abuse (see character.ts for what is drawn) */
+export type VedMood = "idle" | "hello" | "listening" | "thinking" | "happy" | "sorry" | "angry";
 export type VedSource = "vedam_org" | "vedam_one";
 
 export type ChatItem = {
@@ -93,7 +94,7 @@ export function readResponse(json: unknown): UiResult {
     return { ...base, say: { text: reply, actions, notice: false }, mood: unanswered ? "sorry" : "happy" };
   }
   if (code === "ABUSE" || code === "COOL_DOWN") {
-    return { ...base, say: { text: reply ?? "Let us keep it respectful.", actions: [], notice: true }, pausedUntil: until, mood: "sorry" };
+    return { ...base, say: { text: reply ?? "Let us keep it respectful.", actions: [], notice: true }, pausedUntil: until, mood: "angry" };
   }
   if (code === "OFF") return { ...base, say: { text: CODE_TEXT.OFF!, actions: [], notice: true }, closed: true, mood: "sorry" };
   if (code === "BUDGET" || code === "AI_ERROR") {

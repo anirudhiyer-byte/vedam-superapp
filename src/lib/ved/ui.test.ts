@@ -33,6 +33,14 @@ describe("readResponse", () => {
     expect(readResponse({ ok: false, code: "COOL_DOWN", reply: "Paused.", until: "2026-12-22T08:26:53+00:00" }).pausedUntil).toBe("2026-12-22T08:26:53+00:00");
     expect(readResponse({ ok: false, code: "COOL_DOWN", until: "not a date" }).pausedUntil).toBeNull();
   });
+  it("abuse and cool-down make Ved angry; nothing else does", () => {
+    expect(readResponse({ ok: false, code: "ABUSE", kind: "abuse", reply: "Let us keep it respectful.", until: null }).mood).toBe("angry");
+    expect(readResponse({ ok: false, code: "COOL_DOWN", reply: "Paused.", until: "2026-12-22T08:26:53+00:00" }).mood).toBe("angry");
+    for (const r of [
+      { ok: true, code: "OK", kind: "answer", reply: "x" }, { ok: true, code: "OK", kind: "unanswered", reply: "x" }, { ok: true, code: "OK", kind: "fees", reply: "x" },
+      { ok: false, code: "AI_ERROR" }, { ok: false, code: "OFF" }, { ok: false, code: "RATE_LIMITED" }, { ok: false, code: "DAILY_LIMIT" }, { ok: false, code: "SIGNUP_REQUIRED" }, null,
+    ]) expect(readResponse(r).mood).not.toBe("angry");
+  });
   it("switched off closes the chat; limits and errors are notices", () => {
     expect(readResponse({ ok: false, code: "OFF" })).toMatchObject({ closed: true, say: { notice: true } });
     expect(readResponse({ ok: false, code: "RATE_LIMITED" }).say?.text).toContain("try again");
