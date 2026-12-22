@@ -62,6 +62,33 @@ describe("parseAiReply · the AI is not trusted", () => {
     expect(parseAiReply('{"faq_id":"FAQ-001","answer":["a"]}', faq)).toMatchObject({ source: "faq" });
     expect(parseAiReply(JSON.stringify({ faq_id: "FAQ-001", answer: "a".repeat(ANSWER_MAX + 1) }), faq)).toMatchObject({ source: "faq" });
   });
+  it("really cut off at the token limit (no closing brace, as the API returns it) → FAQ answer, never an error", () => {
+    // Found on staging, 22 Dec 2026: a long Hinglish answer stopped at max_tokens, the JSON had no "}" and the
+    // student got "could not answer". faq_id is the first key, so it is still readable.
+    expect(parseAiReply('{"faq_id":"FAQ-001","answer":"VSAT Vedam School of Technology ka entr', faq, "max_tokens"))
+      .toEqual({ kind: "answer", faqId: "FAQ-001", text: VSAT, source: "faq" });
+    expect(parseAiReply('```json\n{ "faq_id" : "FAQ-025", "answer": "Application fee ₹1,000 hai aur yeh', faq, "max_tokens"))
+      .toMatchObject({ kind: "answer", faqId: "FAQ-025", source: "faq" });
+    // a "}" inside the cut text must not confuse it
+    expect(parseAiReply('{"faq_id":"FAQ-001","answer":"Use {curly} braces and then it stops', faq, "max_tokens")).toMatchObject({ faqId: "FAQ-001", source: "faq" });
+  });
+  it("cut off: the same rules still hold for the ID that was read", () => {
+    expect(parseAiReply('{"faq_id":"FAQ-999","answer":"Made up and cut', faq, "max_tokens")).toEqual({ kind: "unanswered" });
+    expect(parseAiReply('{"faq_id":"constructor","answer":"x', faq, "max_tokens")).toEqual({ kind: "unanswered" });
+    expect(parseAiReply('{"faq_id":"NONE","answer":"cut', faq, "max_tokens")).toEqual({ kind: "unanswered" });
+    expect(parseAiReply('{"faq_id":"FEES","answer":"cut', faq, "max_tokens")).toEqual({ kind: "fees" });
+  });
+  it("the ID is read from broken text ONLY when the API reports a cut-off", () => {
+    const cut = '{"faq_id":"FAQ-001","answer":"VSAT is the entr';
+    expect(parseAiReply(cut, faq, "max_tokens")).toMatchObject({ kind: "answer", source: "faq" });
+    for (const stop of [undefined, null, "end_turn", "stop_sequence", "refusal"]) expect(parseAiReply(cut, faq, stop)).toEqual({ kind: "error" });
+  });
+  it("cut off before the ID is complete, or no ID at all → error (try again)", () => {
+    expect(parseAiReply('{"faq_id":"FAQ-0', faq, "max_tokens")).toEqual({ kind: "error" });
+    expect(parseAiReply('{"faq_id":', faq, "max_tokens")).toEqual({ kind: "error" });
+    expect(parseAiReply('{"answer":"VSAT is the entrance test and', faq, "max_tokens")).toEqual({ kind: "error" });
+    expect(parseAiReply("I cannot help with that", faq, "max_tokens")).toEqual({ kind: "error" });
+  });
   it("control characters are removed from a good answer", () => {
     expect(parseAiReply(JSON.stringify({ faq_id: "FAQ-001", answer: "It is\u0000 the\u0007 test.\n\n\n\nOk." }), faq))
       .toMatchObject({ text: "It is the test.\n\nOk.", source: "ai" });

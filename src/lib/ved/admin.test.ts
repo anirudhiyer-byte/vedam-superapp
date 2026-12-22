@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { adminError, checkFaq, csvName, faqCsv, faqState, fmtIst, importSummary, searchFaqs, unansweredCsv, type AdminFaq, type Unanswered } from "./admin";
 import { parseFaqCsvRows } from "./faq";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const F = (over: Partial<AdminFaq>): AdminFaq => ({ id: "FAQ-001", stage: "VSAT", question: "What is VSAT?", answer: "The entrance test.", active: true, updated_at: "2026-12-22T09:35:00Z", updated_by: "admin@vedam.org", ...over });
 
@@ -80,3 +82,20 @@ describe("fmtIst / importSummary", () => {
     expect(importSummary([])).toMatch(/No FAQ rows found/);
   });
 });
+
+describe("the admin page is readable on the black admin surface", () => {
+  // Found on staging, 22 Dec 2026: the admin shell is always black (AdminShell: bg-black text-white), but the page
+  // used the site's theme colours, which turn dark in a light-theme browser → dark text on black.
+  // Admin pages must use the fixed admin kit (src/components/admin/ui/vx.ts), never the theme tokens.
+  const source = readFileSync(join(process.cwd(), "src/components/admin/ved-admin.tsx"), "utf8");
+  it("uses no theme-dependent colour class", () => {
+    const themed = source.match(/\b(?:text|bg|border|divide|placeholder:text|hover:bg|hover:text)-(?:foreground|heading|muted|background|surface|surface-warm|border|border-strong)\b(?![-\w])/g) ?? [];
+    expect(themed).toEqual([]);
+    expect(source).not.toMatch(/rgb\(var\(--/);
+  });
+  it("is built from the admin kit", () => {
+    expect(source).toMatch(/from "@\/components\/admin\/ui\/vx"/);
+    for (const recipe of ["vx.h1", "vx.card", "vx.input", "vx.textarea", "vx.error", "vx.ok"]) expect(source).toContain(recipe);
+  });
+});
+

@@ -86,7 +86,7 @@ describe("full flow · a visitor's first question", () => {
     expect(init.headers["x-api-key"]).toBe("test-ai-key");
     const body = aiBody();
     expect(body.model).toBe("claude-haiku-5-5");
-    expect(body.max_tokens).toBe(350);
+    expect(body.max_tokens).toBe(700);
     expect(body.system[1].cache_control).toEqual({ type: "ephemeral" });
     expect(body.system[1].text).toContain("[FAQ-001] Q: What is VSAT?");
     expect(body.messages).toEqual([{ role: "user", content: "<student_message>\nWhat is VSAT?\n</student_message>" }]);
@@ -259,6 +259,23 @@ describe("the AI is not trusted", () => {
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0].content.match(/<\/student_message>/g)).toHaveLength(1);
     expect(body.messages[0].content.endsWith("</student_message>")).toBe(true);
+  });
+  it("a reply cut off at the token limit → the FAQ's own answer, not an error; the half-written text is never shown", async () => {
+    // Staging, 22 Dec 2026: "hostel milta hai kya?" stopped at max_tokens and the student saw "could not answer".
+    m.fetch.mockResolvedValue(ai('{"faq_id":"FAQ-001","answer":"VSAT Vedam School of Technology ka entrance test hai jisme aapko', { stop_reason: "max_tokens" }));
+    const res = await POST(req({ text: "VSAT kya hai?" }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j).toMatchObject({ ok: true, code: "OK", kind: "answer" });
+    expect(j.reply).toBe("VSAT is the entrance test of Vedam School of Technology.");
+    expect(j.reply).not.toContain("jisme");
+    expect(m.finish).toHaveBeenCalledWith(expect.objectContaining({ kind: "answer", faq_id: "FAQ-001", text: j.reply }));
+  });
+  it("the same cut-off text without the API's max_tokens signal is still an error", async () => {
+    m.fetch.mockResolvedValue(ai('{"faq_id":"FAQ-001","answer":"VSAT Vedam School of Technology ka entr'));
+    const res = await POST(req({ text: "VSAT kya hai?" }));
+    expect(res.status).toBe(502);
+    expect((await res.json()).code).toBe("AI_ERROR");
   });
   it("garbage from the AI → AI_ERROR (502) with the try-again text; tokens still counted; not logged as unanswered", async () => {
     m.fetch.mockResolvedValue(ai("I think VSAT is a test."));
