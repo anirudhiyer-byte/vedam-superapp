@@ -1,6 +1,6 @@
 # 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
 
-Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) written and unit-tested · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) written and tested · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
 
 ## Context
 
@@ -27,7 +27,7 @@ tighter, cheaper prompt.
 | D9 | No language picker. Ved replies in the language the student writes in (English, Hinglish, Hindi in Roman script). |
 | D10 | FAQ source = a new "Ved FAQ" sheet that pulls the FAQ tab with `IMPORTRANGE`; only that tab is published as CSV. |
 
-**How D5 is applied (confirmed by the owner, 22 Dec 2026):** "fees" means the program (course / tuition) fee, the hostel fee and
+**How D5 is applied (confirmed by the owner, 22 Dec 2026, loans and scholarships included):** "fees" means the program (course / tuition) fee, the hostel fee and
 the total cost: those always get the two official links, with no AI call. The FAQ sheet already has the team's own
 answers for the application fee (FAQ-025), the seat-blocking fee (FAQ-045), refunds (FAQ-048), loans (FAQ-047) and
 scholarships (FAQ-039…): those are answered from the FAQ like any other question. To send every fee word to the links
@@ -166,7 +166,7 @@ No session secret is needed: the cookie holds a random token and the database st
 
 | Name | Purpose |
 |---|---|
-| `VED_ANTHROPIC_API_KEY` | Separate key for Ved with its own spend limit (staff tools keep `ANTHROPIC_API_KEY`). |
+| `ANTHROPIC_API_KEY` | Already set in Vercel. Owner's decision (22 Dec 2026): Ved uses the same key as the staff tools, no separate key. Ved's own guard is the daily cap `ved_daily_ai_calls` in the database. |
 | `VED_FAQ_CSV_URL` | Published CSV of the FAQ tab. |
 
 ## Load estimate
@@ -196,7 +196,12 @@ stub for the load test only.
    question, reply language), `faq.ts` (CSV parser + 10-minute cache), `prompt.ts` (the one AI request, fixed replies),
    `answer.ts` (checks the AI's reply: real FAQ ID, no new numbers or links, no "Vedam B.Tech"; otherwise the team's own
    FAQ answer is shown). 166 unit tests; run over the real sheet export: 65 FAQs, rules ≈ 350 tokens, FAQ ≈ 3,600 tokens.
-3. `/api/ved/chat` (new message and `resume`) + route tests.
+3. ✅ `/api/ved/chat` (new message and `resume`) + route tests (22 Dec 2026): `src/app/api/ved/chat/route.ts`,
+   `src/lib/ved/chat.ts`. Chat window = random token in an httpOnly cookie `ved_sid` (path `/api/ved`, SameSite=Lax);
+   the database gets only its SHA-256. The visitor IP reaches the database only as a daily HMAC. Body: `{ text }` or
+   `{ resume: true }`, nothing else. 63 more tests (229 Ved tests in total); the exact request shapes were also run
+   against the real staging functions (rolled back). Not yet tested with the real AI: needs `VED_FAQ_CSV_URL` on staging (the AI key is the
+   app's existing `ANTHROPIC_API_KEY`).
 4. `/ved` page, Ved character, account card, hand-off card, embed script, headers.
 5. Admin: unanswered questions page.
 6. Staging test page that looks like vedam.org; break-it, prompt-injection and load tests.
@@ -207,7 +212,6 @@ stub for the load test only.
 
 1. **"Ved FAQ" sheet (D10):** create the sheet, `=IMPORTRANGE(...)` the FAQ tab (one "Allow access" click), then
    File → Share → Publish to web → that tab only → CSV. Share the CSV link (it goes into `VED_FAQ_CSV_URL`).
-2. **Staging key:** add `VED_ANTHROPIC_API_KEY` (with a low spend limit) to the staging environment in Vercel.
 
 ## Consequences
 
