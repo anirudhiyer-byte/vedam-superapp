@@ -25,7 +25,18 @@ export type GridFacets = {
   interviewer?: Record<string, number>; interviewer_name?: Record<string, string>;
   /** 0158: the same for counsellors (Counselling panel). */
   counsellor?: Record<string, number>; counsellor_name?: Record<string, string>;
+  /** 0266: students per lead source (the lead's lead_source, as on VSAT Leads; "none" = no source). */
+  source?: Record<string, number>;
 };
+/**
+ * 0266: the Source dropdown, built exactly as on VSAT Leads: every source picked or counted, without "none" (no source),
+ * A–Z, labelled with the stored value; counts are null before the first load.
+ */
+export function sourceOptions(picked: readonly string[], counts: Record<string, number> | undefined): { value: string; label: string; count: number | null }[] {
+  const keys = new Set<string>([...picked, ...(counts ? Object.keys(counts) : [])]);
+  return [...keys].filter((k) => k !== "none").sort()
+    .map((k) => ({ value: k, label: k, count: counts ? counts[k] ?? 0 : null }));
+}
 /** 0140: the Interviewer dropdown's value for "no interviewer yet". */
 export const NO_INTERVIEWER = "none";
 /** 0158: the Counsellor dropdown's value for "no counsellor yet". */
