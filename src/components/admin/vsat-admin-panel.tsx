@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
+import type { AppsPreset } from "@/lib/growth/season-slot";
 import Image from "next/image";
 import { VsatFormBuilder } from "@/components/admin/vsat-form-builder";
 import { VsatExamCenter, type WheeboxStatus } from "@/components/admin/vsat-exam-center";
@@ -187,7 +188,7 @@ export function VsatAdminPanel({ wheebox, staff, growth, vsatRoles }: { wheebox:
   const vsatHome = staff ? { id: "leads", title: "VSAT Leads" } : { id: first ?? "none", title: firstTitle };
   const growthHome = { id: "season", title: "Season Dashboard" };
   const [panel, setPanel] = useState<"vsat" | "growth">(layout.start);
-  const [active, setActive] = useState<{ id: string; file?: string; page?: string; cm?: boolean; title: string }>(
+  const [active, setActive] = useState<{ id: string; file?: string; page?: string; cm?: boolean; title: string; preset?: AppsPreset }>(
     layout.start === "vsat" ? vsatHome : growthHome);
   const [open, setOpen] = useState<string | null>(null); // open parent id
   // One tick per click on a page in the menu. The page area is keyed on it, so a page starts fresh when it is
@@ -230,6 +231,15 @@ export function VsatAdminPanel({ wheebox, staff, growth, vsatRoles }: { wheebox:
     go(p === "vsat" ? vsatHome : growthHome);
   }
 
+  // 0273: Season Dashboard → Paid Applications → "Slot selected" opens VSAT Applications on exactly those students.
+  // Offered only to people who can open VSAT Applications (the grid checks roles again in the database).
+  const canOpenApps = allowed.includes("apps");
+  function openSlotApps(preset: AppsPreset) {
+    if (!canOpenApps || preset.ids.length === 0) return;
+    setPanel("vsat"); setOpen(null); setDrawer(false);
+    go({ id: "apps", title: "VSAT Applications", preset });
+  }
+
   // a Communication page asking to open another one (e.g. Manage List → Upload Raw Data)
   function goCm(k: CmPage) {
     const g = CM_GROUPS.find((x) => x.items.some((i) => i.key === k));
@@ -244,7 +254,7 @@ export function VsatAdminPanel({ wheebox, staff, growth, vsatRoles }: { wheebox:
   // which re-mounted the whole page on any change of this shell
   function renderContent() {
     if (panel === "growth") {
-      if (active.id === "season") return <div className="vp-scroll"><SeasonPanel /></div>;
+      if (active.id === "season") return <div className="vp-scroll"><SeasonPanel onOpenSlotApps={canOpenApps ? openSlotApps : undefined} /></div>;
       if (active.id === "vcamp") return <div className="vp-scroll"><VcampPanel /></div>;
       if (active.id === "cohort") return <div className="vp-scroll"><CohortPanel /></div>;
       if (active.id === "campaigns") return <div className="vp-scroll"><CampaignsPanel /></div>;
@@ -280,7 +290,9 @@ export function VsatAdminPanel({ wheebox, staff, growth, vsatRoles }: { wheebox:
     if (active.id === "offers" && allowed.includes("couns")) return <div className="vp-scroll"><OfferTracker roles={vsatRoles} /></div>;
     if (active.id === "buckets" && allowed.includes("couns")) return <div className="vp-scroll"><BucketsPage roles={vsatRoles} /></div>;
     if (active.id === "profile" && allowed.includes("couns")) return <div className="vp-scroll"><ProfileAnalysis roles={vsatRoles} /></div>;
-    if (isPanelKey(active.id) && allowed.includes(active.id)) return <div className="vp-scroll"><PipelinePanel key={active.id} panel={active.id} roles={vsatRoles}
+    if (isPanelKey(active.id) && allowed.includes(active.id)) return <div className="vp-scroll"><PipelinePanel key={`${active.id}${active.preset ? "-slot" : ""}`} panel={active.id} roles={vsatRoles}
+      preset={active.id === "apps" ? active.preset : undefined}
+      onClearPreset={active.preset ? () => go({ id: "apps", title: "VSAT Applications" }) : undefined}
       onOpenEvaluation={active.id === "exam" ? () => go({ id: "exameval", title: "Exam Evaluation" })
         : active.id === "intv" ? () => go({ id: "intveval", title: "Interview Evaluation" })
         : active.id === "couns" ? () => go({ id: "counseval", title: "Counselling Evaluation" }) : undefined} /></div>;
