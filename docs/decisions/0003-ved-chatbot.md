@@ -1,6 +1,6 @@
 # 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
 
-Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Step 4 pushed · FAQ in the database (0271, on staging) and step 5 (admin page) written, not yet pushed · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Step 4 pushed · FAQ in the database (0272, on staging) and step 5 (admin page) written, not yet pushed · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
 
 ## Context
 
@@ -21,7 +21,7 @@ tighter, cheaper prompt.
 | D3 | Sign-up asks only **name + phone + OTP** (no email). |
 | D4 | Hand-off to a person = the existing **Talk to a Counsellor** flow. No new callback form. |
 | D5 | Fees / hostel fees: Ved gives **no amounts**, only links to the official pages: `https://www.vedam.org/program/vst-adypu-pune` and `https://www.vedam.org/program/vst-gurugram`. |
-| D6 | ~~The FAQ list stays in Google Sheets, read-only for Ved.~~ **Changed by the owner on 22 Dec 2026:** the FAQ list lives in the database (`public.ved_faq`, migration 0271) and the team edits it in the admin page `/admin/ved`. Questions Ved could not answer are in the same page. |
+| D6 | ~~The FAQ list stays in Google Sheets, read-only for Ved.~~ **Changed by the owner on 22 Dec 2026:** the FAQ list lives in the database (`public.ved_faq`, migration 0272) and the team edits it in the admin page `/admin/ved`. Questions Ved could not answer are in the same page. |
 | D7 | Model: Claude **Haiku 5.5** (`claude-haiku-5-5`), not Gemini. |
 | D8 | Ved is a character (robot in a Vedam T-shirt with the Vedam mark), animated. |
 | D9 | No language picker. Ved replies in the language the student writes in (English, Hinglish, Hindi in Roman script). |
@@ -140,7 +140,7 @@ below touch them. All functions: `SECURITY DEFINER`, `set search_path to ''`.
 
 ## FAQ source (D6, as changed on 22 Dec 2026)
 
-`public.ved_faq` (migration `0271_ved_faq.sql`, rollback `0271_ved_faq_down.sql`, tests `supabase/tests/ved_faq.test.sql`).
+`public.ved_faq` (migration `0272_ved_faq.sql`, rollback `0272_ved_faq_down.sql`, tests `supabase/tests/ved_faq.test.sql`).
 - One row per FAQ; `id` is the FAQ ID the AI answers with. Ved uses a row only when it is active and has an answer.
 - `ved_faq_for_chat()` (server only) feeds the chat route; the server keeps the list for 2 minutes per instance, so an
   edit reaches Ved within about 2 minutes.
@@ -153,6 +153,9 @@ below touch them. All functions: `SECURITY DEFINER`, `set search_path to ''`.
   FAQ-078 and FAQ-079, which the old bot had copied into the sheet from a visitor's attack message and an off-topic
   request. Safe to re-run; it never overwrites an edit.
 - Not touched: `public.faqs`, the FAQ accordion of the Vedam One site (browser-readable through its own policies).
+- Number: written and first applied on staging as `0271_ved_faq`; renumbered to 0272 on 22 Dec 2026, before it reached
+  the `staging` branch, because PR #557 (`0271_vsat_offer_report_refunds`) was opened first. Only the number changed;
+  the staging migration record was renamed to match. It never ran on production under either number.
 
 ## Frontend
 
@@ -228,7 +231,7 @@ stub for the load test only.
 
 ## Still needed from the owner
 
-Nothing blocks staging testing now. At release: the owner or Anirudh sir runs migrations 0268 and 0271 and
+Nothing blocks staging testing now. At release: the owner or Anirudh sir runs migrations 0268 and 0272 and
 `scripts/ved/seed-faq.sql` on production (rollbacks ready), and sets `app_flags.ved_chat = 'on'`.
 
 ## Consequences

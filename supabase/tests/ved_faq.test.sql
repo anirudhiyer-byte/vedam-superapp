@@ -1,6 +1,6 @@
--- Ved chatbot · database tests for migration 0271 (FAQ list) — STAGING ONLY
+-- Ved chatbot · database tests for migration 0272 (FAQ list) — STAGING ONLY
 --
--- How to run: apply 0271 on staging, then paste this whole file into the staging SQL editor or run it through the
+-- How to run: apply 0272 on staging, then paste this whole file into the staging SQL editor or run it through the
 -- Supabase MCP. The last statement returns one row per test: test | pass | detail.
 -- Everything runs inside one function call whose changes are thrown away at the end (ZDONE): nothing stays, and the
 -- real FAQ rows are not changed. Test rows use ids T-… and FAQ ids far above the real ones.

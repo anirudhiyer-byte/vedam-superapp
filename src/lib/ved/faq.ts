@@ -1,5 +1,5 @@
 /**
- * Ved chatbot · the FAQ list. It lives in the database (public.ved_faq, migration 0271; owner's decision of
+ * Ved chatbot · the FAQ list. It lives in the database (public.ved_faq, migration 0272; owner's decision of
  * 22 Dec 2026, replacing the published Google Sheet). The team edits it in the admin page; Ved only reads it.
  * Pure functions: the chat route supplies the database read, the admin page uses the CSV parser for "Import CSV".
  *

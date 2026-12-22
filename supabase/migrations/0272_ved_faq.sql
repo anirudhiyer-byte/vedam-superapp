@@ -1,4 +1,4 @@
--- 0271 · Ved chatbot: the FAQ list moves into the database — STAGING FIRST; production only with the owner's OK.
+-- 0272 · Ved chatbot: the FAQ list moves into the database — STAGING FIRST; production only with the owner's OK.
 -- Decision record: docs/decisions/0003-ved-chatbot.md (D6 changed by the owner on 22 Dec 2026: database + admin page,
 -- not a published Google Sheet).
 --
@@ -32,7 +32,7 @@
 --   times a month); keeping the FAQ in code or in this migration (the team could not edit it).
 --
 -- Seed: scripts/ved/seed-faq.sql (the team's 75 rows of 22 Dec 2026; safe to re-run, never overwrites an edit).
--- Rollback: supabase/rollback/0271_ved_faq_down.sql · Tests: supabase/tests/ved_faq.test.sql
+-- Rollback: supabase/rollback/0272_ved_faq_down.sql · Tests: supabase/tests/ved_faq.test.sql
 
 -- ── 1. table ──────────────────────────────────────────────────────────────────
 create table if not exists public.ved_faq (
@@ -50,7 +50,7 @@ create index if not exists ved_faq_sort on public.ved_faq (sort, id);
 
 alter table public.ved_faq enable row level security;
 revoke all on table public.ved_faq from public, anon, authenticated, service_role;
-comment on table public.ved_faq is 'Ved chatbot (0271): the FAQ list Ved answers from. RLS on, no policies; ved_* functions only.';
+comment on table public.ved_faq is 'Ved chatbot (0272): the FAQ list Ved answers from. RLS on, no policies; ved_* functions only.';
 
 -- plain text for a cell: control characters out, white space runs → one space, trimmed
 create or replace function public.ved__clean(p text)

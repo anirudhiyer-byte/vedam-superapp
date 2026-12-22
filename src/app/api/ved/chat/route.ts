@@ -40,7 +40,7 @@ const HEADERS = { "Cache-Control": "no-store, max-age=0", "X-Content-Type-Option
 const FEE_ACTIONS: VedAction[] = FEE_LINKS.map((l) => ({ type: "link", label: l.label, url: l.url }));
 const COUNSELLOR: VedAction[] = [{ type: "counsellor" }];
 
-/** One FAQ cache per server instance (2 minutes). The list is public.ved_faq, read through ved_faq_for_chat (0271). */
+/** One FAQ cache per server instance (2 minutes). The list is public.ved_faq, read through ved_faq_for_chat (0272). */
 const faqLoader = createFaqLoader({
   fetchRows: async () => {
     const { data, error } = await adminDb().rpc("ved_faq_for_chat");

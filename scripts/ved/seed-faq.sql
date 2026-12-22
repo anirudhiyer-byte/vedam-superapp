@@ -1,4 +1,4 @@
--- Ved chatbot · FAQ seed for public.ved_faq (migration 0271). STAGING FIRST; production only with the owner's OK.
+-- Ved chatbot · FAQ seed for public.ved_faq (migration 0272). STAGING FIRST; production only with the owner's OK.
 --
 -- Source: the team's sheet "Vedam Website FAQ", tab "Website FAQ", as exported on 22 Dec 2026
 --         (73 rows, 65 with an answer; rows without an answer go in as drafts that Ved does not use).
@@ -11,7 +11,7 @@
 -- Refuses to run on a database that does not have the table yet.
 
 do $chk$ begin
-  if to_regclass('public.ved_faq') is null then raise exception 'Run migration 0271_ved_faq.sql first'; end if;
+  if to_regclass('public.ved_faq') is null then raise exception 'Run migration 0272_ved_faq.sql first'; end if;
 end $chk$;
 
 insert into public.ved_faq (id, stage, question, answer, sort) values

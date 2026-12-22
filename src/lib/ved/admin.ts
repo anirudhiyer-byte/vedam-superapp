@@ -1,7 +1,7 @@
 /**
  * Ved chatbot · helpers for the admin page (/admin/ved): types, CSV export, messages. Pure functions, unit-tested
  * in admin.test.ts. Every read and write goes through the ved_admin_* database functions, which check is_admin()
- * themselves (migrations 0268, 0271); the page only shows what they return.
+ * themselves (migrations 0268, 0272); the page only shows what they return.
  */
 import { csvCell } from "@/lib/counsellor/request";
 import { FAQ_MAX_ANSWER, FAQ_MAX_QUESTION, type FaqRow } from "./faq";

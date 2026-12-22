@@ -3,7 +3,7 @@
 /**
  * Ved chatbot · admin page (/admin/ved). Two lists:
  *   Unanswered  questions Ved could not answer from the FAQ → add a FAQ from one, or ignore it
- *   FAQ         the list Ved answers from (public.ved_faq, 0271): add, edit, hide, import a CSV, export
+ *   FAQ         the list Ved answers from (public.ved_faq, 0272): add, edit, hide, import a CSV, export
  *
  * Every read and write goes through ved_admin_* database functions, which refuse non-admins themselves; this page
  * only hides. Text is shown as plain text. An edit reaches Ved within about 2 minutes (the server caches the list).
