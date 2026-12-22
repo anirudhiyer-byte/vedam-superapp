@@ -21,7 +21,8 @@ export function records(payload: unknown): Rec[] {
   if (payload && typeof payload === "object") {
     const o = payload as Rec;
     if (Array.isArray(o.cdr)) return (o.cdr as unknown[]).filter((x): x is Rec => !!x && typeof x === "object");
-    if (o.cmiuid || o.to || o.agent || o.status) return [o];
+    // webhook names (cmiuuid, user — migration 0246) and the older report-API names (cmiuid, agent)
+    if (o.cmiuuid || o.cmiuid || o.to || o.user || o.agent || o.status) return [o];
   }
   return [];
 }

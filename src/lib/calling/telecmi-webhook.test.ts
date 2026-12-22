@@ -29,6 +29,13 @@ describe("records", () => {
     expect(records({ status: "ringing" })).toHaveLength(1);
   });
 
+  it("takes a single CDR with TeleCMI's webhook names (cmiuuid / user)", () => {
+    const cdr = { type: "cdr", cmiuuid: "760df326", to: 9100000000, status: "answered", user: "103_1111113", answeredsec: 13 };
+    expect(records(cdr)).toEqual([cdr]);
+    expect(records({ cmiuuid: "x" })).toHaveLength(1);
+    expect(records({ user: "103_1111113" })).toHaveLength(1);
+  });
+
   it("takes a { cdr: [...] } wrapper and a bare array, dropping non-objects", () => {
     expect(records({ cdr: [{ cmiuid: "a" }, null, "x", 5, { cmiuid: "b" }] })).toEqual([{ cmiuid: "a" }, { cmiuid: "b" }]);
     expect(records([{ cmiuid: "a" }, null, "x", { to: "1" }])).toEqual([{ cmiuid: "a" }, { to: "1" }]);

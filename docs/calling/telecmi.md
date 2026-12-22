@@ -23,7 +23,8 @@ Per-caller **call mode** is chosen by the admin: `mobile` or `softphone`.
 
 1. **TeleCMI dashboard** (doc.telecmi.com): note the **app secret** (business number →
    DEVELOPER → APP SECRET) and each caller's **user id** (e.g. `208_1111112`). Register the
-   webhook: Settings → Webhooks → Add → CDR (and Live Events), method POST, URL
+   webhook: Settings → Webhooks → Add → type **call report** (CDR) only — not "call notification"
+   (live events are acknowledged but not stored since 0246) — method POST, URL
    `https://<host>/api/telecmi/webhook/<TELECMI_WEBHOOK_SECRET>`.
 2. **Env vars** (Vercel → the right environment; **staging values on staging first**):
    - `TELECMI_SECRET` — the TeleCMI app secret (used by click2call).
@@ -76,8 +77,9 @@ Found in the pre-go-live review, fixed before the flag is ever switched on:
 - A logged attempt is adopted only while it has no TeleCMI call id, so a second call to the
   same number can never overwrite the first call's id.
 
-Still open until a real TeleCMI payload is seen: the exact webhook field names, and a
-repeated record that carries no call id (it is stored twice).
+Still open until a real TeleCMI payload is seen: the exact webhook field names (0246 reads the
+names from TeleCMI's docs — see below), and a repeated record that carries no call id (it is
+stored twice).
 
 Tests: `supabase/tests/calling_telecmi_hardening.test.sql` (staging only) and
 `src/lib/calling/telecmi-webhook.test.ts`. Rollback:
@@ -113,3 +115,55 @@ is open it signs the caller's own TeleCMI user in to TeleCMI's browser SDK
 Tests: `src/app/api/calling/softphone/route.test.ts`, `src/lib/calling/softphone-config.test.ts`,
 `supabase/tests/calling_telecmi_softphone.test.sql`. Rollback:
 `supabase/rollback/0236_calling_telecmi_softphone_down.sql`.
+
+## CDR webhook field names (migration 0246)
+
+TeleCMI's **call report webhook** (CHUB India docs, "Outgoing Answered / Missed Webhooks") does not
+use the report-API names the ingest read before. Sample from the docs:
+
+```json
+{ "type": "cdr", "appid": 1111113, "to": 9100000000, "cmiuuid": "760df326-…", "status": "answered",
+  "user": "103_1111113", "time": 1570184401056, "direction": "outbound", "answeredsec": 13,
+  "click_to_call": "true", "record": "true", "filename": "157018440105699392452463833_1111113.mp3" }
+```
+
+`calling_telecmi_ingest` now reads:
+
+| What | Webhook name (read first) | Old name (fallback) |
+|---|---|---|
+| call id | `cmiuuid` | `cmiuid` |
+| caller (TeleCMI user id) | `user` | `agent` |
+| talk seconds | `answeredsec` | `billedsec` |
+
+- A CDR (`type = cdr`) with no seconds takes its outcome from `status`: `missed` → missed,
+  `answered` → answered. Other records keep the 0233 rule (an outcome needs seconds).
+- A `completed` call stays completed, and its talk seconds are only replaced by a positive value.
+- A live event (`type = event`, the "call notification" webhook) is answered `ok` and **not stored**:
+  its two legs carry different `cmiuuid`s and no seconds. Live events are a separate, later change.
+- `direction` is stored as sent when it is `inbound` / `outbound` (new rows).
+- Not changed: placing a call (`prepare`, `log_attempt`, softphone, the call route), tables, grants.
+
+Before production: register the **staging** webhook, make one real test call, and compare the
+stored `raw` payload with these names. Tests: `supabase/tests/calling_telecmi_cdr.test.sql`
+(staging only) and `src/lib/calling/telecmi-webhook.test.ts`. Rollback:
+`supabase/rollback/0246_calling_telecmi_cdr_names_down.sql` (restores the 0233 function).
+
+## One click-to-call = two CDRs (migration 0269)
+
+TeleCMI sends **two** call reports for one click-to-call. Both carry the same `request_id`; each has its
+own `cmiuuid` (seen on staging, 22 Dec 2026):
+
+| | leg `a` — the caller's own leg | leg `b` — the student's leg |
+|---|---|---|
+| `to` | a dummy number (`919999999999`) | the real number |
+| `answeredsec` | the caller's time on the line | the talk seconds |
+| `filename` | none | the recording |
+| stored? | **no** — answered `ok`, `ignored: true` | yes — fills the logged attempt |
+
+- Ignored only when **all** hold: `type = cdr`, `leg = a`, `direction = outbound`, and a `request_id`.
+  Nothing is stored and `last_called_at` is not touched. One call = one row, in either order.
+- Inbound CDRs, CDRs without a `leg`, and leg `b` work as in 0246.
+- If the caller never picks up, there may be no leg `b`: the logged attempt then stays `initiated`.
+
+Tests: `supabase/tests/calling_telecmi_two_leg.test.sql` (staging only). Rollback:
+`supabase/rollback/0269_calling_telecmi_two_leg_cdr_down.sql` (restores the 0246 function).
