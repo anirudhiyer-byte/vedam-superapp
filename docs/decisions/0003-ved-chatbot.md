@@ -1,6 +1,6 @@
 # 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
 
-Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) written and tested · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) pushed · Step 3 (`/api/ved/chat`) pushed · Step 4 (page, character, account card, embed script, frame header) pushed · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
 
 ## Context
 
@@ -202,7 +202,15 @@ stub for the load test only.
    `{ resume: true }`, nothing else. 63 more tests (229 Ved tests in total); the exact request shapes were also run
    against the real staging functions (rolled back). Not yet tested with the real AI: needs `VED_FAQ_CSV_URL` on staging (the AI key is the
    app's existing `ANTHROPIC_API_KEY`).
-4. `/ved` page, Ved character, account card, hand-off card, embed script, headers.
+4. `/ved` page, Ved character, account card, hand-off card, embed script (22 Dec 2026, checked in a real browser against a faked
+   backend): `src/app/ved/page.tsx`, `src/components/ved/*`,
+   `src/lib/ved/ui.ts`, `public/ved-embed.js`, `public/ved/mark.png`.
+   - The account card makes a lead only for a NEW student (`lead_source = ved_chatbot`). A student who is already a
+     lead is left as they are, because `/api/vsat/lead` rewrites the lead's email and source and this card has no email.
+   - Frame header for `/ved` (owner's OK, 22 Dec 2026): `frame-ancestors 'self' https://www.vedam.org https://vedam.org`
+     in `security-headers.mjs`; `src/lib/security-headers.test.ts` now expects two rules (/admin and /ved).
+   - The line under the account card ("By continuing you agree to be contacted by Vedam about admissions.") stays
+     (owner's OK, 22 Dec 2026).
 5. Admin: unanswered questions page.
 6. Staging test page that looks like vedam.org; break-it, prompt-injection and load tests.
 7. Release notes: one PR `staging` → `main`, production migration (run by the owner / Anirudh sir, rollback
