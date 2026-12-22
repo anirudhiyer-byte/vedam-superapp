@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { DarkSelect } from "@/components/admin/dark-select";
 import { callingStageLabel, stageMovedSinceAssignment } from "@/lib/calling/stage";
+import {
+  QUEUE_SETTING_FIELDS, STAGE_KIND_LABEL, checkQueueSettings, queueSettingsError, toDraft, type QueueSettingsDraft,
+} from "@/lib/calling/queue-settings";
+import {
+  adminError, alertWhy, callbackWarning, importSummary, parseCapacity, rateLabel, type ImportResult,
+} from "@/lib/calling/distribution";
+import { formatIst, sourceLine, type LeadSource } from "@/lib/calling/next-lead";
 
 /**
  * Calling CRM — admin panel for the Growth → Calling channel (3 pages).
@@ -82,6 +89,7 @@ function CallingData({ supabase }: { supabase: Client }) {
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [showCsv, setShowCsv] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const LIMIT = 50;
 
   const [f, setF] = useState({
@@ -129,11 +137,34 @@ function CallingData({ supabase }: { supabase: Client }) {
 
   async function bulkAssign(assignee: string) {
     if (sel.size === 0) return;
-    setBusy(true);
-    const { data, error } = await supabase.rpc("calling_assign", { p: { ids: [...sel], assignee: assignee || null } });
-    setBusy(false);
-    if (error || !(data as Json)?.ok) { setErr(error?.message ?? `Assign failed: ${str((data as Json)?.error)}`); return; }
-    await load();
+    setNote(null);
+    if (assignee === UNASSIGN) {   // Unassign: as before (calling_assign)
+      setBusy(true);
+      const { data, error } = await supabase.rpc("calling_assign", { p: { ids: [...sel], assignee: null } });
+      setBusy(false);
+      if (error || !(data as Json)?.ok) { setErr(error?.message ?? `Assign failed: ${str((data as Json)?.error)}`); return; }
+      await load();
+      return;
+    }
+    // 0245: assign / reassign to a caller — a promised callback moves with its lead, after a confirm
+    let confirm = false;
+    for (;;) {
+      setBusy(true);
+      const { data, error } = await supabase.rpc("calling_reassign", { p: { ids: [...sel], to: assignee, ...(confirm ? { confirm: true } : {}) } });
+      setBusy(false);
+      const d = (data ?? {}) as Json;
+      if (error) { setErr(error.message); return; }
+      if (!d.ok && d.error === "confirm_callbacks" && !confirm) {
+        if (!window.confirm(callbackWarning(Number(d.leads ?? 0), Number(d.callbacks ?? 0)))) return;
+        confirm = true;
+        continue;
+      }
+      if (!d.ok) { setErr(`Assign failed: ${adminError(str(d.error))}`); return; }
+      const skipped = Number(d.skipped ?? 0);
+      setNote(`Moved ${str(d.moved)}${Number(d.callbacks_moved ?? 0) > 0 ? ` · callbacks moved ${str(d.callbacks_moved)}` : ""}${skipped > 0 ? ` · ${skipped} skipped (in trash or already with that caller)` : ""}`);
+      await load();
+      return;
+    }
   }
 
   async function bulkPatch(patch: Json) {
@@ -174,6 +205,7 @@ function CallingData({ supabase }: { supabase: Client }) {
   return (
     <div className="cl-page">
       {err && <div className="cl-err" onClick={() => setErr(null)}>{err} · dismiss</div>}
+      {note && <div className="cl-ok-banner" onClick={() => setNote(null)}>{note} · dismiss</div>}
 
       {/* filters */}
       <div className="cl-bar">
@@ -196,7 +228,7 @@ function CallingData({ supabase }: { supabase: Client }) {
       {sel.size > 0 && (
         <div className="cl-bulk">
           <span>{sel.size} selected</span>
-          <div className="cl-filt cl-w180"><DarkSelect value="" placeholder="Assign to…" onChange={bulkAssign} options={[{ value: "", label: "Unassign" }, ...callers.map((c) => ({ value: c.id, label: c.email }))]} /></div>
+          <div className="cl-filt cl-w180"><DarkSelect value="" placeholder="Assign to…" onChange={bulkAssign} options={[{ value: UNASSIGN, label: "Unassign" }, ...callers.map((c) => ({ value: c.id, label: c.email }))]} /></div>
           <div className="cl-filt cl-w160"><DarkSelect value="" placeholder="Set status…" onChange={(v) => bulkPatch({ call_status: v })} options={CALL_STATUS.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} /></div>
           {!f.trashed
             ? <button className="cl-ghost" onClick={() => bulkPatch({ is_trashed: true })}>Trash</button>
@@ -229,7 +261,8 @@ function CallingData({ supabase }: { supabase: Client }) {
                   <td className="cl-name">{str(r.name) || "—"}{str(r.email) && <span className="cl-sub">{str(r.email)}</span>}</td>
                   <td className="cl-mono">{str(r.phone)}</td>
                   <td>{str(r.stream) || "—"}</td>
-                  <td><span className="cl-tag">{str(r.source).replace("_", " ")}</span></td>
+                  <td><div className="cl-srccell"><span className="cl-tag">{str(r.source).replace("_", " ")}</span>
+                    {sourceLine(r.live_source as LeadSource) && <span className="cl-sub" title="Live from the student's Vedam One lead">{sourceLine(r.live_source as LeadSource)}</span>}</div></td>
                   <td className="cl-min"><DarkSelect value={str(r.call_status)} onChange={(v) => inlineUpdate(id, { call_status: v })} options={CALL_STATUS.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} /></td>
                   <td className="cl-min"><DarkSelect value={str(r.interested)} placeholder="—" onChange={(v) => inlineUpdate(id, { interested: v })} options={INTERESTED.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} /></td>
                   <td>{r.assigned_to ? <span className="cl-tag cl-tag-a">{callerEmail[str(r.assigned_to)] ?? str(r.assignee_email) ?? "caller"}</span> : <span className="cl-muted">—</span>}</td>
@@ -259,7 +292,7 @@ function CallingData({ supabase }: { supabase: Client }) {
         </div>
       </div>
 
-      {showCsv && <CsvAdd supabase={supabase} onClose={() => setShowCsv(false)} onDone={() => { setShowCsv(false); void load(); }} setErr={setErr} />}
+      {showCsv && <CsvAdd supabase={supabase} callers={callers} onClose={() => setShowCsv(false)} onDone={(summary) => { setShowCsv(false); setErr(null); setNote(summary); void load(); }} setErr={setErr} />}
     </div>
   );
 
@@ -288,10 +321,14 @@ function Remarks({ value, onSave }: { value: string; onSave: (v: string) => void
 }
 
 /* CSV add modal */
-function CsvAdd({ supabase, onClose, onDone, setErr }: { supabase: Client; onClose: () => void; onDone: () => void; setErr: (s: string | null) => void }) {
+/** Bulk "Assign to…" value for Unassign. Not "" so the select shows its placeholder, not a ticked Unassign. */
+const UNASSIGN = "__unassign__";
+
+function CsvAdd({ supabase, callers, onClose, onDone, setErr }: { supabase: Client; callers: { id: string; email: string }[]; onClose: () => void; onDone: (summary: string) => void; setErr: (s: string | null) => void }) {
   const [text, setText] = useState("");
   const [source, setSource] = useState<string>("csv");
   const [dedupe, setDedupe] = useState(true);
+  const [assignee, setAssignee] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Json[] | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -324,12 +361,10 @@ function CsvAdd({ supabase, onClose, onDone, setErr }: { supabase: Client; onClo
     const parsed = preview ?? parse(text);
     if (parsed.length === 0) { setErr("No rows with a phone number found."); return; }
     setBusy(true);
-    const { data, error } = await supabase.rpc("calling_import", { p: { rows: parsed, source, dedupe } });
+    const { data, error } = await supabase.rpc("calling_import", { p: { rows: parsed, source, dedupe, ...(assignee ? { assignee } : {}) } });
     setBusy(false);
-    if (error || !(data as Json)?.ok) { setErr(error?.message ?? "Import failed"); return; }
-    const d = data as Json;
-    setErr(`Imported ${str(d.inserted)} · skipped ${str(d.skipped)}`);
-    onDone();
+    if (error || !(data as Json)?.ok) { setErr(error?.message ?? `Import failed: ${adminError(str((data as Json)?.error))}`); return; }
+    onDone(importSummary(data as ImportResult));   // shown as the green note: load() clears err, so it can't live there
   }
 
   return (
@@ -343,6 +378,7 @@ function CsvAdd({ supabase, onClose, onDone, setErr }: { supabase: Client; onClo
         <div className="cl-sheetrow">
           <div className="cl-filt cl-w160"><DarkSelect value={source} onChange={setSource} options={SOURCES.map((s) => ({ value: s, label: s.replace("_", " ") }))} /></div>
           <label className="cl-chk"><input type="checkbox" checked={dedupe} onChange={(e) => setDedupe(e.target.checked)} /> Skip existing phones</label>
+          <div className="cl-filt cl-w180"><DarkSelect value={assignee} onChange={setAssignee} options={[{ value: "", label: "Don't assign" }, ...callers.map((c) => ({ value: c.id, label: `Assign to ${c.email}` }))]} /></div>
           <button className="cl-ghost" onClick={() => setPreview(parse(text))}>Preview</button>
           {preview && <span className="cl-cnt">{preview.length} rows</span>}
         </div>
@@ -390,6 +426,7 @@ function CallingDash({ supabase }: { supabase: Client }) {
 
   return (
     <div className="cl-page">
+      <LiveBoard supabase={supabase} />
       <div className="cl-bar">
         <div className="cl-filt cl-w180"><DarkSelect value={assignee} onChange={setAssignee} options={[{ value: "", label: "All callers" }, ...callers.map((c) => ({ value: c.id, label: c.email }))]} /></div>
         {loading && <span className="cl-muted">Loading…</span>}
@@ -609,7 +646,375 @@ function CallersManage({ supabase }: { supabase: Client }) {
         </table>
       </div>
 
+      <CallerControls supabase={supabase} />
       <TelecmiAgents supabase={supabase} />
+      <QueueSettings supabase={supabase} />
+      <QueueAlerts supabase={supabase} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------- Live board (0245) */
+type BoardCaller = {
+  user_id: string; name: string; active: boolean; on_shift: boolean; shift_started_at: string | null;
+  capacity: number; capacity_custom: boolean; load: number; ready: number; callbacks_today: number; on_lead: boolean;
+  calls_today: number; connected_today: number; last_outcome_at: string | null; idle: boolean;
+};
+type Board = {
+  ok: boolean; hours_open: boolean; flags: { queue: boolean; next_lead: boolean }; callers: BoardCaller[];
+  totals: { callbacks_due_today: number; sla_today: number; calls_today: number; connected_today: number; connect_rate: number | null; pool_ready: number };
+};
+
+function useBoard(supabase: Client, everyMs: number) {
+  const [board, setBoard] = useState<Board | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.rpc("calling_live_board", { p: {} });
+    const d = (data ?? null) as Board | null;
+    if (error || !d?.ok) { setErr(error?.message ?? "Couldn't load the live board"); return; }
+    setErr(null); setBoard(d);
+  }, [supabase]);
+  useEffect(() => {
+    void load();
+    if (!everyMs) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, everyMs);
+    return () => clearInterval(t);
+  }, [load, everyMs]);
+  return { board, err, load };
+}
+
+const shiftLabel = (c: BoardCaller) => (!c.active ? "Paused" : c.on_shift ? "On shift" : "Off shift");
+
+/** Admin · Calling → Dashboard: who is working right now and how today is going. Read-only; refreshes every minute. */
+function LiveBoard({ supabase }: { supabase: Client }) {
+  const { board, err, load } = useBoard(supabase, 60_000);
+  const t = board?.totals;
+  const idle = board?.callers.filter((c) => c.idle).length ?? 0;
+  const cards = t ? [
+    { k: "calls", label: "Calls today", v: String(t.calls_today), sub: `${t.connected_today} connected` },
+    { k: "rate", label: "Connect rate", v: rateLabel(t.connect_rate) },
+    { k: "cb", label: "Callbacks due today", v: String(t.callbacks_due_today) },
+    { k: "sla", label: "SLA breaches today", v: String(t.sla_today), accent: t.sla_today > 0 },
+    { k: "idle", label: "Idle on shift (15 min)", v: String(idle), accent: idle > 0 },
+    { k: "pool", label: "Ready in the pool", v: String(t.pool_ready) },
+  ] : [];
+  return (
+    <div className="cl-tele">
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Live board
+            {board && <span className={board.hours_open ? "cl-pill cl-pill-on" : "cl-pill cl-pill-off"}>{board.hours_open ? "Calling hours" : "Outside calling hours"}</span>}
+            {board && !(board.flags.queue && board.flags.next_lead) && <span className="cl-pill cl-pill-off">Auto-distribution OFF</span>}
+          </h3>
+          <p className="cl-sub2">Today (IST). Calls = outcomes saved. Load = open leads a caller owns, callbacks included. Refreshes every minute.</p>
+        </div>
+        <button className="cl-link" onClick={() => void load()}>refresh</button>
+      </div>
+      {err && <div className="cl-err">{err}</div>}
+      {!board && !err && <div className="cl-muted cl-mid">Loading…</div>}
+      {board && (
+        <>
+          <div className="cl-cards cl-cards-sm">
+            {cards.map((c) => (
+              <div key={c.k} className={`cl-card${c.accent ? " cl-card-a" : ""}`}>
+                <div className="cl-cv">{c.v}</div><div className="cl-cl">{c.label}</div>{c.sub && <div className="cl-cs">{c.sub}</div>}
+              </div>
+            ))}
+          </div>
+          <div className="cl-tablewrap">
+            <table className="cl-table cl-table-fit">
+              <thead><tr><th>Caller</th><th>Shift</th><th className="cl-c">Load / cap</th><th className="cl-c">Ready now</th><th className="cl-c">Callbacks today</th><th className="cl-c">Calls today</th><th className="cl-c">Connected</th><th>Last outcome (IST)</th></tr></thead>
+              <tbody>
+                {board.callers.length === 0 && <tr><td colSpan={8} className="cl-mid">No callers yet.</td></tr>}
+                {board.callers.map((c) => (
+                  <tr key={c.user_id}>
+                    <td className="cl-name">{c.name}{c.on_lead && <span className="cl-sub">on a lead now</span>}</td>
+                    <td><span className={c.on_shift ? "cl-pill cl-pill-on" : "cl-pill cl-pill-off"}>{shiftLabel(c)}</span>
+                      {c.idle && <span className="cl-pill cl-pill-off" title="On shift, no outcome saved for 15 minutes">idle</span>}</td>
+                    <td className="cl-c">{c.load} / {c.capacity}</td>
+                    <td className="cl-c">{c.ready}</td>
+                    <td className="cl-c">{c.callbacks_today}</td>
+                    <td className="cl-c">{c.calls_today}</td>
+                    <td className="cl-c">{c.connected_today}</td>
+                    <td className="cl-sub2">{c.last_outcome_at ? formatIst(c.last_outcome_at) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Admin · Callers: pause / end shift / capacity per caller, and "move all open leads A → B" (0245). */
+function CallerControls({ supabase }: { supabase: Client }) {
+  const { board, err, load } = useBoard(supabase, 0);
+  const [cap, setCap] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ t: "ok" | "err"; s: string } | null>(null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  async function set(user_id: string, patch: Json, okText: string) {
+    setBusy(true); setMsg(null);
+    const { data, error } = await supabase.rpc("calling_caller_set", { p: { user_id, ...patch } });
+    setBusy(false);
+    const d = (data ?? {}) as Json;
+    if (error || !d.ok) { setMsg({ t: "err", s: error?.message ?? adminError(str(d.error)) }); return; }
+    setMsg({ t: "ok", s: okText });
+    setCap((c) => { const n = { ...c }; delete n[user_id]; return n; });
+    await load();
+  }
+  function saveCap(c: BoardCaller) {
+    const parsed = parseCapacity(cap[c.user_id] ?? "");
+    if (!parsed.ok) { setMsg({ t: "err", s: "Capacity: a whole number from 1 to 2000, or blank for the default." }); return; }
+    void set(c.user_id, { capacity: parsed.value }, parsed.value == null ? `${c.name}: capacity back to the default.` : `${c.name}: capacity ${parsed.value}.`);
+  }
+  async function moveAll() {
+    if (!from || !to || from === to) { setMsg({ t: "err", s: "Pick two different callers." }); return; }
+    const name = (id: string) => board?.callers.find((c) => c.user_id === id)?.name ?? "caller";
+    if (!window.confirm(`Move all open leads of ${name(from)} to ${name(to)}?`)) return;
+    let confirm = false;
+    for (;;) {
+      setBusy(true); setMsg(null);
+      const { data, error } = await supabase.rpc("calling_reassign", { p: { from, to, ...(confirm ? { confirm: true } : {}) } });
+      setBusy(false);
+      const d = (data ?? {}) as Json;
+      if (error) { setMsg({ t: "err", s: error.message }); return; }
+      if (!d.ok && d.error === "confirm_callbacks" && !confirm) {
+        if (!window.confirm(callbackWarning(Number(d.leads ?? 0), Number(d.callbacks ?? 0)))) return;
+        confirm = true;
+        continue;
+      }
+      if (!d.ok) { setMsg({ t: "err", s: adminError(str(d.error)) }); return; }
+      setMsg({ t: "ok", s: `Moved ${str(d.moved)} open leads from ${name(from)} to ${name(to)}${Number(d.callbacks_moved ?? 0) > 0 ? ` (callbacks moved: ${str(d.callbacks_moved)})` : ""}.` });
+      setFrom(""); setTo("");
+      await load();
+      return;
+    }
+  }
+
+  const opts = (board?.callers ?? []).map((c) => ({ value: c.user_id, label: c.name }));
+  return (
+    <div className="cl-tele">
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Shifts &amp; capacity</h3>
+          <p className="cl-sub2">New leads go only to active callers on shift, never above their capacity (blank = the default from Queue settings). Pause stops new leads and ends the shift; the caller keeps their leads.</p>
+        </div>
+        <button className="cl-link" onClick={() => void load()}>refresh</button>
+      </div>
+      {err && <div className="cl-err">{err}</div>}
+      {msg && <div className={msg.t === "ok" ? "cl-ok-banner" : "cl-err"} onClick={() => setMsg(null)}>{msg.s} · dismiss</div>}
+      <div className="cl-tablewrap">
+        <table className="cl-table cl-table-fit">
+          <thead><tr><th>Caller</th><th>Status</th><th className="cl-c">Load</th><th>Capacity</th><th></th></tr></thead>
+          <tbody>
+            {!board && !err && <tr><td colSpan={5} className="cl-mid">Loading…</td></tr>}
+            {board?.callers.length === 0 && <tr><td colSpan={5} className="cl-mid">No callers yet.</td></tr>}
+            {board?.callers.map((c) => (
+              <tr key={c.user_id}>
+                <td className="cl-name">{c.name}{c.on_shift && c.shift_started_at && <span className="cl-sub">since {formatIst(c.shift_started_at)}</span>}</td>
+                <td><span className={c.on_shift ? "cl-pill cl-pill-on" : "cl-pill cl-pill-off"}>{shiftLabel(c)}</span></td>
+                <td className="cl-c">{c.load}</td>
+                <td>
+                  <input className="cl-tele-in mono cl-cap" inputMode="numeric" aria-label={`Capacity for ${c.name}`}
+                    placeholder={c.capacity_custom ? "" : `default ${c.capacity}`}
+                    value={cap[c.user_id] ?? (c.capacity_custom ? String(c.capacity) : "")}
+                    onChange={(e) => setCap((m) => ({ ...m, [c.user_id]: e.target.value }))} />
+                  {cap[c.user_id] !== undefined && <button className="cl-link" disabled={busy} onClick={() => saveCap(c)}>save</button>}
+                </td>
+                <td className="cl-c">
+                  {c.on_shift && <button className="cl-link" disabled={busy} onClick={() => { if (window.confirm(`End ${c.name}'s shift now?`)) void set(c.user_id, { end_shift: true }, `${c.name}: shift ended.`); }}>end shift</button>}
+                  {c.active
+                    ? <button className="cl-link cl-del" disabled={busy} onClick={() => { if (window.confirm(`Pause ${c.name}? They stop getting new leads; their leads stay with them.`)) void set(c.user_id, { active: false }, `${c.name} paused.`); }}>pause</button>
+                    : <button className="cl-link" disabled={busy} onClick={() => void set(c.user_id, { active: true }, `${c.name} active again.`)}>un-pause</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="cl-sheetrow">
+        <span className="cl-sub2">Move all open leads</span>
+        <div className="cl-filt cl-w180"><DarkSelect value={from} placeholder="From caller…" onChange={setFrom} options={opts} /></div>
+        <span className="cl-sub2">→</span>
+        <div className="cl-filt cl-w180"><DarkSelect value={to} placeholder="To caller…" onChange={setTo} options={opts} /></div>
+        <button className="cl-add" disabled={busy || !from || !to} onClick={() => void moveAll()}>{busy ? "…" : "Move"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Admin · callbacks the job handed back (migration 0243), newest first, read-only. */
+function QueueAlerts({ supabase }: { supabase: Client }) {
+  const [rows, setRows] = useState<Json[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true); setErr(null);
+    const { data, error } = await supabase.rpc("calling_alerts", { p: { limit: 50 } });
+    const d = (data ?? {}) as Json;
+    if (error || !d.ok) setErr(error?.message ?? "Couldn't load the alerts");
+    setRows(Array.isArray(d.rows) ? (d.rows as Json[]) : []);
+    setLoading(false);
+  }, [supabase]);
+  useEffect(() => { void load(); }, [load]);
+  const when = (v: unknown) => {
+    const d = new Date(str(v));
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  };
+  return (
+    <div className="cl-tele">
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Alerts <span className="cl-mut2">· last 50, read-only</span></h3>
+          <p className="cl-sub2">Promised callbacks the queue took back from a caller, and new leads not called within the SLA time.</p>
+        </div>
+        <button className="cl-link" onClick={() => void load()}>refresh</button>
+      </div>
+      {err && <div className="cl-err">{err}</div>}
+      <div className="cl-tablewrap">
+        <table className="cl-table cl-table-fit">
+          <thead><tr><th>When (IST)</th><th>Lead</th><th>Why</th><th>Note</th></tr></thead>
+          <tbody>
+            {loading && <tr><td colSpan={4} className="cl-mid">Loading…</td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={4} className="cl-mid">No alerts.</td></tr>}
+            {!loading && rows.map((r) => (
+              <tr key={str(r.id)}>
+                <td className="cl-sub2">{when(r.at)}</td>
+                <td className="cl-name">{str(r.lead_name) || "—"}</td>
+                <td>{alertWhy(str(r.why))}</td>
+                <td className="cl-sub2">{str(r.note)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Admin · Smart Queue settings + the stage rules, read-only (migration 0241). Flags are shown, not switched, here. */
+function QueueSettings({ supabase }: { supabase: Client }) {
+  const [saved, setSaved] = useState<QueueSettingsDraft | null>(null);
+  const [draft, setDraft] = useState<QueueSettingsDraft | null>(null);
+  const [flags, setFlags] = useState<{ autofill: string; nextLead: string }>({ autofill: "off", nextLead: "off" });
+  const [rules, setRules] = useState<Json[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<{ t: "ok" | "err"; s: string } | null>(null);
+
+  const apply = useCallback((s: Json | undefined) => {
+    const d = toDraft(s);
+    setSaved(d); setDraft(d); setErrs({});
+    setFlags({ autofill: str(s?.calling_autofill) || "off", nextLead: str(s?.calling_next_lead) || "off" });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [{ data: s, error: e1 }, { data: r, error: e2 }] = await Promise.all([
+      supabase.rpc("calling_settings_get"),
+      supabase.rpc("calling_stage_rules_list"),
+    ]);
+    if (e1 || e2) setMsg({ t: "err", s: (e1 ?? e2)?.message ?? "Couldn't load the queue settings" });
+    apply((s as Json | null)?.settings as Json | undefined);
+    setRules(Array.isArray(r) ? (r as Json[]) : []);
+    setLoading(false);
+  }, [supabase, apply]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function save() {
+    if (!draft || !saved) return;
+    setMsg(null);
+    const c = checkQueueSettings(draft, saved);
+    if (!c.ok) { setErrs(c.errors as Record<string, string>); return; }
+    setErrs({});
+    if (Object.keys(c.patch).length === 0) { setMsg({ t: "ok", s: "Nothing changed." }); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc("calling_settings_save", { p: c.patch });
+    setBusy(false);
+    const d = (data ?? {}) as Json;
+    if (error) { setMsg({ t: "err", s: error.message }); return; }
+    if (!d.ok) { setMsg({ t: "err", s: queueSettingsError(d.error, d.key) }); return; }
+    apply(d.settings as Json | undefined);
+    setMsg({ t: "ok", s: "Saved." });
+  }
+
+  const pill = (label: string, v: string) => (
+    <span className={v === "on" ? "cl-pill cl-pill-on" : "cl-pill cl-pill-off"}>{label}: {v === "on" ? "ON" : "OFF"}</span>
+  );
+
+  return (
+    <div className="cl-tele">
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Smart queue <span className="cl-mut2">· settings</span></h3>
+          <p className="cl-sub2">
+            {pill("Auto-fill from VSAT leads", flags.autofill)} {pill("Next Lead for callers", flags.nextLead)}{" "}
+            These values are used once Next Lead is switched on; while both are OFF, saving changes nothing callers see.
+          </p>
+        </div>
+      </div>
+      {msg && <div className={msg.t === "ok" ? "cl-ok-banner" : "cl-err"} onClick={() => setMsg(null)}>{msg.s} · dismiss</div>}
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="cl-tablewrap">
+          <table className="cl-table">
+            <thead><tr><th>Setting</th><th>Value</th><th>What it does</th></tr></thead>
+            <tbody>
+              {(loading || !draft) && <tr><td colSpan={3} className="cl-mid">Loading…</td></tr>}
+              {!loading && draft && QUEUE_SETTING_FIELDS.map((f) => (
+                <tr key={f.key}>
+                  <td className="cl-name">{f.label}</td>
+                  <td>
+                    <input
+                      className="cl-tele-in mono"
+                      aria-label={f.label}
+                      inputMode={f.kind === "int" ? "numeric" : "text"}
+                      placeholder={f.kind === "time" ? "HH:MM" : `${f.min}–${f.max}`}
+                      value={draft[f.key]}
+                      onChange={(e) => setDraft((s) => (s ? { ...s, [f.key]: e.target.value } : s))}
+                    />
+                    {errs[f.key] && <div className="cl-err">{errs[f.key]}</div>}
+                  </td>
+                  <td className="cl-sub2">{f.hint} <span className="cl-mut2">({f.min}–{f.max})</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="cl-sub2 cl-tele-foot">
+          <button type="submit" className="cl-add sm" disabled={busy || loading}>{busy ? "…" : "Save settings"}</button>
+        </p>
+      </form>
+
+      <div className="cl-callhead">
+        <div>
+          <h3 className="cl-h3">Stage rules <span className="cl-mut2">· read-only</span></h3>
+          <p className="cl-sub2">Which students the queue offers first. Hot = call now, Fresh = new lead, Waiting = check in later, Closed = not called.</p>
+        </div>
+      </div>
+      <div className="cl-tablewrap">
+        <table className="cl-table">
+          <thead><tr><th>Stage</th><th className="cl-c">Kind</th><th className="cl-c">Weight</th><th>Why call</th><th>What to say</th></tr></thead>
+          <tbody>
+            {loading && <tr><td colSpan={5} className="cl-mid">Loading…</td></tr>}
+            {!loading && rules.length === 0 && <tr><td colSpan={5} className="cl-mid">No rules found.</td></tr>}
+            {!loading && rules.map((r) => (
+              <tr key={str(r.stage)}>
+                <td className="cl-name">{callingStageLabel(r.stage)}</td>
+                <td className="cl-c">{STAGE_KIND_LABEL[str(r.kind)] ?? str(r.kind)}</td>
+                <td className="cl-c">{str(r.weight)}</td>
+                <td>{str(r.reason)}</td>
+                <td className="cl-sub2">{str(r.script)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -841,6 +1246,8 @@ const CSS = `
 .cl-c{text-align:center}
 .cl-name{color:var(--ink);font-weight:500;display:flex;flex-direction:column;line-height:1.3;min-width:120px}
 .cl-sub{color:var(--mut2);font-size:11px;font-weight:400}
+.cl-srccell{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.cl-srccell .cl-sub{white-space:nowrap}
 .cl-mono{font-family:var(--mono);font-size:12px;color:var(--ink)}
 .cl-min{min-width:124px}
 .cl-tag{font-size:10.5px;padding:2px 8px;border-radius:999px;background:rgba(130,150,255,.1);border:1px solid var(--line);color:var(--mut);white-space:nowrap}
@@ -910,6 +1317,8 @@ const CSS = `
 .cl-tele-in{background:rgba(130,150,255,.06);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12.5px;padding:7px 10px;outline:none;width:100%;min-width:120px}
 .cl-tele-in.mono{font-family:var(--mono);font-size:12px}
 .cl-tele-in:focus{border-color:rgba(52,226,176,.4)}
+.cl-cap{width:110px;min-width:90px;display:inline-block;margin-right:6px}
+.cl-table.cl-table-fit{min-width:0}
 .cl-tele-sel{background:rgba(130,150,255,.06);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12.5px;padding:7px 8px;outline:none}
 .cl-add.sm{padding:6px 11px;font-size:12px}
 .cl-tele-foot{max-width:none;margin-top:12px}
