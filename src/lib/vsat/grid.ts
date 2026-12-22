@@ -27,7 +27,21 @@ export type GridFacets = {
   counsellor?: Record<string, number>; counsellor_name?: Record<string, string>;
   /** 0266: students per lead source (the lead's lead_source, as on VSAT Leads; "none" = no source). */
   source?: Record<string, number>;
+  /** 0274: students who picked a VSAT slot (or went further) vs not: { selected, none }. */
+  slot?: Record<string, number>;
 };
+/** 0274: the Slot dropdown's values (the request key "slots"). */
+export const SLOT_VALUES = ["selected", "none"] as const;
+export type SlotValue = (typeof SLOT_VALUES)[number];
+export const SLOT_LABEL: Record<SlotValue, string> = { selected: "Slot selected", none: "No slot" };
+/**
+ * 0274: the Slot dropdown: "Slot selected" then "No slot", always both, with the database's counts (null before the
+ * first load, 0 when the answer has none). Slot selected = picked a VSAT date or went further (exam, PI, counselling,
+ * offer, seat), the same rule as the Season Dashboard funnel's "VSAT Slot selected".
+ */
+export function slotOptions(counts: Record<string, number> | undefined): { value: SlotValue; label: string; count: number | null }[] {
+  return SLOT_VALUES.map((v) => ({ value: v, label: SLOT_LABEL[v], count: counts ? counts[v] ?? 0 : null }));
+}
 /**
  * 0266: the Source dropdown, built exactly as on VSAT Leads: every source picked or counted, without "none" (no source),
  * A–Z, labelled with the stored value; counts are null before the first load.
