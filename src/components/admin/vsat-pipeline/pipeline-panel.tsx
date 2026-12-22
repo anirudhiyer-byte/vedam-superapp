@@ -10,7 +10,7 @@ import {
 import {
   DEFAULT_COLUMNS, FILTER_OPS, FORM_STAGES, FORM_STAGE_LABEL, GROUP_ORDER, NO_COUNSELLOR, NO_INTERVIEWER, PAYMENT_STAGES, PAYMENT_STAGE_LABEL, VALUE_CHOICES,
   columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, panelStages, parseSearchValues, peopleOptions, requestColumns,
-  sanitizeColumns, sourceOptions, stageOptionLabel, toCsv,
+  sanitizeColumns, slotOptions, sourceOptions, stageOptionLabel, toCsv,
   type FilterClause, type GridColumn, type GridColumnsResult, type GridResult, type GridRow, type GridSearch,
 } from "@/lib/vsat/grid";
 import { CommsBroadcast } from "@/components/admin/comms-broadcast";
@@ -18,7 +18,6 @@ import { StudentDrawer } from "./student-drawer";
 import { BulkImportDialog } from "@/components/admin/vsat-app-admin-tools";
 import { FacetPick, type Opt } from "./facet-pick";
 import { PaidNoApplication, usePaidNoAppCount } from "./paid-no-app";
-import { withPreset, type AppsPreset } from "@/lib/growth/season-slot";
 import { ProctoringBar, VpsEditDialog, type VpsTarget } from "./exam-tools";
 import { MeetBadge } from "./interview-tools";
 import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
@@ -110,13 +109,7 @@ function loadCols(panel: PanelKey): unknown { try { const s = localStorage.getIt
 function saveCols(panel: PanelKey, cols: string[]) { try { localStorage.setItem(colsKey(panel), JSON.stringify(cols)); } catch { /* ignore */ } }
 
 /** onOpenEvaluation (VSAT Exam / Interview panels): opens the Exam / Interview Evaluation page in the VSAT admin shell. */
-/**
- * preset (0273): VSAT Applications opened from Season Dashboard → Paid Applications → Slot selected. Every request
- * (list, counts, Export CSV, Send Communication) is narrowed to these application ids; onClearPreset shows everyone.
- */
-export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearPreset }: {
-  panel: PanelKey; roles: VsatRoles; onOpenEvaluation?: () => void; preset?: AppsPreset; onClearPreset?: () => void;
-}) {
+export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: PanelKey; roles: VsatRoles; onOpenEvaluation?: () => void }) {
   const [supabase] = useState(() => createClient());
   const scope = useMemo(() => panelScope(panel), [panel]);
   const manager = canManage(roles);
@@ -129,6 +122,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
   const [vsatIds, setVsatIds] = useState<string[]>([]);
   const [campuses, setCampuses] = useState<string[]>([]);
   const [sources, setSources] = useState<string[]>([]);   // 0266: VSAT Applications only, as on VSAT Leads
+  const [slots, setSlots] = useState<string[]>([]);       // 0274: VSAT Applications only — Slot selected / No slot
   const [formStages, setFormStages] = useState<string[]>([]);
   const [ivIds, setIvIds] = useState<string[]>([]);
   const ivPanel = panel === "intv" && manager;
@@ -204,14 +198,15 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
     if (vsatIds.length) p.exam_date_ids = vsatIds;
     if (campuses.length) p.campuses = campuses;
     if (panel === "apps" && sources.length) p.sources = sources;
+    if (panel === "apps" && slots.length) p.slots = slots;
     if (formStages.length) p.form_stages = formStages;
     if (manager && payStages.length) p.payment_stages = payStages;
     if (ivPanel && ivIds.length) p.interviewer_ids = ivIds;
     if (csPanel && csIds.length) p.counsellor_ids = csIds;
     if (filterClauses.length) p.filters = filterClauses;
     if (search) p.search = search;
-    return panel === "apps" ? withPreset(p, preset) : p;   // 0273: never an empty list (that would mean "no filter")
-  }, [scope, panel, stages, statuses, vsatIds, campuses, sources, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search, preset]);
+    return p;
+  }, [scope, panel, stages, statuses, vsatIds, campuses, sources, slots, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
 
   const load = useCallback(async () => {
     if (!catalog.length) return;
@@ -251,7 +246,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
   const replanRows = planner.replan;
   const afterBooking = useCallback(() => { setReload((n) => n + 1); void replanRows(); }, [replanRows]);
   const colCount = tableCols.length + (manager ? 1 : 0) + (planTrack ? plannerHeads(planTrack).length : 0);
-  const anyFilter = stages.length > 0 || statuses.length > 0 || vsatIds.length > 0 || campuses.length > 0 || sources.length > 0 || formStages.length > 0 || payStages.length > 0
+  const anyFilter = stages.length > 0 || statuses.length > 0 || vsatIds.length > 0 || campuses.length > 0 || sources.length > 0 || slots.length > 0 || formStages.length > 0 || payStages.length > 0
     || ivIds.length > 0 || csIds.length > 0 || filterClauses.length > 0 || !!search;
   const allOnPage = rows.length > 0 && rows.every((r) => sel.has(r.application_id));
   // the stage every selected row is at — the bulk move checks the database still agrees
@@ -268,6 +263,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
     { value: "gurugram", label: "Gurugram", count: facets ? facets.campus.gurugram ?? 0 : null },
   ];
   const sourceOpts: Opt[] = useMemo(() => sourceOptions(sources, facets?.source), [facets, sources]);
+  const slotOpts: Opt[] = useMemo(() => slotOptions(facets?.slot), [facets]);
   const formOpts: Opt[] = FORM_STAGES.map((v) => ({ value: v, label: FORM_STAGE_LABEL[v], count: facets ? facets.form_stage?.[v] ?? 0 : null }));
   const payOpts: Opt[] = PAYMENT_STAGES.map((v) => ({ value: v, label: PAYMENT_STAGE_LABEL[v], count: facets ? facets.payment_stage?.[v] ?? 0 : null }));
   // interviewers / counsellors in this panel's scope (names from the database), A–Z, then "No …"; a chosen one stays listed even at 0
@@ -280,7 +276,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
 
   const filterable = useMemo(() => catalog.filter(isFilterable)
     .sort((a, b) => columnLabel(a.key).localeCompare(columnLabel(b.key))), [catalog]);
-  function clearFilters() { setStages([]); setStatuses([]); setVsatIds([]); setCampuses([]); setSources([]); setFormStages([]); setPayStages([]); setIvIds([]); setCsIds([]); setFilterClauses([]); setSearchText(""); setOffset(0); }
+  function clearFilters() { setStages([]); setStatuses([]); setVsatIds([]); setCampuses([]); setSources([]); setSlots([]); setFormStages([]); setPayStages([]); setIvIds([]); setCsIds([]); setFilterClauses([]); setSearchText(""); setOffset(0); }
   function toggle(id: string) { setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
   function setColumns(next: string[]) { setCols(next); saveCols(panel, next); setOffset(0); }
 
@@ -329,15 +325,6 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
     <div className="space-y-4 p-4 font-sans text-vx-ink sm:p-8">
       <PageHead title={TITLE[panel]} count={`${loading && !data ? "…" : total.toLocaleString("en-IN")} student${total === 1 ? "" : "s"}${anyFilter ? " match" : ""}`}
         actions={panel === "apps" && roles.admin ? <button className={cx(vx.btn, vx.secondary)} onClick={() => setShowImport(true)}>Import CSV</button> : undefined} />
-      {panel === "apps" && preset && preset.ids.length > 0 && (
-        <div className={cx(vx.well, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")} role="status">
-          <p className="text-[13.5px] text-vx-mut">
-            From Season Dashboard: <span className="font-semibold text-vx-ink">{preset.label}</span> · {preset.students.toLocaleString("en-IN")} student{preset.students === 1 ? "" : "s"}.
-            {" "}The filters below work inside this list.
-          </p>
-          {onClearPreset && <button className={cx(vx.btn, vx.secondary, vx.sm)} onClick={onClearPreset}>Show all applications</button>}
-        </div>
-      )}
       {/* ── filters ───────────────────────────────── */}
       <div className="flex flex-wrap items-start gap-2">
         <div className="flex h-10 items-stretch overflow-hidden rounded-[11px] border border-vx-line2 bg-black/20 focus-within:border-vx-violet focus-within:ring-2 focus-within:ring-vx-violet/30">
@@ -359,6 +346,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation, preset, onClearP
         {ivPanel && <FacetPick title="Interviewer" options={ivOpts} value={ivIds} onChange={(v) => { setIvIds(v); setOffset(0); }} />}
         {csPanel && <FacetPick title="Counsellor" options={csOpts} value={csIds} onChange={(v) => { setCsIds(v); setOffset(0); }} />}
         {panel === "apps" && sourceOpts.length > 1 && <FacetPick title="Source" options={sourceOpts} value={sources} onChange={(v) => { setSources(v); setOffset(0); }} />}
+        {panel === "apps" && <FacetPick title="Slot" options={slotOpts} value={slots} onChange={(v) => { setSlots(v); setOffset(0); }} />}
         <span className="flex-1" />
         <button className={`${ghost} inline-flex items-center gap-2 ${filterClauses.length ? "border-vx-violet/50 text-vx-ink" : ""}`} onClick={() => setShowFilters(true)} disabled={!catalog.length}>
           <IconFilter /> Filters{filterClauses.length > 0 && <span className="rounded-full bg-vx-violet/20 px-1.5 text-[11px] tabular-nums text-vx-violet-t">{filterClauses.length}</span>}
