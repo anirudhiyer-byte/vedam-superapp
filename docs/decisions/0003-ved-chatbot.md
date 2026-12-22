@@ -1,6 +1,6 @@
 # 0003 · Ved — admissions chatbot on vedam.org, built in Vedam One
 
-Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) done on staging · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
+Status: **accepted** (22 Dec 2026) · Step 1 (database, migration 0268) on staging · Step 2 (`src/lib/ved`) written and unit-tested · Date: 22 Dec 2026 · Branch: `feature/ved-chatbot` (off `staging` @ `2795d2b`)
 
 ## Context
 
@@ -26,6 +26,12 @@ tighter, cheaper prompt.
 | D8 | Ved is a character (robot in a Vedam T-shirt with the Vedam mark), animated. |
 | D9 | No language picker. Ved replies in the language the student writes in (English, Hinglish, Hindi in Roman script). |
 | D10 | FAQ source = a new "Ved FAQ" sheet that pulls the FAQ tab with `IMPORTRANGE`; only that tab is published as CSV. |
+
+**How D5 is applied (confirmed by the owner, 22 Dec 2026):** "fees" means the program (course / tuition) fee, the hostel fee and
+the total cost: those always get the two official links, with no AI call. The FAQ sheet already has the team's own
+answers for the application fee (FAQ-025), the seat-blocking fee (FAQ-045), refunds (FAQ-048), loans (FAQ-047) and
+scholarships (FAQ-039…): those are answered from the FAQ like any other question. To send every fee word to the links
+instead, empty `FAQ_FEE_TOPIC` in `src/lib/ved/intent.ts`.
 
 ## Scope
 
@@ -186,7 +192,10 @@ stub for the load test only.
 
 1. ✅ Migration 0268 + rollback + DB tests → applied to **staging** Supabase (22 Dec 2026): 41/41 DB tests pass,
    rollback tested, one line broken on purpose → a test fails.
-2. `src/lib/ved/*` (filter, fees intent, FAQ loader, prompt, parser) + unit tests.
+2. ✅ `src/lib/ved/*` + unit tests (22 Dec 2026): `text.ts`, `abuse.ts` (filter), `intent.ts` (greeting / fees /
+   question, reply language), `faq.ts` (CSV parser + 10-minute cache), `prompt.ts` (the one AI request, fixed replies),
+   `answer.ts` (checks the AI's reply: real FAQ ID, no new numbers or links, no "Vedam B.Tech"; otherwise the team's own
+   FAQ answer is shown). 166 unit tests; run over the real sheet export: 65 FAQs, rules ≈ 350 tokens, FAQ ≈ 3,600 tokens.
 3. `/api/ved/chat` (new message and `resume`) + route tests.
 4. `/ved` page, Ved character, account card, hand-off card, embed script, headers.
 5. Admin: unanswered questions page.
