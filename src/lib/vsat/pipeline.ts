@@ -203,6 +203,13 @@ const ERRORS: Record<string, string> = {
   OFFER_NOT_ACTIVE: "The offer isn't live any more (lapsed, cancelled, paid or past its last date). A lapsed offer is re-opened with Move stage → Offer sent.",
   // sir's Confirmation column (0193)
   NO_ONLINE_BOOKING: "Confirmation is only for a booked online session (not offline, not cancelled). Book the online session first.",
+  // Offer Tracker refunds (0271)
+  NOT_PAID: "A refund is only for a student who has paid the seat fee.",
+  ALREADY_REQUESTED: "A refund is already requested for this student.",
+  ALREADY_REFUNDED: "This student's refund is already done.",
+  AMOUNT_TOO_HIGH: "The refund can't be more than the seat fee paid.",
+  NO_REFUND: "There is no refund request to withdraw.",
+  REFUND_DONE: "A refund that is done can't be withdrawn.",
 };
 const FIELD_LABEL: Record<string, string> = {
   communication: "Communication", logic: "Logical reasoning", passion: "Passion for CS", achievements: "Achievements",
@@ -230,6 +237,8 @@ const FIELD_LABEL: Record<string, string> = {
   days: "Days to add",
   // 0193
   additional_comments: "Additional comments", proposed_fee: "Proposed fee", confirmation: "Confirmation",
+  // 0271
+  as_on: "Date", amount: "Refund amount", action: "Refund action", application_id: "Student",
 };
 
 export function errorText(raw: string | null | undefined): string {
