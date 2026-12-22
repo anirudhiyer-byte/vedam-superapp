@@ -10,7 +10,7 @@ import {
 import {
   DEFAULT_COLUMNS, FILTER_OPS, FORM_STAGES, FORM_STAGE_LABEL, GROUP_ORDER, NO_COUNSELLOR, NO_INTERVIEWER, PAYMENT_STAGES, PAYMENT_STAGE_LABEL, VALUE_CHOICES,
   columnLabel, describeClause, filterInputType, formatValue, isFilterable, linkText, meetLink, opArity, panelScope, panelStages, parseSearchValues, peopleOptions, requestColumns,
-  sanitizeColumns, stageOptionLabel, toCsv,
+  sanitizeColumns, sourceOptions, stageOptionLabel, toCsv,
   type FilterClause, type GridColumn, type GridColumnsResult, type GridResult, type GridRow, type GridSearch,
 } from "@/lib/vsat/grid";
 import { CommsBroadcast } from "@/components/admin/comms-broadcast";
@@ -120,6 +120,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
   const [statuses, setStatuses] = useState<string[]>([]);
   const [vsatIds, setVsatIds] = useState<string[]>([]);
   const [campuses, setCampuses] = useState<string[]>([]);
+  const [sources, setSources] = useState<string[]>([]);   // 0266: VSAT Applications only, as on VSAT Leads
   const [formStages, setFormStages] = useState<string[]>([]);
   const [ivIds, setIvIds] = useState<string[]>([]);
   const ivPanel = panel === "intv" && manager;
@@ -191,6 +192,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
     if (statuses.length) p.statuses = statuses;
     if (vsatIds.length) p.exam_date_ids = vsatIds;
     if (campuses.length) p.campuses = campuses;
+    if (panel === "apps" && sources.length) p.sources = sources;
     if (formStages.length) p.form_stages = formStages;
     if (manager && payStages.length) p.payment_stages = payStages;
     if (ivPanel && ivIds.length) p.interviewer_ids = ivIds;
@@ -198,7 +200,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
     if (filterClauses.length) p.filters = filterClauses;
     if (search) p.search = search;
     return p;
-  }, [scope, panel, stages, statuses, vsatIds, campuses, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
+  }, [scope, panel, stages, statuses, vsatIds, campuses, sources, formStages, payStages, ivPanel, ivIds, csPanel, csIds, filterClauses, manager, search]);
 
   const load = useCallback(async () => {
     if (!catalog.length) return;
@@ -238,7 +240,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
   const replanRows = planner.replan;
   const afterBooking = useCallback(() => { setReload((n) => n + 1); void replanRows(); }, [replanRows]);
   const colCount = tableCols.length + (manager ? 1 : 0) + (planTrack ? plannerHeads(planTrack).length : 0);
-  const anyFilter = stages.length > 0 || statuses.length > 0 || vsatIds.length > 0 || campuses.length > 0 || formStages.length > 0 || payStages.length > 0
+  const anyFilter = stages.length > 0 || statuses.length > 0 || vsatIds.length > 0 || campuses.length > 0 || sources.length > 0 || formStages.length > 0 || payStages.length > 0
     || ivIds.length > 0 || csIds.length > 0 || filterClauses.length > 0 || !!search;
   const allOnPage = rows.length > 0 && rows.every((r) => sel.has(r.application_id));
   // the stage every selected row is at — the bulk move checks the database still agrees
@@ -254,6 +256,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
     { value: "pune", label: "Pune", count: facets ? facets.campus.pune ?? 0 : null },
     { value: "gurugram", label: "Gurugram", count: facets ? facets.campus.gurugram ?? 0 : null },
   ];
+  const sourceOpts: Opt[] = useMemo(() => sourceOptions(sources, facets?.source), [facets, sources]);
   const formOpts: Opt[] = FORM_STAGES.map((v) => ({ value: v, label: FORM_STAGE_LABEL[v], count: facets ? facets.form_stage?.[v] ?? 0 : null }));
   const payOpts: Opt[] = PAYMENT_STAGES.map((v) => ({ value: v, label: PAYMENT_STAGE_LABEL[v], count: facets ? facets.payment_stage?.[v] ?? 0 : null }));
   // interviewers / counsellors in this panel's scope (names from the database), A–Z, then "No …"; a chosen one stays listed even at 0
@@ -266,7 +269,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
 
   const filterable = useMemo(() => catalog.filter(isFilterable)
     .sort((a, b) => columnLabel(a.key).localeCompare(columnLabel(b.key))), [catalog]);
-  function clearFilters() { setStages([]); setStatuses([]); setVsatIds([]); setCampuses([]); setFormStages([]); setPayStages([]); setIvIds([]); setCsIds([]); setFilterClauses([]); setSearchText(""); setOffset(0); }
+  function clearFilters() { setStages([]); setStatuses([]); setVsatIds([]); setCampuses([]); setSources([]); setFormStages([]); setPayStages([]); setIvIds([]); setCsIds([]); setFilterClauses([]); setSearchText(""); setOffset(0); }
   function toggle(id: string) { setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
   function setColumns(next: string[]) { setCols(next); saveCols(panel, next); setOffset(0); }
 
@@ -327,6 +330,7 @@ export function PipelinePanel({ panel, roles, onOpenEvaluation }: { panel: Panel
         {manager && <FacetPick title="Payment" options={payOpts} value={payStages} onChange={(v) => { setPayStages(v); setOffset(0); }} />}
         {ivPanel && <FacetPick title="Interviewer" options={ivOpts} value={ivIds} onChange={(v) => { setIvIds(v); setOffset(0); }} />}
         {csPanel && <FacetPick title="Counsellor" options={csOpts} value={csIds} onChange={(v) => { setCsIds(v); setOffset(0); }} />}
+        {panel === "apps" && sourceOpts.length > 1 && <FacetPick title="Source" options={sourceOpts} value={sources} onChange={(v) => { setSources(v); setOffset(0); }} />}
         <span className="flex-1" />
         <button className={`${ghost} inline-flex items-center gap-2 ${filterClauses.length ? "border-vx-violet/50 text-vx-ink" : ""}`} onClick={() => setShowFilters(true)} disabled={!catalog.length}>
           <IconFilter /> Filters{filterClauses.length > 0 && <span className="rounded-full bg-vx-violet/20 px-1.5 text-[11px] tabular-nums text-vx-violet-t">{filterClauses.length}</span>}
