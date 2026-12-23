@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { zoomToken, reconcileAttendance } from "@/lib/zoom";
+import { pickEventForZoomId, zoomEventKind, type ZoomEventRef } from "@/lib/zoom-webhook";
 
 export const runtime = "nodejs";
 
@@ -16,9 +17,10 @@ export async function GET() {
 }
 
 /**
- * Zoom webhook: handles URL validation + participant join/leave, writing raw
- * attendance rows keyed by meeting id + participant email. A later
- * zoom_recompute_event() rolls these up into joined/minutes + points.
+ * Zoom webhook: handles URL validation + participant join/leave for meetings
+ * and webinars, writing raw attendance rows keyed by meeting id + participant
+ * email. When the session ends, zoom_finalize_event() rolls these up into
+ * joined/minutes + points.
  * Verifies Zoom's signature with ZOOM_WEBHOOK_SECRET.
  */
 export async function POST(req: Request) {
@@ -58,19 +60,25 @@ export async function POST(req: Request) {
   const email = String((participant as { email?: string }).email || "").toLowerCase();
   const pname = String((participant as { user_name?: string }).user_name || "");
 
-  // map meeting -> event
+  // meeting.* and webinar.* carry the same payload; anything else is not ours to handle
+  const kind = zoomEventKind(payload.event);
+  if (!kind) return new Response("ok", { status: 200 });
+
+  // map meeting / webinar -> event. Ids are saved the way Zoom shows them ("812 3456 7890") while Zoom
+  // sends plain digits, so compare digits only (an exact match never found the event).
   let eventId: string | null = null;
   if (meetingId) {
-    const { data: ev } = await supa.from("events").select("id").eq("zoom_meeting_id", meetingId).maybeSingle();
-    eventId = ev?.id ?? null;
+    const { data: evs } = await supa.from("events").select("id, zoom_meeting_id, zoom_id, starts_at")
+      .order("starts_at", { ascending: false, nullsFirst: false }).limit(200);
+    eventId = pickEventForZoomId((Array.isArray(evs) ? evs : []) as ZoomEventRef[], meetingId);
   }
 
-  if (payload.event === "meeting.participant_joined") {
+  if (kind.action === "joined") {
     await supa.from("zoom_attendance").insert({
       event_id: eventId, meeting_id: meetingId, participant_email: email, participant_name: pname,
       join_time: (participant as { join_time?: string }).join_time || new Date().toISOString(), raw: participant,
     });
-  } else if (payload.event === "meeting.participant_left") {
+  } else if (kind.action === "left") {
     const leave = (participant as { leave_time?: string }).leave_time || new Date().toISOString();
     // close the most recent open row for this participant+meeting
     const { data: open } = await supa.from("zoom_attendance")
@@ -83,12 +91,12 @@ export async function POST(req: Request) {
       await supa.from("zoom_attendance").insert({ event_id: eventId, meeting_id: meetingId, participant_email: email, participant_name: pname, leave_time: leave, raw: participant });
     }
   }
-  else if (payload.event === "meeting.ended") {
+  else if (kind.action === "ended") {
     if (eventId) {
       const uuid = String((obj as { uuid?: string }).uuid || meetingId);
       try {
         const token = await zoomToken();
-        if (token) await reconcileAttendance(supa as never, token, eventId, uuid);
+        if (token) await reconcileAttendance(supa as never, token, eventId, uuid, kind.zType);
         else await supa.rpc("zoom_finalize_event", { p_event_id: eventId });
       } catch {
         try { await supa.rpc("zoom_finalize_event", { p_event_id: eventId }); } catch { /* ignore */ }
