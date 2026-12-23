@@ -158,7 +158,7 @@ begin
     select format('%s|%s', coalesce(recording_file, 'null'), coalesce(recording_url, 'null')) into s from public.calling_call_events where telecmi_cmiuid = 'ZZH-22';
     tn := tn || text 'F a plain file name still gives the recording link'; td := td || coalesce(s, 'no row'); tp := tp || (s = 'ok-1_2.mp3|/api/calling/recording/ok-1_2.mp3');
     r := pg_temp.hcall(cA, pg_temp.hrpc('calling_recording_ok', jsonb_build_object('file', 'ok-1_2.mp3')));
-    tn := tn || text 'F the caller may still hear that recording'; td := td || r::text; tp := tp || (r->>'ok' = 'true');
+    tn := tn || text 'F the caller may not hear that recording (0277: admins only)'; td := td || r::text; tp := tp || (r->>'ok' = 'false');
 
     -- ── T. trashed and live leads with the same number ──
     insert into public.calling_leads (name, phone, source, assigned_to, is_trashed) values ('ZZHARD trashed', '919000000072', 'manual', cA, true) returning id into leadT;
