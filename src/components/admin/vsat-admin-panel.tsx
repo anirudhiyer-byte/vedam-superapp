@@ -123,6 +123,7 @@ const GROWTH: Group[] = [
   { g: "Marketing channels", items: [
     { id: "calling", label: "Calling", icon: ICON.call, live: true, sub: [
       { label: "Calling Data", page: "data" }, { label: "Dashboards", page: "dash" },
+      { label: "Call Log", page: "calllog" }, // 0277: every call + recording, admin only (refused in the database for others)
       { label: "UTM Listing", page: "utm" }, { label: "Callers", page: "callers" },
       { label: "Elevate", page: "elevate" },
     ] },
