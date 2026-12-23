@@ -135,12 +135,12 @@ export function CallLog({ supabase }: { supabase: Client }) {
         </label>
       </div>
       <div className="cl-bar">
-        <form className="cl-search" role="search" onSubmit={(e) => { e.preventDefault(); applySearch(); }}>
-          <input aria-label="Search by student name or phone" placeholder="Student name or phone" maxLength={CALL_LOG_SEARCH_MAX}
+        <form className="cl-search cl-lg-search" role="search" onSubmit={(e) => { e.preventDefault(); applySearch(); }}>
+          <input aria-label="Search by student name or phone" placeholder="Name or phone" maxLength={CALL_LOG_SEARCH_MAX}
             value={search} onChange={(e) => setSearch(e.target.value)} />
           <button type="submit">Search</button>
         </form>
-        <div className="cl-filt cl-w180">
+        <div className="cl-filt cl-w180 cl-lg-sel">
           <DarkSelect value={filters.caller} onChange={(v) => patch({ caller: v })}
             options={[{ value: "", label: "All callers" }, ...callers.map((c) => ({ value: c.id, label: c.email }))]} />
         </div>
@@ -237,6 +237,9 @@ const CSS = `
 .cl-lg-table{min-width:880px}
 .cl-lg-no{background:rgba(255,90,120,.12);border-color:rgba(255,90,120,.35);color:#ffc2cd}
 .cl-lg-res{color:var(--ink)}
+/* the input may shrink, so the Search button never slides under the next filter; a long caller email is cut with … */
+.cl-lg-search input{min-width:0}
+.cl-lg-sel{max-width:280px}
 .cl-lg-date{display:inline-flex;align-items:center;gap:6px}
 .cl-lg-date input{background:rgba(130,150,255,.06);border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:12.5px;padding:8px 10px;outline:none;color-scheme:dark;min-width:0}
 .cl-lg-date input:focus{border-color:rgba(52,226,176,.4)}
