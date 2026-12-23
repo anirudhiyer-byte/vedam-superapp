@@ -12,6 +12,7 @@ import {
 } from "@/lib/calling/distribution";
 import { formatIst, sourceLine, type LeadSource } from "@/lib/calling/next-lead";
 import { CallbackRequests } from "@/components/admin/calling/callback-requests";
+import { CallLog } from "@/components/admin/calling/call-log";
 
 /**
  * Calling CRM — admin panel for the Growth → Calling channel (3 pages).
@@ -31,7 +32,7 @@ import { CallbackRequests } from "@/components/admin/calling/callback-requests";
  *             → VSAT paid → application → enrolled).
  */
 
-export type CallingPage = "data" | "dash" | "utm" | "callers" | "elevate" | "callbacks";
+export type CallingPage = "data" | "dash" | "calllog" | "utm" | "callers" | "elevate" | "callbacks";
 type Client = ReturnType<typeof createClient>;
 type Json = Record<string, unknown>;
 
@@ -58,6 +59,7 @@ export function CallingPanel({ page }: { page: CallingPage }) {
       <style>{CSS}</style>
       {page === "data" && <CallingData supabase={supabase} />}
       {page === "dash" && <CallingDash supabase={supabase} />}
+      {page === "calllog" && <CallLog supabase={supabase} />}
       {page === "utm" && <CallingUtm supabase={supabase} />}
       {page === "callers" && <CallersManage supabase={supabase} />}
       {page === "elevate" && <ElevatePanel />}
