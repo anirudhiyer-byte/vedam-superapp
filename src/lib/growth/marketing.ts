@@ -94,6 +94,8 @@ export function inRange(d: string | null, from: string, to: string): boolean {
 
 const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
 export const ratio = (a: number, b: number): number | null => (b > 0 ? a / b : null);
+/** A "cost per …" value is shown only when some cost is counted: with ₹0 spend it is null (shown as —), not ₹0. */
+export const whenSpent = (spend: number, v: number | null): number | null => (spend > 0 ? v : null);
 
 export type Metrics = { spend: number; leads: number; payments: number; enrollments: number; views: number;
   cpl: number | null; cpv: number | null; cpp: number | null; l2p: number | null; v2l: number | null; p2e: number | null };
