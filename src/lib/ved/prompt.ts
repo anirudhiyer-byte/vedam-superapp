@@ -8,6 +8,12 @@
  *   output = a small JSON object, max 700 tokens. (350 until 22 Dec 2026: on staging a long FAQ answer rewritten in
  *            Hinglish needed more and was cut off. Only the tokens actually written are billed, so a higher limit
  *            costs nothing by itself; a reply that is still cut off falls back to the FAQ's own answer, see answer.ts.)
+ *   thinking = off (24 Dec 2026). Claude Haiku 5.5 thinks by default, thinking is billed as output and counts
+ *            toward max_tokens. Staging, 22–24 Dec 2026, 17 AI replies: 6 cost 300–700 output tokens although
+ *            the text they needed was at most about 120 tokens (the other 11 cost 15–152), and 2 of those used
+ *            the whole limit, had no text left and became "could not answer". Picking one FAQ out of a list does
+ *            not need it. The API only accepts "disabled" at effort high or below, so the request sets no effort
+ *            (the model's default is medium).
  * The old bot made two calls per question (pick a FAQ, then rewrite it) and carried long examples with fee
  * numbers in the prompt. Here: one call, no examples, no fee numbers in the rules.
  *
@@ -19,6 +25,8 @@ import { VED_TEXT_MAX } from "./text";
 
 export const VED_MODEL = "claude-haiku-5-5";
 export const VED_MAX_TOKENS = 700;
+/** No thinking: see "thinking" in the token plan above. */
+export const VED_THINKING = { type: "disabled" } as const;
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 export const ANTHROPIC_VERSION = "2023-06-01";
 
@@ -81,6 +89,7 @@ export function buildAiRequest(faq: FaqMap, history: Turn[], question: string) {
   return {
     model: VED_MODEL,
     max_tokens: VED_MAX_TOKENS,
+    thinking: VED_THINKING,
     system: [
       { type: "text" as const, text: VED_RULES },
       { type: "text" as const, text: faqBlock(faq), cache_control: { type: "ephemeral" as const } },

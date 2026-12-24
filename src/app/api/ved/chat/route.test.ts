@@ -46,7 +46,7 @@ function req(body: unknown, headers: Record<string, string | null> = {}) {
 const ai = (obj: unknown, extra: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj) }], stop_reason: "end_turn", usage: USAGE, ...extra }), { status: 200 });
 const began = (over: Record<string, unknown> = {}) => ({ data: { ok: true, code: "OK", session_id: "sess-1", message_id: 11, kind: "question", text: "What is VSAT?", history: [], free: true, ...over }, error: null });
-const aiBody = () => JSON.parse(m.fetch.mock.calls[0][1].body as string) as { model: string; max_tokens: number; system: { text: string; cache_control?: unknown }[]; messages: { role: string; content: string }[] };
+const aiBody = () => JSON.parse(m.fetch.mock.calls[0][1].body as string) as { model: string; max_tokens: number; thinking?: unknown; system: { text: string; cache_control?: unknown }[]; messages: { role: string; content: string }[] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -87,6 +87,7 @@ describe("full flow · a visitor's first question", () => {
     const body = aiBody();
     expect(body.model).toBe("claude-haiku-5-5");
     expect(body.max_tokens).toBe(700);
+    expect(body.thinking).toEqual({ type: "disabled" }); // the request that really leaves the server asks for no thinking
     expect(body.system[1].cache_control).toEqual({ type: "ephemeral" });
     expect(body.system[1].text).toContain("[FAQ-001] Q: What is VSAT?");
     expect(body.messages).toEqual([{ role: "user", content: "<student_message>\nWhat is VSAT?\n</student_message>" }]);
@@ -285,6 +286,24 @@ describe("the AI is not trusted", () => {
     expect(j).toMatchObject({ ok: false, code: "AI_ERROR", kind: "error", actions: [{ type: "counsellor" }] });
     expect(j.reply).not.toContain("I think");
     expect(m.finish).toHaveBeenCalledWith({ message_id: 11, kind: "error", text: j.reply, model: "claude-haiku-5-5", usage: DB_USAGE });
+  });
+  it("a thinking block is never shown; a reply that is only thinking is an error, not a blank answer", async () => {
+    // Staging, 24 Dec 2026 (before thinking was switched off): one reply used all 700 tokens on thinking and had no text.
+    const blocks = (content: unknown[], stop = "end_turn") => new Response(JSON.stringify({ content, stop_reason: stop, usage: USAGE }), { status: 200 });
+    m.fetch.mockResolvedValue(blocks([
+      { type: "thinking", thinking: "the student asks about VSAT, FAQ-001 fits" },
+      { type: "text", text: '{"faq_id":"FAQ-001","answer":"VSAT is Vedam\'s entrance test."}' },
+    ]));
+    const shown = await (await POST(req({ text: "What is VSAT?" }))).json();
+    expect(shown.reply).toBe("VSAT is Vedam's entrance test.");
+    expect(JSON.stringify(shown)).not.toContain("FAQ-001 fits");
+
+    m.fetch.mockResolvedValue(blocks([{ type: "thinking", thinking: "long reasoning that used every token" }], "max_tokens"));
+    const res = await POST(req({ text: "What is VSAT?" }));
+    expect(res.status).toBe(502);
+    const j = await res.json();
+    expect(j).toMatchObject({ ok: false, code: "AI_ERROR", kind: "error" });
+    expect(JSON.stringify(j)).not.toContain("long reasoning");
   });
 });
 

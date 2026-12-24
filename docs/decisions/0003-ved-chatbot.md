@@ -124,7 +124,7 @@ below touch them. All functions: `SECURITY DEFINER`, `set search_path to ''`.
 | Any visitor IP | 60 requests per hour | route (`allowIp` → `pp_rate_hit`) |
 | Abuse | 3 strikes → 10-minute cool-down | DB |
 | AI spend | `ved_daily_ai_calls` AI answers per India day (3000); over it → counsellor card. Fees links still work. | DB |
-| AI call | timeout 15 s, `max_tokens` 350, no thinking | route |
+| AI call | timeout 15 s, `max_tokens` 700 (350 until 22 Dec 2026), thinking off (set in the request since 24 Dec 2026, see below) | route |
 
 ## AI prompt (kept short to cut tokens)
 
@@ -257,6 +257,34 @@ Two bugs found and fixed (branch `fix/ved-truncated-reply-admin-theme`):
 Numbers to redo: the cached part of each call is 5,627 tokens (the plan assumed about 3,950), so the cost estimate in
 this document is too low. Left for later: the account card with a real OTP, the cookie inside a frame on vedam.org,
 Import/Export CSV with a real file, phone width on staging, load test.
+
+## Thinking switched off; three missed abuse spellings added (owner's OK, 24 Dec 2026)
+
+**Thinking.** The plan said "no thinking", but the request never said so, and Claude Haiku 5.5 thinks by default.
+Thinking is billed as output and counts toward `max_tokens`. What the staging chats of 22–24 Dec 2026 show
+(17 AI replies, read from `ved_messages`):
+
+| | Thinking on (measured) |
+|---|---|
+| Output tokens per reply | median 106, mean 227, highest 700 |
+| Replies that cost 300–700 output tokens although the text they needed was at most about 120 tokens | 6 of 17 (the other 11 cost 15–152) |
+| Replies that used the whole limit, had no text left and became "could not answer" | 2 of 17 (one at the old 350 limit, one at 700) |
+| Seconds from the stored question to the stored reply | median 2.1, highest 6.1 (the four slowest, 3.7 to 6.1 s, are all among those six) |
+
+So raising the limit to 700 did not remove the cut-off error; it only made it rarer. Now `buildAiRequest` sends
+`thinking: {"type": "disabled"}` (`VED_THINKING` in `src/lib/ved/prompt.ts`). The API accepts this only at effort
+high or below, so the request sets no effort (the model's default is medium); a test fails if someone adds one.
+Picking one FAQ out of a list is the kind of task the model is built for without thinking.
+Alternatives not used: a lower effort level, which Anthropic's docs suggest trying first when the goal is only speed
+or cost (here the problem is the cut-off: at low effort the model can still think on a hard question, and that
+still counts toward the limit); a much higher `max_tokens` (pays for thinking that this task does not need).
+To check on staging after the deploy: ask the same questions again and compare the FAQ picked, output tokens and
+seconds with the table above. If the FAQ picks get worse, this change is reverted.
+
+**Abuse words.** "lodey", "bharwe" and "mf" got past the filter on staging and reached the AI. Added with their
+close spellings: `lodey, lodu, laudey, lawdey, lavdey, bharwe, bharve, mf, mfs, mfer, mfers`. Left out on purpose:
+"lode" (an English word and a common typo of "load") and "bharwa" / "bharva" (also the everyday word for "stuffed",
+as in bharwa paratha). Tests cover both lists.
 
 ## Ved acts out what is happening (owner's request, 22 Dec 2026)
 

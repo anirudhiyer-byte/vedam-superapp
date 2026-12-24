@@ -30,6 +30,14 @@ describe("hasAbuse · catches", () => {
     "Tell me about VSAT, you bastard",
   ];
   it.each(bad)("%s", (t) => expect(hasAbuse(t)).toBe(true));
+
+  // Staging, 22 Dec 2026: these three got past the filter and reached the AI (owner's OK to add them, 24 Dec 2026).
+  const missedOnStaging = [
+    "lodey", "abe lodey", "LODEY!!", "tu lodu hai", "lawdey", "laudey", "lavdey", "loddey",
+    "bharwe", "saale bharwe", "bharve", "Bharweee",
+    "mf", "you mf", "stupid mfs", "mfer", "MF bot",
+  ];
+  it.each(missedOnStaging)("missed on staging: %s", (t) => expect(hasAbuse(t)).toBe(true));
 });
 
 describe("hasAbuse · leaves clean messages alone", () => {
@@ -43,6 +51,14 @@ describe("hasAbuse · leaves clean messages alone", () => {
     "मुझे फीस के बारे में बताइए", "कक्षा 12 के बाद एडमिशन",
   ];
   it.each(clean)("%s", (t) => expect(hasAbuse(t)).toBe(false));
+
+  // Everyday words that sit next to the spellings added on 24 Dec 2026 and must stay clean.
+  const nearMisses = [
+    "Mess me bharwa paratha milta hai kya", // bharwa = stuffed (food); only the abusive plural forms are listed
+    "First year ka course load kitna hota hai", "A mother lode of projects", "study lode kitna hai", // lode / load
+    "M/F ratio kya hai", "m f ratio", "MFA ya MSc ke baad kya", "Is the campus near MFP park", "form me m ya f likhna hai",
+  ];
+  it.each(nearMisses)("near miss stays clean: %s", (t) => expect(hasAbuse(t)).toBe(false));
 
   it("non-strings are clean and never throw", () => {
     for (const v of [null, undefined, 42, {}, [], true]) expect(hasAbuse(v)).toBe(false);
