@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { awardedPct, counsellingPayload, type CounsellingFormInput } from "./counselling-form";
-import { adjustment, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share } from "./counselling-evaluation";
+import { adjustment, countText, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share } from "./counselling-evaluation";
 import { COUNSELLOR_FEEDBACK, FEEDBACK_LABEL, FEEDBACK_TITLE, feedbackMissing, finalPct, parseOverride } from "./counselling-form";
 
 const blank: CounsellingFormInput = { feedback: "", parentPresent: "", connected: "", heardFrom: "", remarks: "", adjust: "", adjustReason: "" };
@@ -76,6 +76,22 @@ describe("Counselling Evaluation formatting (0184)", () => {
     expect(adjustment({ calculated_pct: 30, awarded_pct: 28 })).toBe("−2");
     expect(adjustment({ calculated_pct: 30, awarded_pct: 30 })).toBe("");
     expect(adjustment({ calculated_pct: null, awarded_pct: 30 })).toBe("");
+  });
+});
+
+describe("Counselling Evaluation · the Enrolled card's number (0278)", () => {
+  it("a count shows as it is, zero included", () => {
+    expect(countText(3)).toBe("3");
+    expect(countText(0)).toBe("0");
+    expect(countText(1000)).toBe("1000");
+  });
+  it("no count (a database still on the old function, or after a rollback) shows a dash, never \"undefined\" or \"null\"", () => {
+    expect(countText(undefined)).toBe("—");
+    expect(countText(null)).toBe("—");
+  });
+  it("anything that is not a whole count is not shown as a number", () => {
+    for (const bad of [-1, 2.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) expect(countText(bad)).toBe("—");
+    for (const wrong of ["3", "", true, {}, []]) expect(countText(wrong as unknown as number)).toBe("—");
   });
 });
 
