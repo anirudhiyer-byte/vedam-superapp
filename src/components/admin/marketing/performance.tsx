@@ -286,10 +286,13 @@ function AdList({ rows }: { rows: PerfRow[] }) {
 // ═════════════════════════════════════ INFLUENCERS ═════════════════════════════════════
 
 type InflTab = "season" | "platform" | "campaign" | "compare" | "list";
+type InflPlatformPick = "YouTube" | "Instagram";
 
 export function InfluencerPerformance({ sb, meta }: { sb: Client; meta: Meta }) {
   const [f, setF] = useState<Filters>({ from: yearAgo(), to: "", campaign: "", live: "live" });
   const [tab, setTab] = useState<InflTab>("season");
+  // kept here, not inside InflPlatform: a filter change shows "Loading…" and remounts the tab, which used to put it back on YouTube
+  const [platform, setPlatform] = useState<InflPlatformPick>("YouTube");
   const { rows, err } = usePerf(sb, "influencers", { from: f.from, to: f.to, campaign_ids: f.campaign ? [f.campaign] : null, live: f.live });
   const perCamp = !!f.campaign;
   return (
@@ -301,7 +304,7 @@ export function InfluencerPerformance({ sb, meta }: { sb: Client; meta: Meta }) 
       {tab === "campaign" ? <InflCampaigns sb={sb} meta={meta} f={f} /> : tab === "compare" ? <InflCompare sb={sb} meta={meta} f={f} /> : rows === null ? <p className="mk-mid">Loading…</p> : (
         <>
           {tab === "season" && <InflSeason rows={rows} />}
-          {tab === "platform" && <InflPlatform rows={rows} />}
+          {tab === "platform" && <InflPlatform rows={rows} p={platform} setP={setPlatform} />}
           {tab === "list" && <InflList rows={rows} />}
         </>
       )}
@@ -382,8 +385,7 @@ function InflSeason({ rows }: { rows: PerfRow[] }) {
   );
 }
 
-function InflPlatform({ rows }: { rows: PerfRow[] }) {
-  const [p, setP] = useState<"YouTube" | "Instagram">("YouTube");
+function InflPlatform({ rows, p, setP }: { rows: PerfRow[]; p: InflPlatformPick; setP: (p: InflPlatformPick) => void }) {
   const sub = rows.filter((r) => (p === "YouTube" ? isYouTube(r.platform) : !isYouTube(r.platform)));
   return (
     <>
