@@ -96,12 +96,12 @@ const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Nu
 export const ratio = (a: number, b: number): number | null => (b > 0 ? a / b : null);
 
 export type Metrics = { spend: number; leads: number; payments: number; enrollments: number; views: number;
-  cpl: number | null; cpp: number | null; l2p: number | null; v2l: number | null; p2e: number | null };
+  cpl: number | null; cpv: number | null; cpp: number | null; l2p: number | null; v2l: number | null; p2e: number | null };
 
 export function metrics(spend: number, leads: number, payments: number, enrollments: number, views = 0): Metrics {
   return {
     spend, leads, payments, enrollments, views,
-    cpl: ratio(spend, leads), cpp: ratio(spend, payments),
+    cpl: ratio(spend, leads), cpv: ratio(spend, views), cpp: ratio(spend, payments),
     l2p: leads > 0 ? (payments / leads) * 100 : null,
     v2l: views > 0 ? (leads / views) * 100 : null,
     p2e: payments > 0 ? (enrollments / payments) * 100 : null,
@@ -530,6 +530,9 @@ export function errorText(raw: string | null | undefined, labelOf: (key: string)
 
 export const fmtInt = (v: number | null | undefined) => (v == null || !Number.isFinite(Number(v)) ? "—" : Math.round(Number(v)).toLocaleString("en-IN"));
 export const fmtInr = (v: number | null | undefined) => (v == null || !Number.isFinite(Number(v)) ? "—" : `₹${Math.round(Number(v)).toLocaleString("en-IN")}`);
+/** ₹ with always 2 decimals (₹0.47), for cost per view: fmtInr would round it to ₹0. Same rule as fmtInr2 in telegram.ts. */
+export const fmtInr2 = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(Number(v)) ? "—" : `₹${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const fmtPct = (v: number | null | undefined, dp = 1) => (v == null || !Number.isFinite(v) ? "—" : `${v.toFixed(dp).replace(/\.0+$/, "")}%`);
 /** 4,30,44,767 → "4.30Cr"; 15,02,000 → "15.02L"; small numbers in full. */
 export function fmtCompact(v: number | null | undefined): string {

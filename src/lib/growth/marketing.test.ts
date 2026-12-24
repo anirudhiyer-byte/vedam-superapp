@@ -4,6 +4,7 @@ import {
   aliasesByRow, labelIndexes, lastDays, lowestCpp, parseAliasInput, parseAmount, shareBar, unmatchedTotals, matchesTerms, metrics, mondayOf, splitTerms, timingParts, totals, youTubeId,
   type AdRow, type CustomColumn, type PerfRow, type PostRow,
 } from "./marketing";
+import { fmtInr, fmtInr2 } from "./marketing";
 
 const perf = (o: Partial<PerfRow>): PerfRow => ({
   id: "r", utm_key: null, campaign_id: null, campaign: null, cost: 0, platform: "Meta", live_date: null, label: "x",
@@ -259,5 +260,54 @@ describe("extra UTM keys + unmatched leads (0216)", () => {
     expect(errorText("ALIAS_IS_ROW_KEY")).toMatch(/UTM link of another row/);
     expect(errorText("ALIAS_TOO_MANY")).toMatch(/at most 5/);
     expect(errorText("BAD_VALUE: keys")).toBe("Extra UTM keys has a value that is not allowed.");
+  });
+});
+
+// ───────────────────────────── CPV + CPL on the influencer funnel card ─────────────────────────────
+describe("CPV and CPL (influencer funnel card)", () => {
+  it("CPV = spend ÷ views, CPL = spend ÷ leads, CPP unchanged", () => {
+    const m = metrics(249000, 262, 12, 0, 17300);
+    expect(m.cpv).toBeCloseTo(14.393, 3);
+    expect(m.cpl).toBeCloseTo(950.38, 2);
+    expect(m.cpp).toBe(20750);
+  });
+  it("no views → CPV is null (shown as —); no spend → CPV 0; views default to 0", () => {
+    expect(metrics(249000, 262, 12, 0, 0).cpv).toBeNull();
+    expect(metrics(249000, 262, 12, 0).cpv).toBeNull();
+    expect(metrics(0, 0, 0, 0, 500).cpv).toBe(0);
+    expect(metrics(0, 0, 0, 0, 0)).toMatchObject({ cpv: null, cpl: null, cpp: null });
+  });
+  it("fmtInr2: ₹ with 2 decimals, Indian grouping, — for nothing", () => {
+    expect(fmtInr2(0.47)).toBe("₹0.47");
+    expect(fmtInr2(14.393)).toBe("₹14.39");
+    expect(fmtInr2(14.396)).toBe("₹14.40");
+    expect(fmtInr2(950)).toBe("₹950.00");
+    expect(fmtInr2(123456.5)).toBe("₹1,23,456.50");
+    expect(fmtInr2(0)).toBe("₹0.00");
+    expect(fmtInr2(null)).toBe("—");
+    expect(fmtInr2(undefined)).toBe("—");
+    expect(fmtInr2(Number.NaN)).toBe("—");
+    expect(fmtInr2(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+  it("fmtInr is not changed: it still rounds to whole rupees", () => {
+    expect(fmtInr(0.47)).toBe("₹0");
+    expect(fmtInr(950.38)).toBe("₹950");
+    expect(fmtInr(null)).toBe("—");
+  });
+  it("totals(): a Planned post's cost is not in CPV or CPL; a Live post dated after today is not either", () => {
+    const rows = [
+      perf({ id: "live", influencer_id: "i1", status: "Live", live_date: "2026-12-01", cost: 1000, views: 100, leads: 4 }),
+      perf({ id: "planned", influencer_id: "i2", status: "Planned", live_date: "2026-12-05", cost: 5000, views: 0, leads: 0 }),
+      perf({ id: "future", influencer_id: "i3", status: "Live", live_date: "2026-12-25", cost: 7000, views: 0, leads: 0 }),
+    ];
+    const m = totals(rows, "2026-12-20");
+    expect(m).toMatchObject({ spend: 1000, views: 100, leads: 4, cpv: 10, cpl: 250 });
+    // CPV uses the same spend as the card's "Total cost"
+    expect(m.cpv).toBe(m.spend / m.views);
+  });
+  it("totals(): nothing to show → CPV and CPL are null", () => {
+    expect(totals([], "2026-12-20")).toMatchObject({ spend: 0, views: 0, cpv: null, cpl: null });
+    const noViews = totals([perf({ id: "a", influencer_id: "i1", status: "Live", live_date: "2026-12-01", cost: 1000, views: null, leads: 0 })], "2026-12-20");
+    expect(noViews).toMatchObject({ spend: 1000, cpv: null, cpl: null });
   });
 });
