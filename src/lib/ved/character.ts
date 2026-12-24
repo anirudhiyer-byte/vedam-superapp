@@ -17,19 +17,35 @@ export type Reaction = "giggle" | "dizzy";
 export const HELLO_MS = 2800;
 export const SETTLE_MS = 6000;
 
-/** While nothing happens Ved rests, codes for a bit, rests, has a coffee, and starts again. */
-const IDLE_PLAN: readonly { until: number; act: IdleAct }[] = [
-  { until: 7000, act: "rest" },
-  { until: 12000, act: "code" },
-  { until: 19000, act: "rest" },
-  { until: 24000, act: "coffee" },
-];
-export const IDLE_CYCLE_MS = 24000;
+/**
+ * While nothing happens Ved rests a moment, has a coffee, rests, codes for a bit, rests, has a coffee, and so on.
+ *
+ * `turn` = how many idle acts he has already done. When something interrupts him (a keystroke, a question) the next
+ * quiet moment goes on with the OTHER act instead of starting from the top.
+ * Why (measured on the chat page, 22 Dec 2026): the first plan was rest 7s, code, rest 7s, coffee, and every interruption
+ * started it again. Coffee came after 19 quiet seconds at the earliest, and a student who touched a key every 16 seconds
+ * saw him code three times in 48 seconds and never have a coffee.
+ */
+export const IDLE_FIRST_REST_MS = 2500;
+export const IDLE_ACT_MS = 5000;
+export const IDLE_REST_MS = 4000;
+/** An act counts as done once it has been on screen this long; a shorter glimpse does not use up his turn. */
+export const IDLE_SEEN_MS = 1500;
+const IDLE_ORDER: readonly Exclude<IdleAct, "rest">[] = ["coffee", "code"];
+const IDLE_SLOT_MS = IDLE_ACT_MS + IDLE_REST_MS;
+const quiet = (elapsedMs: number) => (Number.isFinite(elapsedMs) ? elapsedMs - IDLE_FIRST_REST_MS : -1);
 
-export function idleActAt(elapsedMs: number): IdleAct {
-  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return "rest";
-  const t = elapsedMs % IDLE_CYCLE_MS;
-  return (IDLE_PLAN.find((p) => t < p.until) ?? IDLE_PLAN[0]).act;
+export function idleActAt(elapsedMs: number, turn = 0): IdleAct {
+  const t = quiet(elapsedMs);
+  if (t < 0 || t % IDLE_SLOT_MS >= IDLE_ACT_MS) return "rest";
+  const done = Number.isInteger(turn) && turn > 0 ? turn : 0;
+  return IDLE_ORDER[(Math.floor(t / IDLE_SLOT_MS) + done) % IDLE_ORDER.length];
+}
+
+/** How many idle acts were on screen long enough to count, after `elapsedMs` of quiet. Add it to `turn` when the quiet ends. */
+export function idleActsSeen(elapsedMs: number): number {
+  const t = quiet(elapsedMs) - IDLE_SEEN_MS;
+  return t < 0 ? 0 : Math.floor(t / IDLE_SLOT_MS) + 1;
 }
 
 /** One touch makes him giggle; DIZZY_POKES touches inside POKE_WINDOW_MS make him dizzy. */

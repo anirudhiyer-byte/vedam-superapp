@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIZZY_MS, DIZZY_POKES, GIGGLE_MS, IDLE_CYCLE_MS, POKE_WINDOW_MS, idleActAt, registerPoke, sceneFor, stageMood, stageSize } from "./character";
+import { DIZZY_MS, DIZZY_POKES, GIGGLE_MS, IDLE_ACT_MS, IDLE_FIRST_REST_MS, IDLE_REST_MS, IDLE_SEEN_MS, POKE_WINDOW_MS, idleActAt, idleActsSeen, registerPoke, sceneFor, stageMood, stageSize, type IdleAct } from "./character";
 import type { VedMood } from "./ui";
 
 describe("stageMood · what is happening in the chat window", () => {
@@ -47,15 +47,77 @@ describe("sceneFor · what is drawn", () => {
   });
 });
 
-describe("idleActAt · rest, code, rest, coffee, again", () => {
-  it("follows the plan and repeats", () => {
-    expect([0, 6999, 7000, 11999, 12000, 18999, 19000, 23999].map(idleActAt)).toEqual(["rest", "rest", "code", "code", "rest", "rest", "coffee", "coffee"]);
-    expect(idleActAt(IDLE_CYCLE_MS)).toBe("rest");
-    expect(idleActAt(IDLE_CYCLE_MS + 8000)).toBe("code");
-    expect(idleActAt(5 * IDLE_CYCLE_MS + 20000)).toBe("coffee");
+describe("idleActAt · a moment of rest, coffee, rest, code, rest, coffee…", () => {
+  const SLOT = IDLE_ACT_MS + IDLE_REST_MS;
+  it("coffee comes first, soon: he is not left standing for long", () => {
+    expect(idleActAt(0)).toBe("rest");
+    expect(idleActAt(IDLE_FIRST_REST_MS - 1)).toBe("rest");
+    expect(idleActAt(IDLE_FIRST_REST_MS)).toBe("coffee");
+    expect(IDLE_FIRST_REST_MS).toBeLessThanOrEqual(3000);
   });
-  it("starts with a rest and never breaks on a bad clock", () => {
-    for (const t of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(idleActAt(t)).toBe("rest");
+  it("follows the plan and keeps alternating", () => {
+    const at = (ms: number) => idleActAt(IDLE_FIRST_REST_MS + ms);
+    expect([0, IDLE_ACT_MS - 1, IDLE_ACT_MS, SLOT - 1, SLOT, SLOT + IDLE_ACT_MS - 1, SLOT + IDLE_ACT_MS, 2 * SLOT, 3 * SLOT, 40 * SLOT, 41 * SLOT].map(at))
+      .toEqual(["coffee", "coffee", "rest", "rest", "code", "code", "rest", "coffee", "code", "coffee", "code"]);
+  });
+  it("turn: after an interruption he goes on with the other act", () => {
+    expect(idleActAt(IDLE_FIRST_REST_MS, 0)).toBe("coffee");
+    expect(idleActAt(IDLE_FIRST_REST_MS, 1)).toBe("code");
+    expect(idleActAt(IDLE_FIRST_REST_MS, 2)).toBe("coffee");
+    expect(idleActAt(IDLE_FIRST_REST_MS + SLOT, 1)).toBe("coffee");
+  });
+  it("a bad clock or a bad turn never breaks it", () => {
+    for (const t of [-1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) expect(idleActAt(t)).toBe("rest");
+    for (const turn of [-3, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) expect(idleActAt(IDLE_FIRST_REST_MS, turn)).toBe("coffee");
+  });
+});
+
+describe("idleActsSeen · which acts count as done", () => {
+  const SLOT = IDLE_ACT_MS + IDLE_REST_MS;
+  it("an act counts once it was on screen long enough; a glimpse does not use up his turn", () => {
+    expect(idleActsSeen(0)).toBe(0);
+    expect(idleActsSeen(IDLE_FIRST_REST_MS + IDLE_SEEN_MS - 1)).toBe(0);
+    expect(idleActsSeen(IDLE_FIRST_REST_MS + IDLE_SEEN_MS)).toBe(1);
+    expect(idleActsSeen(IDLE_FIRST_REST_MS + SLOT + IDLE_SEEN_MS - 1)).toBe(1);
+    expect(idleActsSeen(IDLE_FIRST_REST_MS + SLOT + IDLE_SEEN_MS)).toBe(2);
+    for (const t of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(idleActsSeen(t)).toBe(0);
+  });
+});
+
+describe("idle acts as a student really sees them (the same bookkeeping as the component)", () => {
+  /** Quiet periods of the given lengths, one after the other; returns what he was seen doing, in order. */
+  function watchQuietPeriods(lengthsMs: number[]): IdleAct[] {
+    const seen: IdleAct[] = [];
+    let turn = 0;
+    for (const len of lengthsMs) {
+      let last: IdleAct = "rest";
+      let since = 0;
+      for (let t = 0; t <= len; t += 250) {
+        const act = idleActAt(t, turn);
+        if (act !== last) { last = act; since = t; }
+        if (act !== "rest" && t - since === IDLE_SEEN_MS) seen.push(act);
+      }
+      turn += idleActsSeen(len);
+    }
+    return seen;
+  }
+  it("page left open: coffee within 6 seconds, then code, then coffee", () => {
+    expect(watchQuietPeriods([32000])).toEqual(["coffee", "code", "coffee", "code"]);
+    expect(watchQuietPeriods([6000])).toEqual(["coffee"]);
+  });
+  it("found on staging: a keystroke every 10 to 16 seconds must not starve the coffee", () => {
+    // the first plan gave code, code, code here and never coffee
+    expect(watchQuietPeriods([10000, 10000, 10000])).toEqual(["coffee", "code", "coffee"]);
+    const seen = watchQuietPeriods([16000, 16000, 16000]);
+    expect(seen.filter((a) => a === "coffee").length).toBeGreaterThanOrEqual(2);
+    expect(seen.filter((a) => a === "code").length).toBeGreaterThanOrEqual(2);
+  });
+  it("very short quiet moments: nothing starts, and his turn is not used up", () => {
+    expect(watchQuietPeriods([2000, 2000, 2000, 2000])).toEqual([]);
+    // two glimpses of coffee (0.5 s each) do not count, so the next real quiet moment still starts with coffee;
+    // code starts 11.5 s into a quiet moment (2.5 rest + 5 coffee + 4 rest)
+    expect(watchQuietPeriods([3000, 3000, 9000])).toEqual(["coffee"]);
+    expect(watchQuietPeriods([3000, 3000, 13500])).toEqual(["coffee", "code"]);
   });
 });
 

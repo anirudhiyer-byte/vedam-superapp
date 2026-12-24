@@ -162,7 +162,8 @@ below touch them. All functions: `SECURITY DEFINER`, `set search_path to ''`.
 - `/ved` page (Vedam One, Next.js): header with the animated Ved character (SVG, respects
   `prefers-reduced-motion`), welcome + 3 suggestion chips, message list, typing dots, input; states for loading,
   empty, error with retry, limit, cool-down, bot switched off. Works at 375 px. Brand: Outfit, Vedam Orange
-  `#F97D03`, Electric Violet `#8A18FF`, Vedam Violet `#2B135C`.
+  `#F97D03`, Electric Violet `#8A18FF`, Vedam Violet `#2B135C`. Behind Ved and the messages: a sky for the season in
+  India, and Ved dressed for it (24 Dec 2026, see "The season behind the chat, and what Ved wears").
 - Account card on the second question (D2, D3): name, phone, Turnstile, OTP (same steps as Talk to a Counsellor,
   without email). After verify: `/api/vsat/lead` (`lead_source = ved_chatbot`), then `/api/ved/chat` with
   `{resume: true}`: the same chat window joins the student and the waiting question is answered automatically.
@@ -192,6 +193,11 @@ stub for the load test only.
 - **Unit (vitest, `src/lib/ved/**`):** abusive filter (normal, look-alike letters, Hinglish, Devanagari, clean
   words that contain bad substrings), fees intent, FAQ CSV parsing (empty rows, quotes, missing answers), AI
   answer parsing (bad JSON, unknown `faq_id`, `NONE`, cut-off answer), prompt builder (no fee numbers).
+  Season sky and wear (`season.test.ts`, `season-css.test.ts`, `season-wear.test.ts`): month → season with the
+  India-midnight edges, the test switch refused on production, pieces the same every time, the physics (depth, one
+  wind, steady falls, pendulum leaves, level juice, hand on the umbrella, drips that miss him), welcome-line contrast
+  on every colour of every sky, only transform / opacity animated, reduced motion, no animation that starts a new
+  round too often.
 - **Route tests:** CSRF, wrong content type, oversized body, unknown keys, AI down, AI timeout, budget hit.
 - **DB tests (`supabase/tests/ved_chatbot.test.sql`, staging):** free-question gate, claim, limits, cool-down,
   another user's session refused, anon / public refused, clean-up, rollback (down → compare → up).
@@ -260,7 +266,7 @@ animation, and for Ved to react like a person. Built in the same inline SVG, CSS
 | When | What Ved does |
 |---|---|
 | The chat opens | waves |
-| Nothing is happening | floats and blinks; now and then codes on his laptop or has a coffee (Vedam mug) |
+| Nothing is happening | floats and blinks; after 2.5 s has a coffee (Vedam mug), rests 4 s, codes on his laptop, rests, coffee again… |
 | The student is typing | head tilts, eyes follow the typing |
 | A question was asked, waiting for the answer | laptop out, types fast, eyes scan, a search card, antenna becomes an idea light |
 | Answer found | smiles, hops, points at an answer card |
@@ -273,8 +279,112 @@ animation, and for Ved to react like a person. Built in the same inline SVG, CSS
 - Ved stays visible after the first question, in a strip above the messages. Its size follows the window height; in a
   panel shorter than 440px the strip is hidden and only the small head in the header reacts.
 - Reduced motion: nothing moves and idle acts do not start; the pose of each scene is still shown.
+- Idle plan changed on 22 Dec 2026 after the owner asked why Ved never had his coffee. Measured on the chat page: the
+  first plan (rest 7 s, code, rest 7 s, coffee; started again on every interruption) gave coffee after 22 to 25 quiet
+  seconds at the earliest, and with one keystroke every 16 s he coded three times in 48 s and never had a coffee. Now
+  coffee comes first, 2.5 s into a quiet moment, and he remembers his turn: after an interruption he goes on with the
+  other act. An act counts as done once it was on screen 1.5 s (`idleActAt`, `idleActsSeen`).
 - Arms are straight lines, so "arms crossed" is not possible; a raised arm stays 55° to 95° from rest so the head
   does not hide it.
+- He holds the mug by its handle (owner's remark after the coffee change): the handle is a loop on the side of the mug
+  that faces him, bigger than his fist, and his hand is drawn on top of its outer part, so the loop shows above and
+  below the fist. Judged by eye on screenshots; there is no automated test for the grip.
+
+## The season behind the chat, and what Ved wears (owner's requests, 24 Dec 2026)
+
+The owner asked for a background that changes with the season, then (same day, after seeing the first version) for
+it to look real instead of like a cartoon, to follow real physics, and for Ved to dress for the weather.
+It is a sky behind Ved and the messages, between the header and the input box. Same build rules as the character:
+CSS and SVG only, no library, no image, no video.
+
+| Season | Months (India) | The sky | Ved |
+|---|---|---|---|
+| Winter | December, January, February | overcast slate-blue sky, snow at three depths, drifting fog, a soft bank of snow | cream knitted sweater with the Vedam mark, violet muffler whose ends fly in the wind, orange mittens |
+| Summer | March, April, May | clear blue sky, the sun as a soft glare in the corner, slow soft clouds, dust rising in the sunlight | sunglasses; a cold juice with a straw instead of the coffee |
+| Monsoon | June, July, August, September | heavy cloud, rain at three depths whose angle changes with the gusts, splashes and mist on the ground | an orange umbrella in his left hand, leaning into the rain, dripping from its low end |
+| Autumn | October, November | late-afternoon sky with a low warm glow and thin high cloud, leaves that swing or tumble down, a few on the ground | a fallen leaf on his head (not asked for by the owner; chosen so autumn is not left bare) |
+
+What makes it look real (each one is checked by a test):
+
+- **Depth.** Every piece in the air has a depth. A nearer piece is bigger, crosses the screen faster, is stronger
+  and is drawn slightly out of focus; most pieces are far away. Before, size and speed had nothing to do with each
+  other.
+- **One wind per scene.** Snow, leaves, cloud, fog and the muffler all go the same way (right); the rain, the storm
+  cloud and the lean of the umbrella go the other way (the rain comes from the right). A gust moves all the air at
+  once. Clouds and fog flow steadily in one direction; they never swing back and forth.
+- **Gravity and drag.** Things fall at a steady speed along the slant the wind gives them. Rain is one sheet: every
+  drop is parallel and the whole sheet's lean changes between 7° and 12°. Rain crosses the sky more than six times
+  faster than snow or leaves. A leaf swings like a pendulum (fast through the middle, slow at the ends, tilted into
+  the slide) or tumbles over and over. A drip from the umbrella speeds up as it falls. Warm dust rises.
+- **Light.** The sun is a glare with a halo, not a disc with turning rays. Clouds, fog and near pieces are blurred;
+  nothing is drawn with an outline (except the thin ring of a splash).
+- **Ved's things obey the same world.** His left hand is exactly on the umbrella's handle (the arm's turn and the
+  umbrella's place are tied by a test), the umbrella's top is over the middle of his head, its low end stays outside
+  his ear so the water misses him, and that hand stays on the handle in every scene: he waves, types and shrugs with
+  his right hand only. When he tips the glass, the juice turns back by the same angle, so its surface stays level.
+  The muffler's ends never hang still: they fly to the right like the snow, the lower half a little late.
+
+Decisions:
+
+- **The season follows the date in India (IST), decided on the server** (`src/app/ved/page.tsx` → `seasonAt`), not the
+  visitor's own clock and not real weather. Everybody sees the same sky, there is no network call, no location is
+  needed, and the server and the browser always draw the same HTML. A chat left open over the last midnight of a
+  season keeps its sky until the page is opened again.
+- **Decoration only.** Hidden from screen readers, never takes a click or a tap, sits behind the content and does not
+  scroll. Chat bubbles are solid, so the only text drawn straight on the sky is the welcome line. With a sky behind
+  them Ved's white bubbles get a light shadow, because fog or a white cloud would swallow their edge.
+- **Readable on every sky, proven by tests.** Contrast of the welcome line is 7:1 or more on the three colours of
+  every sky, and 4.5:1 or more (the rule for normal text) on **every single colour that appears in a season's CSS**,
+  drawn over any colour of that sky. So a new cloud, drop or leaf colour that would hurt reading fails the tests.
+- **Reduced motion:** nothing moves, in the sky or on Ved; the pieces in the air are not shown; the still sky, sun,
+  clouds, fog and what lies on the ground stay, and he still wears the season's things.
+- **Pieces come from a formula, not from random numbers** (`seasonPieces`: 40 snowflakes, 40 raindrops, 16 leaves,
+  12 specks of dust), so the server and the browser agree and a screenshot is the same every time.
+- **Monsoon:** Ved is drawn at 81% so the umbrella fits in the same box and never covers the header.
+- **Sweater colour:** cream, because the Vedam mark is orange and violet and both show on it (on violet the circle
+  is lost).
+- **Sunglasses:** tinted, not black, so his eyes and his acting still show.
+- **Test switch:** `/ved?season=winter|summer|monsoon|autumn` shows a season without waiting for the month. It is
+  ignored when `VERCEL_ENV` is `production` (same rule as the PeerPath sample data). Added for testing; not asked for
+  by the owner, easy to remove (`seasonFromParam`, one line in `page.tsx`).
+
+Measured, and what it changed (chat panel 392 × 560, local dev build on a slow test machine, idle welcome screen,
+10 s each; "page work" = style recalculations on the page's main thread per second / main-thread milliseconds per
+second; only the comparison counts):
+
+| | Winter | Summer | Monsoon | Autumn |
+|---|---|---|---|---|
+| Ved alone, no sky | 7 / 25 ms | 7 / 26 ms | 9 / 30 ms | 7 / 27 ms |
+| Very first sky (every piece its own short animation) | 34 / 182 ms | | 57 / 199 ms | |
+| Now: Ved in his season's things + the sky | 8 / 57 ms | 8 / 35 ms | 13 to 16 / 64 to 92 ms | 12 / 63 to 71 ms |
+
+Two things were learned by measuring, and both are guarded by tests:
+
+1. React listens for `animationiteration` on the whole page, so the browser wakes the page every time any CSS
+   animation starts a new round. 34 raindrops with rounds of about one second woke it almost every frame, although
+   the movement itself was done off the main thread. So a piece now crosses the sky many times inside one long run
+   of its animation (rain 40 times, snow 8, leaves 6) and jumps back to the top unseen (`step-end`); clouds cross
+   once in 5 to 7 minutes; no piece starts a new round more often than every 20 s.
+2. Each time the page wakes it pays for every running animation. When each snowflake had a second animation for its
+   swing, the winter sky cost 87 ms; with the swing made part of the flake's path (one animation per flake) it
+   costs 19 ms.
+
+Not measured on a real phone. The blurred layers (cloud, fog, near pieces) use more graphics memory than the first
+version; they are drawn once and then only moved.
+
+- Rules, colours, pieces, wear (pure, tested): `src/lib/ved/season.ts`. Sky CSS (pure, tested):
+  `src/lib/ved/season-css.ts`. Drawing: `src/components/ved/ved-season.tsx` (memo: typing in the chat does not draw
+  the sky again) and `ved-character.tsx` (`season` prop). `ved-chat.tsx` takes a `season` prop and passes it to
+  every Ved; no season → the plain background and his usual T-shirt, as before.
+- Alternatives not taken: real weather for the visitor's place (a network call per chat, needs location, can fail);
+  the visitor's own clock (server and browser could disagree → hydration error); random positions (same problem);
+  photos or video as the background (heavy, licences, hard to keep text readable); whole moving sheets of rain as
+  single big layers (few animations, but tens of megabytes of graphics memory on a phone); holding the umbrella on
+  a mount so both hands stay free (looked like a toy; a hand on the handle is what a person does).
+- Out of scope, not built: a separate spring; festival dress; anything in the database. Known and left as it is:
+  Ved's own older animations (float, blink, antenna glow) wake the page about 7 times a second for the same reason;
+  they could get the same long-run treatment later. On a wide desktop window the rain and snow are thinner than in
+  the chat panel, because the pieces are placed by percentage of the width.
 
 ## Still needed from the owner
 
