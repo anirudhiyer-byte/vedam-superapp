@@ -26,9 +26,10 @@ const VSAT_KEY = "vsat-couns-eval:vsat";
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const FEEDBACK_TONE: Record<string, string> = { likely: vx.tone.green, may_or_may_not: vx.tone.orange, unlikely: vx.tone.red };
 
+/** A headline card. The number sits at the bottom, so the numbers of a row stay level when one label takes two lines. */
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className={cx(vx.well, "px-3.5 py-2.5")} title={hint}>
+    <div className={cx(vx.well, "flex flex-col justify-between px-3.5 py-2.5")} title={hint}>
       <dt className="text-[12px] text-vx-faint">{label}</dt>
       <dd className="mt-0.5 text-[20px] font-semibold tabular-nums tracking-[-0.01em] text-vx-ink">{value}</dd>
     </div>
@@ -144,8 +145,8 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
           {/* ── headline numbers ── */}
           <RefreshShimmer on={shimmer.on} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ce-results">
             <h2 id="ce-results" className={cx(vx.h2, "mb-3")}>Counselling · {label}{where}</h2>
-            {/* 7 cards (0278): one row from 1440px, where the longest label ("Reached counselling") still fits on one line next to the menu; 4 + 3 below that */}
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 min-[1440px]:grid-cols-7">
+            {/* 7 cards (0278): one row from 1280px (owner's choice, 24 Dec 2026). Up to about 1400px the longest label ("Reached counselling") takes two lines there; 4 + 3 below 1280px */}
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
               <Tile label="Reached counselling" value={String(data.students)} hint="PI cleared and every stage after it, this attempt" />
               <Tile label="Chose online" value={String(data.mode.online)} />
               <Tile label="Chose offline" value={String(data.mode.offline)} />
