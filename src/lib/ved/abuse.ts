@@ -14,11 +14,15 @@
  * Trade-off: a new spelling is missed until it is added to the list. Mild words ("stupid", "idiot") and words with
  *   an everyday meaning in admissions ("bc" = backward class, "chut" = discount, "bkc" = a place) are left out on
  *   purpose: a wrongly blocked student is worse than a missed mild word.
+ *   Added on 24 Dec 2026 (missed on staging, owner's OK): "lodey", "bharwe", "mf" and their close spellings.
+ *   Left out with them on purpose: "lode" (an English word and a common typo of "load") and "bharwa" / "bharva"
+ *   (also the everyday word for "stuffed", as in bharwa paratha).
  */
 import { squeeze, words } from "./text";
 
 const ENGLISH = [
   "fuck", "fucks", "fucker", "fuckers", "fucked", "fucking", "fuckin", "fck", "fuk", "fuker", "motherfucker", "mofo",
+  "mf", "mfs", "mfer", "mfers",
   "shit", "shits", "shitty", "bullshit", "bitch", "bitches", "bastard", "bastards", "asshole", "assholes", "arsehole",
   "dick", "dickhead", "cock", "cocksucker", "cunt", "cunts", "pussy", "slut", "sluts", "whore", "whores", "wanker", "twat",
   "jackass", "dumbass", "retard", "retarded", "nigger", "niggers", "nigga", "faggot", "faggots",
@@ -29,7 +33,8 @@ const HINGLISH = [
   "madarchod", "maderchod", "madarchot", "madrchod", "motherchod", "behenchod", "bhenchod", "behnchod", "benchod", "bhanchod",
   "bhosdike", "bhosdiwale", "bhosdi", "bhosda", "bhosadike", "bsdk", "bkl", "mkc", "tmkc",
   "gandu", "gaandu", "gaand", "gand", "lund", "lauda", "laude", "lawda", "lawde", "lavda", "lavde", "loda",
-  "randi", "raand", "randwa", "bhadwa", "bhadwe", "bhadve", "bhadva", "harami", "haramzada", "haramzade", "haramkhor",
+  "lodey", "lodu", "laudey", "lawdey", "lavdey",
+  "randi", "raand", "randwa", "bhadwa", "bhadwe", "bhadve", "bhadva", "bharwe", "bharve", "harami", "haramzada", "haramzade", "haramkhor",
   "kamina", "kamine", "kutiya", "chinki", "jhaatu", "jhatu",
 ];
 
