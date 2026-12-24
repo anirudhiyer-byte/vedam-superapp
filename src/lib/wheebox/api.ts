@@ -99,16 +99,32 @@ export async function authenticate(loginId: string, clientRequestToken: string, 
   return (await postJson(buildAuthenticateUrl(c, loginId, clientRequestToken), c.accessToken)) as Record<string, unknown>;
 }
 
-/** Pull a result (encrypted hex response -> decrypted JSON). */
+/**
+ * Call the result API. The live server answers HTTP 415 without `Content-Type: application/json`.
+ * A body is plain JSON or AES-hex (seen live: success plain, errors hex) — both are read either way.
+ * A body we can't read keeps the HTTP status, so a refused call is never mistaken for "no result yet".
+ */
 export async function fetchResult(p: { domainName: string; testName: string; loginId: string; osr: string; dateOfExam: string }, creds?: Creds): Promise<unknown> {
   const c = creds ?? wheeboxCreds();
   if (!c) throw new Error("WHEEBOX_NOT_CONFIGURED");
-  const res = await fetch(buildResultUrl(c, p), { method: "POST", headers: { accessToken: c.accessToken } });
+  const res = await fetch(buildResultUrl(c, p), { method: "POST", headers: { accessToken: c.accessToken, "Content-Type": "application/json" } });
   const text = (await res.text()).trim();
-  if (!text) return { status: "error", raw: "" };
-  // Success responses are AES-hex; error responses are plain JSON.
+  const unreadable = { status: "error", raw: text, httpStatus: res.status };
+  if (!text) return unreadable;
   if (/^[0-9a-f]+$/i.test(text)) {
-    try { return JSON.parse(wheeboxDecrypt(text, c.privateKey)); } catch { return { status: "error", raw: text }; }
+    try { return JSON.parse(wheeboxDecrypt(text, c.privateKey)); } catch { return unreadable; }
   }
-  try { return JSON.parse(text); } catch { return { status: "error", raw: text }; }
+  try { return JSON.parse(text); } catch { return unreadable; }
+}
+
+/** The result format the admin pulls ask for: overall + section-wise (see docs/decisions/0004-wheebox-result-pull.md). */
+export const RESULT_PULL_FORMAT = "OS";
+
+/**
+ * Every attempt of one student on one test, for the admin "pull result" routes: format "OS" and a blank
+ * dateOfExam (blank = every attempt; a date only matches an attempt's exact end time). This is the call that was
+ * verified against the live account on 24 Dec 2026. Pick the attempts you need with resultAttempts() (./exam).
+ */
+export async function fetchAllResults(p: { domainName: string; testName: string; loginId: string }, creds?: Creds): Promise<unknown> {
+  return fetchResult({ ...p, osr: RESULT_PULL_FORMAT, dateOfExam: "" }, creds);
 }

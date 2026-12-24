@@ -31,6 +31,10 @@ All built under `{WHEEBOX_BASE_URL}`:
 - Verify (browser login): `/LOGIN-2/verifyWBToken.obj?compCode={companyCode}&token={token}`
 - Result: `/wheeboxApi/result/{companyCode}/{enc(domain)}/{enc(testName)}/{enc(loginId)}/{enc(osr)}/{enc(dateOfExam)}`
 
+Every call is a `POST` with the `accessToken` header and `Content-Type: application/json`. The result API answers
+HTTP 415 without the Content-Type (seen on the live account, 24 Dec 2026). The admin pulls send `OS` and a blank
+`dateOfExam` (= every attempt); see `docs/vsat/wheebox-exam-wiring.md` → "Pulling results".
+
 Candidate id = **Application No** (`VDM-…`), matching NPF's "Generate Client Candidate ID From: Application No".
 
 ## Encryption (verified correct)

@@ -187,6 +187,69 @@ export function studentMockResult(p: ParsedResult): Record<string, unknown> {
   return out;
 }
 
+// ── pulled results (admin "pull result" routes) ─────────────────────────────────────────────────
+
+/** One attempt in a Wheebox result: { OVERALL, SECTIONWISE, reportLink? } — the same shape the result callback sends. */
+export type WheeboxAttempt = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+const isErrorAnswer = (o: Record<string, unknown>): boolean =>
+  ["error", "fail", "failure"].includes(String(o.status ?? o.Status ?? "").toLowerCase());
+
+/** An attempt's end time, "YYYY-MM-DD HH:MM:SS" in IST ("" when Wheebox sent none). */
+const attemptEnd = (a: WheeboxAttempt): string => {
+  const v = isObj(a.OVERALL) ? a.OVERALL.test_end_time : null;
+  return typeof v === "string" ? v.trim() : "";
+};
+
+/**
+ * The submitted attempts in a result-API answer, oldest first.
+ * The API answers { status: "success", result: [ … ] } with one element per attempt; a student with no attempt still
+ * gets one element that only carries their details, which is not an attempt. `istDay` ("YYYY-MM-DD") keeps the
+ * attempts that ended on that day — two VSAT dates can share one Wheebox test (23 and 24 Dec 2026 both used 172202),
+ * so an attempt is matched to a date by its day. An attempt always has an OVERALL block with real result data;
+ * an error answer, an HTTP failure or junk has no attempts.
+ */
+export function resultAttempts(resp: unknown, istDay?: string | null): WheeboxAttempt[] {
+  if (!isObj(resp) || isErrorAnswer(resp)) return [];
+  const list: unknown[] = Array.isArray(resp.result) ? resp.result : [resp];
+  return list
+    .filter((x): x is WheeboxAttempt => isObj(x) && isObj(x.OVERALL) && hasResultData(parseWheeboxResult(x)))
+    .filter((a) => !istDay || attemptEnd(a).startsWith(istDay))
+    .sort((a, b) => attemptEnd(a).localeCompare(attemptEnd(b)));
+}
+
+/**
+ * The two rows to write for one pulled attempt: the admin-only ledger row and the application update — the same
+ * fields the callback writes. The stored payload is the attempt itself (OVERALL at the root), so everything that
+ * reads the ledger treats a pulled result exactly like a pushed one. Mock → student-visible mock fields;
+ * main VSAT → admin-only exam fields (never vps_score).
+ */
+export function pulledWrite(app: { application_id: string; lead_id: string | null }, testId: string, isMock: boolean, attempt: WheeboxAttempt):
+  { parsed: ParsedResult; ledger: Record<string, unknown>; appUpdate: Record<string, unknown> } {
+  const parsed = parseWheeboxResult(attempt);
+  const ledger = {
+    application_id: app.application_id, lead_id: app.lead_id, wheebox_test_id: testId, is_mock: isMock,
+    overall_result: parsed.overall, obtained_marks: parsed.obtainedMarks, max_marks: parsed.maxMarks,
+    percentile: parsed.percentile, sections: parsed.sections, raw: attempt,
+  };
+  const appUpdate = isMock
+    ? { mock_given: true, mock_result: studentMockResult(parsed), mock_percentile: parsed.percentile, mock_sections: parsed.sections }
+    : { exam_given: true, exam_overall: parsed.overall, exam_obtained_marks: parsed.obtainedMarks, exam_max_marks: parsed.maxMarks,
+        exam_percentile: parsed.percentile, exam_sections: parsed.sections };
+  return { parsed, ledger, appUpdate };
+}
+
+/** Why a pull stored nothing, for the admin: Wheebox refused the call, answered with an error, or there is no attempt yet. */
+export function pullFailure(resp: unknown): string {
+  if (!isObj(resp)) return "wheebox error";
+  if (typeof resp.httpStatus === "number") return `wheebox http ${resp.httpStatus}`;
+  if (!isErrorAnswer(resp)) return "no result yet";
+  const msg = isObj(resp.error) ? resp.error.errorMessage : (resp.message ?? resp.msg ?? resp.error);
+  return typeof msg === "string" && msg.trim() ? `wheebox: ${msg.trim().slice(0, 80)}` : "wheebox error";
+}
+
 /** The tests we know: every VSAT date's Wheebox test, and the mock test (vsat_exam_dates / vsat_exam_settings). */
 export type KnownTests = {
   exams: { testId: string | null; testName: string | null; domainName: string | null }[];
