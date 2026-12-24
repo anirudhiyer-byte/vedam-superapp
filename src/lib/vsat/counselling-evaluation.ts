@@ -2,7 +2,8 @@
  * VSAT Counselling Evaluation (0184, owner's review 24 Nov 2026): one VSAT at a time, what happened in counselling —
  * Online / Offline choice, booked sessions and their Status, the counsellor's "Likeliness to pay" (High / Medium / Low), the scholarship
  * given (formula % and awarded % after the counsellor's ±5) and the ARPU, i.e. the average fee a counselled student pays
- * after the scholarship, per campus and overall. Every number comes from vsat_counselling_analysis; this only names
+ * after the scholarship, per campus and overall. Enrolled (0278): how many of the students at counselling have paid the
+ * enrollment fee (their stage is Enrolled). Every number comes from vsat_counselling_analysis; this only names
  * and formats them.
  */
 import { FEEDBACK_LABEL, type CounsellorFeedback } from "./counselling-form";
@@ -18,6 +19,8 @@ export type CounsellingAnalysis = {
   booked: number;
   status: { done: number; no_show: number; rescheduled: number; not_marked: number };
   counselled: number;
+  /** 0278: students at stage Enrolled (the enrollment fee is paid). Not sent by a database still on the 0184 function. */
+  enrolled?: number;
   feedback: { likely: number; may_or_may_not: number; unlikely: number; not_given: number };
   scholarship: { avg_calculated: number | null; avg_awarded: number | null; max: number | null; min: number | null };
   campuses: { campus: CampusKey; fee: number | null; students: number; counselled: number; avg_awarded: number | null; arpu: number | null }[];
@@ -47,6 +50,11 @@ export type CounsellingStudent = {
 export const LIST_CAP = 1000;
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** A count for a tile: "3", "0". "—" when there is no whole number to show (e.g. the database does not send this count yet). */
+export function countText(v: number | null | undefined): string {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : "—";
+}
 
 /** ₹18,50,000 — whole rupees, Indian grouping; "—" when there is no number. */
 export function rupees(v: number | null | undefined): string {
