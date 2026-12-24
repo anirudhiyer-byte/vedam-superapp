@@ -8,9 +8,14 @@
  * stores it exactly like the callback does (mock → student-visible; main VSAT →
  * admin-only columns + ledger; never vps_score).
  *
- * The Wheebox result API keys the lookup by domain + test NAME + date. Those come
- * from env (WHEEBOX_DOMAIN_NAME / WHEEBOX_TEST_NAME) when set; otherwise the test
- * id is used as the test name — confirm against a real result sample on first use.
+ * The Wheebox result API keys the lookup by domain + test NAME. Those are stored per
+ * test (0165: the exam date row / the mock settings), else come from env
+ * (WHEEBOX_DOMAIN_NAME / WHEEBOX_TEST_NAME), else fall back to the company code / test id.
+ *
+ * We ask for every attempt (fetchAllResults). Main VSAT keeps the attempts that ended on the
+ * student's exam date (two dates can share one Wheebox test); the mock keeps them all. They are
+ * stored oldest first, as the callback would have delivered them: every attempt goes to the
+ * ledger and the application ends on the latest one (docs/decisions/0004-wheebox-result-pull.md).
  */
 import { NextResponse } from "next/server";
 import { createClient as createTokenClient } from "@supabase/supabase-js";
@@ -18,8 +23,8 @@ import { createClient as createCookieClient } from "@/lib/supabase/server";
 import { adminDb } from "@/lib/peerpath/meet-sync";
 import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-request";
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
-import { fetchResult } from "@/lib/wheebox/api";
-import { parseWheeboxResult, studentMockResult, isWheeboxOk, hasResultData } from "@/lib/wheebox/exam";
+import { fetchAllResults } from "@/lib/wheebox/api";
+import { resultAttempts, pulledWrite, pullFailure, type ParsedResult } from "@/lib/wheebox/exam";
 import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
@@ -56,13 +61,12 @@ export async function POST(req: Request) {
   const admin = adminDb();
   const { data: app } = await admin
     .from("application_manager")
-    .select("lead_id, application_id, wheebox_login_id, exam_date_id, mock_launched_at")
+    .select("lead_id, application_id, wheebox_login_id, exam_date_id")
     .eq("application_id", applicationId)
     .maybeSingle();
   if (!app?.application_id) return json({ ok: false, code: "NOT_FOUND" }, 404);
 
-  const { data: settings } = await admin.from("vsat_exam_settings").select("mock_test_id, mock_test_name, mock_domain_name, osr_format").eq("id", 1).maybeSingle();
-  const osr = (settings?.osr_format || "o").toString();
+  const { data: settings } = await admin.from("vsat_exam_settings").select("mock_test_id, mock_test_name, mock_domain_name").eq("id", 1).maybeSingle();
 
   // Resolve test id + exam date + the result-lookup names (Wheebox keys results by domain + test NAME).
   let testId: string | null = null;
@@ -72,8 +76,6 @@ export async function POST(req: Request) {
   if (kind === "mock") {
     testId = settings?.mock_test_id ? String(settings.mock_test_id) : null;
     tName = settings?.mock_test_name ?? null; dName = settings?.mock_domain_name ?? null;
-    // mock anchors to when the student took it, not today
-    if (app.mock_launched_at) examDate = new Date(app.mock_launched_at as string);
   } else if (app.exam_date_id) {
     const { data: d } = await admin.from("vsat_exam_dates").select("wheebox_test_id, test_name, domain_name, exam_date").eq("id", app.exam_date_id).maybeSingle();
     if (d?.wheebox_test_id) { testId = String(d.wheebox_test_id); if (d.exam_date) examDate = new Date(d.exam_date); tName = d.test_name ?? null; dName = d.domain_name ?? null; }
@@ -85,36 +87,18 @@ export async function POST(req: Request) {
   const testName = tName || process.env.WHEEBOX_TEST_NAME || testId;
 
   try {
-    const result = await fetchResult({ domainName, testName, loginId, osr, dateOfExam: ymd(examDate) }, creds);
-    const parsed = parseWheeboxResult(result);
-    // only store a REAL result — an error body / not-submitted-yet must not become a stored result
-    if (!isWheeboxOk(result) || !hasResultData(parsed)) return json({ ok: false, code: "NO_RESULT" }, 409);
+    const result = await fetchAllResults({ domainName, testName, loginId }, creds);
     const isMock = kind === "mock";
+    // only store REAL attempts — an error body / not-submitted-yet must not become a stored result
+    const attempts = resultAttempts(result, isMock ? null : ymd(examDate));
+    if (attempts.length === 0) return json({ ok: false, code: "NO_RESULT", reason: pullFailure(result) }, 409);
 
-    await admin.from("vsat_exam_results").insert({
-      application_id: app.application_id,
-      lead_id: app.lead_id,
-      wheebox_test_id: testId,
-      is_mock: isMock,
-      overall_result: parsed.overall,
-      obtained_marks: parsed.obtainedMarks,
-      max_marks: parsed.maxMarks,
-      percentile: parsed.percentile,
-      sections: parsed.sections,
-      raw: (result && typeof result === "object" ? result : { raw: String(result) }) as Record<string, unknown>,
-    });
-
-    if (isMock) {
-      await admin.from("application_manager").update({ mock_given: true, mock_result: studentMockResult(parsed), mock_percentile: parsed.percentile, mock_sections: parsed.sections }).eq("lead_id", app.lead_id);
-    } else {
-      await admin.from("application_manager").update({
-        exam_given: true,
-        exam_overall: parsed.overall,
-        exam_obtained_marks: parsed.obtainedMarks,
-        exam_max_marks: parsed.maxMarks,
-        exam_percentile: parsed.percentile,
-        exam_sections: parsed.sections,
-      }).eq("lead_id", app.lead_id);
+    let parsed: ParsedResult | null = null;
+    for (const attempt of attempts) {
+      const w = pulledWrite(app, testId, isMock, attempt);
+      await admin.from("vsat_exam_results").insert(w.ledger);
+      await admin.from("application_manager").update(w.appUpdate).eq("lead_id", app.lead_id);
+      parsed = w.parsed;
     }
 
     return json({ ok: true, parsed });

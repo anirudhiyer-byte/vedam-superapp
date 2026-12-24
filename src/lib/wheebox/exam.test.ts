@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractLaunchUrl, extractAuthToken, isWheeboxOk, parseWheeboxResult, studentMockResult, resultKind, type KnownTests } from "./exam";
+import { extractLaunchUrl, extractAuthToken, isWheeboxOk, parseWheeboxResult, studentMockResult, resultKind, resultAttempts, pulledWrite, pullFailure, type KnownTests } from "./exam";
 
 describe("extractLaunchUrl", () => {
   it("finds a direct url field", () => {
@@ -170,5 +170,123 @@ describe("questions and per-section attempts (live account payload shape)", () =
     const p = parseWheeboxResult({ OVERALL: { obtainMark: "3", maximumMark: "5" }, SECTIONWISE: [{ sectionName: "A", markObtainInSection: "3" }] });
     expect("questionsAttempted" in p || "sectionAttempts" in p).toBe(false);
     expect(Object.keys(studentMockResult(p))).toEqual(["Score", "Sections"]);
+  });
+});
+
+/**
+ * Pulled results. The result API answers { status: "success", result: [ … ] } with one element per attempt, in the
+ * same shape the result callback sends (shape seen on the live account, 24 Dec 2026; values here are made up).
+ */
+describe("pulled results: attempts in a result-API response", () => {
+  const attempt = (id: string, start: string, end: string, marks: string) => ({
+    OVERALL: {
+      "Test Id": "172202", test_start_time: start, test_end_time: end, registration_num: "", comp_code: "1553000",
+      totalQuestionAttempted: 50, domainName: "Vsat Dec", percentage: String(Number(marks) / 2), name: "student",
+      correctAttempt: "44", leftBlank: "0", maximumMark: "200.0", obtainMark: marks, incorrectAttempt: "6", email: id,
+      testName: "Vsat", totalQuestion: "50",
+    },
+    SECTIONWISE: [
+      { sectionName: "English", markObtainInSection: "28.0", maximumMarkInSection: "28.0", correctAttemptInSection: "7", incorrectAttemptInSection: "0", leftBlankInSection: "0", totalQuestionInSection: "7" },
+      { sectionName: "Mathematics", markObtainInSection: "80.0", maximumMarkInSection: "100.0", correctAttemptInSection: "21", incorrectAttemptInSection: "4", leftBlankInSection: "0", totalQuestionInSection: "25" },
+    ],
+  });
+  const detailsOnly = { OVERALL: { name: "student", email: "VDM-1", comp_code: "1553000", registration_num: "" } };
+  const first = attempt("VDM-1", "2026-12-23 15:06:38", "2026-12-23 15:38:39", "157.0");
+  const second = attempt("VDM-1", "2026-12-23 15:43:12", "2026-12-23 15:57:47", "185.0");
+  const nextDay = attempt("VDM-1", "2026-12-24 15:02:00", "2026-12-24 16:40:00", "120.0");
+  const ok = (...result: unknown[]) => ({ status: "success", result });
+
+  it("returns every submitted attempt, oldest first, whatever order Wheebox sent them in", () => {
+    expect(resultAttempts(ok(second, first))).toEqual([first, second]);
+  });
+
+  it("an element that only carries the student's details is not an attempt", () => {
+    expect(resultAttempts(ok(detailsOnly))).toEqual([]);
+    expect(resultAttempts(ok(detailsOnly, first))).toEqual([first]);
+  });
+
+  it("with a day, keeps only the attempts that ended on that day (two VSAT dates can share one Wheebox test)", () => {
+    expect(resultAttempts(ok(nextDay, second, first), "2026-12-23")).toEqual([first, second]);
+    expect(resultAttempts(ok(nextDay, second, first), "2026-12-24")).toEqual([nextDay]);
+    expect(resultAttempts(ok(first), "2026-12-25")).toEqual([]);
+  });
+
+  it("with a day, an attempt that has no end time is not guessed into that day", () => {
+    const noTime = { OVERALL: { "Test Id": "172202", obtainMark: "10.0", maximumMark: "200.0" } };
+    expect(resultAttempts(ok(noTime), "2026-12-23")).toEqual([]);
+    expect(resultAttempts(ok(noTime))).toEqual([noTime]);
+  });
+
+  it("accepts a single result sent without the result[] wrapper", () => {
+    expect(resultAttempts({ status: "success", ...first })).toHaveLength(1);
+  });
+
+  it("an element without an OVERALL block is not an attempt, even if it carries a verdict or marks", () => {
+    expect(resultAttempts(ok({ result: "Pass" }))).toEqual([]);
+    expect(resultAttempts(ok({ obtainMark: "10.0", maximumMark: "200.0" }))).toEqual([]);
+    expect(resultAttempts({ status: "success", result: "No Record Found" })).toEqual([]);
+  });
+
+  it("an error answer, an HTTP failure or junk has no attempts", () => {
+    expect(resultAttempts({ error: { errorMessage: "candidateLoginIdNotFound", errorCode: 526 }, status: "error" })).toEqual([]);
+    expect(resultAttempts({ status: "error", raw: "<html>", httpStatus: 415 })).toEqual([]);
+    expect(resultAttempts({ status: "error", result: [first] })).toEqual([]);
+    for (const junk of [null, undefined, "x", 5, [], { result: "nope" }, { result: [null, "a", 3, []] }]) expect(resultAttempts(junk)).toEqual([]);
+  });
+
+  it("does not change the response it was given", () => {
+    const resp = ok(second, first);
+    resultAttempts(resp, "2026-12-23");
+    expect(resp.result).toEqual([second, first]);
+  });
+
+  describe("pulledWrite: the rows for one attempt", () => {
+    const app = { application_id: "VDM-1", lead_id: "cd63605a-9216-4487-898f-97a15cf929ef" };
+
+    it("main VSAT: ledger row + the admin-only exam fields; the stored payload is the attempt itself (callback shape)", () => {
+      const w = pulledWrite(app, "172202", false, second);
+      expect(w.ledger).toEqual({
+        application_id: "VDM-1", lead_id: app.lead_id, wheebox_test_id: "172202", is_mock: false,
+        overall_result: null, obtained_marks: 185, max_marks: 200, percentile: 92.5,
+        sections: { English: "28.0", Mathematics: "80.0" }, raw: second,
+      });
+      expect(w.appUpdate).toEqual({
+        exam_given: true, exam_overall: null, exam_obtained_marks: 185, exam_max_marks: 200, exam_percentile: 92.5,
+        exam_sections: { English: "28.0", Mathematics: "80.0" },
+      });
+      // what the admin tables read (0172 reads raw->OVERALL at the root)
+      expect((w.ledger.raw as { OVERALL: Record<string, unknown> }).OVERALL.test_end_time).toBe("2026-12-23 15:57:47");
+      expect(w.appUpdate).not.toHaveProperty("mock_result");
+      expect(w.appUpdate).not.toHaveProperty("vps_score");
+    });
+
+    it("mock: ledger row + the student-visible mock fields, never the exam fields", () => {
+      const w = pulledWrite(app, "167696", true, first);
+      expect(w.ledger).toMatchObject({ wheebox_test_id: "167696", is_mock: true, obtained_marks: 157, max_marks: 200, raw: first });
+      expect(w.appUpdate).toEqual({
+        mock_given: true, mock_result: studentMockResult(parseWheeboxResult(first)), mock_percentile: 78.5,
+        mock_sections: { English: "28.0", Mathematics: "80.0" },
+      });
+      expect(w.appUpdate).not.toHaveProperty("exam_obtained_marks");
+    });
+  });
+
+  describe("pullFailure: why nothing was stored", () => {
+    it("no submitted attempt", () => {
+      expect(pullFailure(ok(detailsOnly))).toBe("no result yet");
+      expect(pullFailure(ok())).toBe("no result yet");
+    });
+    it("Wheebox refused the call (HTTP status)", () => {
+      expect(pullFailure({ status: "error", raw: "<html>", httpStatus: 415 })).toBe("wheebox http 415");
+    });
+    it("Wheebox answered with an error message", () => {
+      expect(pullFailure({ error: { errorMessage: "candidateLoginIdNotFound", errorCode: 526 }, status: "error" })).toBe("wheebox: candidateLoginIdNotFound");
+      expect(pullFailure({ status: "error", message: "no such domain name/test name found" })).toBe("wheebox: no such domain name/test name found");
+      expect(pullFailure({ status: "error" })).toBe("wheebox error");
+    });
+    it("keeps a long message short and is safe on junk", () => {
+      expect(pullFailure({ status: "error", message: "x".repeat(500) }).length).toBeLessThanOrEqual(90);
+      for (const junk of [null, undefined, "x", 5]) expect(pullFailure(junk)).toBe("wheebox error");
+    });
   });
 });

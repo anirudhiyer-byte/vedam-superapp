@@ -73,11 +73,30 @@ Register these with Wheebox (support/portal) as the result callback URLs:
 - mock: `https://<deployment>/api/vsat/exam/wheebox-callback/<secret>/mock`
 - exam: `https://<deployment>/api/vsat/exam/wheebox-callback/<secret>/exam`
 
-### `POST /api/vsat/exam/pull-result`  (admin)
-Body `{ applicationId, kind?: "mock" | "exam" }`. Fallback to the callback: fetches
-the result straight from Wheebox and stores it the same way. The result API keys on
-domain + test **name** + date — set `WHEEBOX_DOMAIN_NAME` / `WHEEBOX_TEST_NAME` if
-the test id isn't accepted as the test name (confirm against a real result sample).
+### Pulling results (admin) — the fallback to the callback
+- `POST /api/vsat/exam/pull-result` — one student. Body `{ applicationId, kind?: "mock" | "exam" }`.
+- `POST /api/vsat/exam/bulk-pull-result` — everyone on one VSAT date who has no result yet. Body `{ exam_date_id }`.
+  Resumable, up to 40 students per call (Exam Center → Exam dates → Pull results, and Exam Evaluation).
+- `POST /api/vsat/exam/pull-mock` — everyone who took the mock and has no mock result. No body.
+
+All three ask Wheebox the same way (`fetchAllResults` in `src/lib/wheebox/api.ts`) and store the same way
+(`resultAttempts` + `pulledWrite` in `src/lib/wheebox/exam.ts`). Decision record: `docs/decisions/0004-wheebox-result-pull.md`.
+
+- **The call.** `POST {base}/wheeboxApi/result/{cc}/{enc(domain)}/{enc(testName)}/{enc(loginId)}/{enc("OS")}/{enc("")}`
+  with the `accessToken` header **and** `Content-Type: application/json` (the live server answers 415 without it).
+  `OS` = overall + section-wise. A blank date = every attempt (a date only matches an attempt's exact end time).
+- **Lookup keys.** Domain + test **name**, stored per test (0165: the exam date row, the mock settings), else
+  `WHEEBOX_DOMAIN_NAME` / `WHEEBOX_TEST_NAME`, else the company code / test id.
+- **The answer.** `{ "status": "success", "result": [ … ] }`, one element per attempt, each in the callback's shape
+  (`OVERALL` + `SECTIONWISE`, times in IST). A student with no attempt gets one element with only their details.
+  Errors come as an AES-hex body, e.g. `candidateLoginIdNotFound` (526).
+- **Which attempts.** Main VSAT: the attempts that ended on the exam date's day — two dates can share one Wheebox
+  test. Mock: all of them.
+- **Storing.** Oldest first, exactly as the callback would have delivered them: every attempt is one ledger row
+  (`raw` = the attempt itself, `OVERALL` at the root) and the application ends on the latest one. A pulled result
+  has no `reportLink` (the format has no `R`).
+- **When nothing is stored**, the per-student `error` says why: `no result yet`, `wheebox http <status>` or
+  `wheebox: <message>`. `pull-result` answers `NO_RESULT` (409) with the same text in `reason`.
 
 ## Admin / staff demo bypass
 

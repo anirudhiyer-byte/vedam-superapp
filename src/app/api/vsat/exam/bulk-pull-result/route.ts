@@ -9,6 +9,11 @@
  * marks) is NOT stored, so a failed/not-submitted pull never writes a bogus "result". Idempotent
  * and RESUMABLE — re-run until remaining = 0; each run processes up to BATCH students.
  *
+ * We ask Wheebox for every attempt of the student on the test (fetchAllResults) and keep the attempts
+ * that ended on this VSAT date's day — two dates can share one Wheebox test. They are stored oldest
+ * first, exactly as the result callback would have delivered them: every attempt goes to the ledger and
+ * the application ends on the latest one (docs/decisions/0004-wheebox-result-pull.md).
+ *
  * Mock results are pulled separately (not date-scoped) by /api/vsat/exam/pull-mock.
  */
 import { NextResponse } from "next/server";
@@ -17,8 +22,8 @@ import { createClient as createCookieClient } from "@/lib/supabase/server";
 import { adminDb } from "@/lib/peerpath/meet-sync";
 import { bearerToken, sameOrigin, readJsonObject } from "@/lib/peerpath/book-request";
 import { wheeboxCreds } from "@/lib/wheebox/crypto";
-import { fetchResult } from "@/lib/wheebox/api";
-import { parseWheeboxResult, isWheeboxOk, hasResultData } from "@/lib/wheebox/exam";
+import { fetchAllResults } from "@/lib/wheebox/api";
+import { resultAttempts, pulledWrite, pullFailure } from "@/lib/wheebox/exam";
 import { isAdminUser } from "@/lib/auth/is-admin";
 
 export const dynamic = "force-dynamic";
@@ -56,10 +61,8 @@ export async function POST(req: Request) {
   const { data: date } = await admin.from("vsat_exam_dates").select("wheebox_test_id, test_name, domain_name, exam_date, label").eq("id", examDateId).maybeSingle();
   if (!date?.wheebox_test_id) return json({ ok: false, code: "DATE_UNAVAILABLE" }, 409);
   const testId = String(date.wheebox_test_id);
-  const examDate = date.exam_date ? new Date(date.exam_date) : new Date();
+  const examDay = ymd(date.exam_date ? new Date(date.exam_date) : new Date()); // IST day of this VSAT date
 
-  const { data: settings } = await admin.from("vsat_exam_settings").select("osr_format").eq("id", 1).maybeSingle();
-  const osr = (settings?.osr_format || "o").toString();
   // result lookup keys: per-date stored names first, then env, then the old (wrong) fallbacks.
   const domainName = date.domain_name || process.env.WHEEBOX_DOMAIN_NAME || creds.companyCode;
   const testName = date.test_name || process.env.WHEEBOX_TEST_NAME || testId;
@@ -82,21 +85,18 @@ export async function POST(req: Request) {
   for (const a of slice) {
     const loginId = a.wheebox_login_id || a.application_id;
     try {
-      const result = await fetchResult({ domainName, testName, loginId, osr, dateOfExam: ymd(examDate) }, creds);
-      const parsed = parseWheeboxResult(result);
-      // only store a REAL result — skip error bodies / not-submitted-yet so we never write junk.
-      if (!isWheeboxOk(result) || !hasResultData(parsed)) { failed++; results.push({ application_id: a.application_id, ok: false, error: "no result yet" }); continue; }
-      await admin.from("vsat_exam_results").insert({
-        application_id: a.application_id, lead_id: a.lead_id, wheebox_test_id: testId, is_mock: false,
-        overall_result: parsed.overall, obtained_marks: parsed.obtainedMarks, max_marks: parsed.maxMarks,
-        percentile: parsed.percentile, sections: parsed.sections,
-        raw: (result && typeof result === "object" ? result : { raw: String(result) }) as Record<string, unknown>,
-      });
-      await admin.from("application_manager").update({
-        exam_given: true, exam_overall: parsed.overall, exam_obtained_marks: parsed.obtainedMarks,
-        exam_max_marks: parsed.maxMarks, exam_percentile: parsed.percentile, exam_sections: parsed.sections,
-      }).eq("lead_id", a.lead_id);
-      pulled++; results.push({ application_id: a.application_id, ok: true, percentile: parsed.percentile });
+      const result = await fetchAllResults({ domainName, testName, loginId }, creds);
+      // only store REAL attempts of this date — skip error bodies / not-submitted-yet so we never write junk.
+      const attempts = resultAttempts(result, examDay);
+      if (attempts.length === 0) { failed++; results.push({ application_id: a.application_id, ok: false, error: pullFailure(result) }); continue; }
+      let percentile: number | null = null;
+      for (const attempt of attempts) {
+        const w = pulledWrite(a, testId, false, attempt);
+        await admin.from("vsat_exam_results").insert(w.ledger);
+        await admin.from("application_manager").update(w.appUpdate).eq("lead_id", a.lead_id);
+        percentile = w.parsed.percentile;
+      }
+      pulled++; results.push({ application_id: a.application_id, ok: true, percentile });
     } catch (e) {
       failed++; results.push({ application_id: a.application_id, ok: false, error: e instanceof Error ? e.message : "WHEEBOX_ERROR" });
     }
