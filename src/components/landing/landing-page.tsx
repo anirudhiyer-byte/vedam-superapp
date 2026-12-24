@@ -72,13 +72,17 @@ export function LandingPage({ showPeerpath = true }: { showPeerpath?: boolean })
               <span className="block font-medium tracking-tight text-[#7a7a7a]" style={{ fontSize: "clamp(12px,1.45vw,22px)" }}>Learn, Code, Build and Compete.</span>
               <span className="mt-2 block italic font-light tracking-tight text-white" style={{ fontSize: "clamp(11px,1.45vw,22px)" }}>Specially designed for class 12th students</span>
             </div>
-            <div className="mt-10">
+            <div className="mt-10 flex flex-wrap items-center gap-3">
               <button onClick={scrollToExplore} className="group relative inline-flex rounded-full p-[1.5px] transition-all hover:shadow-[0_0_28px_rgba(255,47,176,0.75),0_0_56px_rgba(47,155,255,0.6)] active:scale-[0.98]" style={{ background: "linear-gradient(100deg,#ff2fb0 0%,#c04bff 46%,#5b6bff 60%,#2f9bff 100%)", boxShadow: "0 0 22px rgba(255,47,176,.55),0 0 44px rgba(91,107,255,.45)" }}>
                 <span className="relative inline-flex items-center overflow-hidden rounded-full px-5 py-2.5 font-medium tracking-tight text-white backdrop-blur-xl" style={{ fontSize: "clamp(12px,1.05vw,15px)", background: "linear-gradient(180deg,#2b135c,#1a0b38)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.20)" }}>
                   <span className="relative z-10 leading-none">Start Building</span>
                   <span aria-hidden className="ld-shine pointer-events-none absolute inset-y-0 -left-full z-[5] w-1/2 -skew-x-12" style={{ background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)" }} />
                 </span>
               </button>
+              {/* Talk to your Counsellor (0258): Vedam One + vedam.org only, never the Apply page */}
+              <Link href="/talk-to-counsellor" className="inline-flex items-center rounded-full border border-white/25 bg-white/[0.04] px-5 py-2.5 font-medium leading-none tracking-tight text-white/90 backdrop-blur-xl transition-colors hover:border-white/50 hover:text-white" style={{ fontSize: "clamp(12px,1.05vw,15px)" }}>
+                Talk to a Counsellor
+              </Link>
             </div>
             <div className="mt-6 font-normal tracking-[3px] text-transparent bg-clip-text" style={{ fontSize: "clamp(12px,0.95vw,16px)", backgroundImage: "linear-gradient(96deg,#35e8fb 0%,#7b5cff 55%,#c200db 100%)" }}>LEARN · BUILD · CONNECT · RISE</div>
           </div>
