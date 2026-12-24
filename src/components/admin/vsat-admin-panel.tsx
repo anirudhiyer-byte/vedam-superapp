@@ -126,6 +126,7 @@ const GROWTH: Group[] = [
       { label: "Call Log", page: "calllog" }, // 0277: every call + recording, admin only (refused in the database for others)
       { label: "UTM Listing", page: "utm" }, { label: "Callers", page: "callers" },
       { label: "Elevate", page: "elevate" },
+      { label: "Callback Requests", page: "callbacks" }, // 0258: Talk to your Counsellor
     ] },
     { id: "ads", label: "Ads", icon: ICON.ads, live: true, sub: [
       { label: "Ads Listing", page: "listing" }, { label: "Ad Performance", page: "perf" },

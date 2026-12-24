@@ -11,6 +11,7 @@ import {
   adminError, alertWhy, callbackWarning, importSummary, parseCapacity, rateLabel, type ImportResult,
 } from "@/lib/calling/distribution";
 import { formatIst, sourceLine, type LeadSource } from "@/lib/calling/next-lead";
+import { CallbackRequests } from "@/components/admin/calling/callback-requests";
 import { CallLog } from "@/components/admin/calling/call-log";
 
 /**
@@ -31,7 +32,7 @@ import { CallLog } from "@/components/admin/calling/call-log";
  *             → VSAT paid → application → enrolled).
  */
 
-export type CallingPage = "data" | "dash" | "calllog" | "utm" | "callers" | "elevate";
+export type CallingPage = "data" | "dash" | "calllog" | "utm" | "callers" | "elevate" | "callbacks";
 type Client = ReturnType<typeof createClient>;
 type Json = Record<string, unknown>;
 
@@ -62,6 +63,7 @@ export function CallingPanel({ page }: { page: CallingPage }) {
       {page === "utm" && <CallingUtm supabase={supabase} />}
       {page === "callers" && <CallersManage supabase={supabase} />}
       {page === "elevate" && <ElevatePanel />}
+      {page === "callbacks" && <CallbackRequests supabase={supabase} />}
     </div>
   );
 }
