@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  AD_PLATFORMS, INFL_PLATFORMS, MIN_LEADS, bestV2l, fillWeeks, fmtCompact, fmtDate, fmtInr, fmtInt, fmtPct, groupTotals, highestL2p,
+  AD_PLATFORMS, INFL_PLATFORMS, MIN_LEADS, bestV2l, fillWeeks, fmtCompact, fmtDate, fmtInr, fmtInr2, fmtInt, fmtPct, groupTotals, highestL2p,
   isYouTube, lowestCpp, metrics, shareBar, totals, type Best, type Campaign, type Channel, type LeadTiming, type Meta, type Metrics, type PerfRow, type Week,
 } from "@/lib/growth/marketing";
 import { SPEND_INFO } from "@/lib/growth/spend-rule";
@@ -327,8 +327,11 @@ function InflCards({ rows, only }: { rows: PerfRow[]; only?: "YouTube" | "Instag
         ]}
         steps={[
           { label: only ? `${only} views` : "Views", tone: "vw", value: fmtCompact(m.views), title: fmtInt(m.views),
-            chip: only ? undefined : <><span className="mk-fs-pair"><b>{fmtCompact(views(yt))}</b><span>YouTube</span></span><span className="mk-fs-pair"><b>{fmtCompact(views(ig))}</b><span>Instagram</span></span></> },
-          { label: "Leads", tone: "ld", value: fmtInt(m.leads), bar: shareBar(m.leads, m.leads) },
+            // CPV = the card's cost ÷ these views. On a Platform tab it stands alone; on Season it sits above the two view counts.
+            chip: only
+              ? <><b>{fmtInr2(m.cpv)}</b><span>per view (CPV)</span></>
+              : <><span className="mk-fs-full"><b>{fmtInr2(m.cpv)}</b><span>per view (CPV)</span></span><span className="mk-fs-pair"><b>{fmtCompact(views(yt))}</b><span>YouTube</span></span><span className="mk-fs-pair"><b>{fmtCompact(views(ig))}</b><span>Instagram</span></span></> },
+          { label: "Leads", tone: "ld", value: fmtInt(m.leads), bar: shareBar(m.leads, m.leads), chip: <><b>{fmtInr(m.cpl)}</b><span>per lead (CPL)</span></> },
           { label: "Payments", tone: "py", value: fmtInt(m.payments), bar: shareBar(m.payments, m.leads), chip: <><b>{fmtInr(m.cpp)}</b><span>per payment (CPP)</span></> },
           { label: "Enrollments", tone: "en", value: fmtInt(m.enrollments), bar: shareBar(m.enrollments, m.leads) },
         ]}

@@ -303,6 +303,7 @@ export const CSS = `
 .mk-fs-cost b{font-family:var(--mk-head);font-weight:500;font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
 .mk-fs-cost span{font-size:12px;color:var(--mut)}
 .mk-fs-pair{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}
+.mk-fs-full{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px}
 .mk-fs-arr{flex:0 0 84px;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:36px}
 .mk-fs-arr b{font-family:var(--mk-head);font-weight:600;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums}
 .mk-fs-arr small{font-size:11.5px;color:var(--mut2)}
