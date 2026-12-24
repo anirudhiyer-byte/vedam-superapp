@@ -8,7 +8,7 @@ import { ATTENDANCE_LABEL } from "@/lib/vsat/interviews";
 import { campusLabel } from "@/lib/vsat/leads-grid";
 import { FEEDBACK_LABEL, FEEDBACK_TITLE } from "@/lib/vsat/counselling-form";
 import {
-  LIST_CAP, adjustment, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share, type CounsellingAnalysis,
+  LIST_CAP, adjustment, countText, feedbackLabel, modeLabel, pct, rupees, rupeesShort, share, type CounsellingAnalysis,
 } from "@/lib/vsat/counselling-evaluation";
 import { RefreshShimmer, useRefreshShimmer } from "@/components/admin/ui/refresh-shimmer";
 import type { Batch } from "./types";
@@ -17,7 +17,8 @@ import type { Batch } from "./types";
  * Counselling Evaluation (0184, owner's review 24 Nov 2026) — one VSAT at a time: who reached counselling and chose
  * Online / Offline, the booked sessions and their Status, the counsellor's "Likeliness to pay" (High / Medium / Low), the scholarship
  * given (the formula's % and the awarded % after the counsellor's ±5) and the ARPU — the average fee a counselled
- * student pays after the scholarship — per campus and overall. Read only: every number comes from
+ * student pays after the scholarship — per campus and overall. The Enrolled card (0278) is how many of the students at
+ * counselling have paid the enrollment fee (stage Enrolled). Read only: every number comes from
  * vsat_counselling_analysis (campus scope of the admissions member applies there).
  */
 
@@ -143,12 +144,14 @@ export function CounsellingEvaluation({ roles }: { roles: VsatRoles }) {
           {/* ── headline numbers ── */}
           <RefreshShimmer on={shimmer.on} className="rounded-[18px]"><section className={cx(vx.card, vx.pad)} aria-labelledby="ce-results">
             <h2 id="ce-results" className={cx(vx.h2, "mb-3")}>Counselling · {label}{where}</h2>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {/* 7 cards (0278): one row from 1440px, where the longest label ("Reached counselling") still fits on one line next to the menu; 4 + 3 below that */}
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 min-[1440px]:grid-cols-7">
               <Tile label="Reached counselling" value={String(data.students)} hint="PI cleared and every stage after it, this attempt" />
               <Tile label="Chose online" value={String(data.mode.online)} />
               <Tile label="Chose offline" value={String(data.mode.offline)} />
               <Tile label="Booked" value={String(data.booked)} hint="An online session is booked or an offline one is recorded (not cancelled)" />
               <Tile label="Counselled" value={String(data.counselled)} hint="The counselling form is saved: the scholarship is decided" />
+              <Tile label="Enrolled" value={countText(data.enrolled)} hint="The enrollment fee is paid: the student's stage is Enrolled" />
               <Tile label="ARPU" value={rupeesShort(data.arpu)} hint="Average fee a counselled student pays after the scholarship" />
             </dl>
             {data.students === 0 && <p className={cx(vx.note, "mt-4")}>No student of {label}{where} has reached counselling yet. The numbers appear as admissions move students to PI cleared.</p>}
