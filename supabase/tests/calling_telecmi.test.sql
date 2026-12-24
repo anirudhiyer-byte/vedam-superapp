@@ -138,7 +138,7 @@ begin
     r := pg_temp.ctcall(cB, pg_temp.ctrpc('calling_lead_calls', jsonb_build_object('lead_id', lead1)));
     tn := tn || text 'F caller B cannot see A''s lead history'; td := td || r::text; tp := tp || (r->>'message' = 'forbidden');
     r := pg_temp.ctcall(cA, pg_temp.ctrpc('calling_recording_ok', jsonb_build_object('file', 'rec1.mp3')));
-    tn := tn || text 'F caller A may hear their own lead''s recording'; td := td || r::text; tp := tp || (r->>'ok' = 'true');
+    tn := tn || text 'F caller A may not hear a recording, even of their own lead (0277: admins only)'; td := td || r::text; tp := tp || (r->>'ok' = 'false');
     r := pg_temp.ctcall(cB, pg_temp.ctrpc('calling_recording_ok', jsonb_build_object('file', 'rec1.mp3')));
     tn := tn || text 'F caller B may not hear A''s recording'; td := td || r::text; tp := tp || (r->>'ok' = 'false');
     r := pg_temp.ctcall(adm, pg_temp.ctrpc('calling_recording_ok', jsonb_build_object('file', 'rec1.mp3')));

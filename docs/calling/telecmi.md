@@ -14,8 +14,8 @@ default** — nothing calls TeleCMI until the env vars are set and the flag is f
   service role hands to `calling_telecmi_ingest`. It matches the call to a lead by phone
   (last 10 digits) and to the caller by TeleCMI agent id, and stores status / duration /
   recording on a `calling_call_events` row. Unmatched calls are still stored.
-- Recordings stream through `/api/calling/recording/<file>` (auth + ownership checked),
-  only once the recording endpoint is configured.
+- Recordings stream through `/api/calling/recording/<file>` (auth checked; **admins only since
+  0277**, see "Call Log" below), only once the recording endpoint is configured.
 
 Per-caller **call mode** is chosen by the admin: `mobile` or `softphone`.
 
@@ -167,3 +167,41 @@ own `cmiuuid` (seen on staging, 22 Dec 2026):
 
 Tests: `supabase/tests/calling_telecmi_two_leg.test.sql` (staging only). Rollback:
 `supabase/rollback/0269_calling_telecmi_two_leg_cdr_down.sql` (restores the 0246 function).
+
+## Call Log for admins, recordings for admins only (migration 0277)
+
+**Admin → Growth → Calling → Call Log** lists every call (`calling_call_events`), newest first: time (IST), student,
+phone, caller, status, talk time, the result + note the caller saved, and a Play button for the recording.
+
+- **Who:** admins only. `calling_call_log(p)` checks `is_admin()` in the database and refuses unknown keys; callers,
+  growth users, staff and anon are refused. The whole Calling menu is already shown to admins only (Growth members
+  do not see it); anyone else who reaches the page gets "Only admins can see the call log."
+- **Filters:** IST date range (`from` / `to`, both days included), `caller`, `answered` (`yes` = completed / answered,
+  `no` = missed), `search` (a name; or a phone when the text is only digits, `+ ( ) -` and spaces).
+- **Status names on the page:** completed / answered = "Answered", missed = "Not answered", initiated = "No report yet".
+- **Result of a call** = the first `disposition` event of the same lead by the same caller, saved at or after the call
+  started and before that lead's next call. None = "Not saved". Results exist only for the Next Lead flow (0243).
+- **Totals** (calls, answered, not answered, talk time) cover the same filters. They come with the first page only.
+- **Paging:** 50 rows (never more than 100), keyset on `(created_at, id)`. "Load more" sends the `next` cursor back.
+  A new call arriving while an admin reads never repeats or hides a row.
+- **Recordings:** `calling_recording_ok` (0147) now says yes only to an admin. A caller gets `{ ok: false }`, the same
+  answer as for someone else's recording, so the route answers 404. The Caller Console still shows its
+  "▶ recording" link (not changed here); for a caller that link now opens the 404 answer.
+
+Load check on staging (50,000 calls, 5,000 leads, 20,000 saved results, inside a rolled-back transaction):
+
+| Query | Without the index | With `calling_call_events_created_idx` |
+|---|---|---|
+| Page 1, no filter | Seq Scan of 50,015 rows + top-N sort, 20.2 ms | Index Scan, 51 rows, 2.2 ms |
+| Page 500 (cursor 25,000 rows deep) | Seq Scan of 25,014 rows, 15.6 ms | Index Scan, 51 rows, 1.8 ms |
+| Page 1, last 7 days | Seq Scan, 10.4 ms | Index Scan, 0.4 ms |
+| Page 1, one caller | `calling_call_events_caller`, 0.5 ms | the same, 0.5 ms |
+| Totals, no filter | Seq Scan, 13.4 ms | Seq Scan, 13.6 ms (reads every call in the filters once) |
+
+The function itself: first page + totals 24 ms, a later page 5 ms; walking all 501 pages at 100 rows returned each of
+the 50,015 calls exactly once. The result lookup uses `calling_call_events_lead` and `calling_lead_events_lead_idx`.
+Finding a recording by file name is still a Seq Scan (8.5 ms at 50,000 calls); no index was added for it.
+
+Tests: `supabase/tests/calling_call_log.test.sql` (staging only), `src/lib/calling/call-log.test.ts`. Rollback:
+`supabase/rollback/0277_calling_call_log_down.sql` (a caller may again hear their own lead's recording; the call log
+function and its index are dropped).
