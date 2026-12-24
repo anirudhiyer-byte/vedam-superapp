@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  AD_PLATFORMS, INFL_PLATFORMS, MIN_LEADS, bestV2l, fillWeeks, fmtCompact, fmtDate, fmtInr, fmtInt, fmtPct, groupTotals, highestL2p,
-  isYouTube, lowestCpp, metrics, shareBar, totals, type Best, type Campaign, type Channel, type LeadTiming, type Meta, type Metrics, type PerfRow, type Week,
+  AD_PLATFORMS, INFL_PLATFORMS, MIN_LEADS, bestV2l, fillWeeks, fmtCompact, fmtDate, fmtInr, fmtInr2, fmtInt, fmtPct, groupTotals, highestL2p,
+  isYouTube, lowestCpp, metrics, shareBar, totals, whenSpent, type Best, type Campaign, type Channel, type LeadTiming, type Meta, type Metrics, type PerfRow, type Week,
 } from "@/lib/growth/marketing";
 import { SPEND_INFO } from "@/lib/growth/spend-rule";
 import { Err, ExtLink, FunnelPanel, Tabs, rpc, type Client } from "./shared";
@@ -286,10 +286,13 @@ function AdList({ rows }: { rows: PerfRow[] }) {
 // ═════════════════════════════════════ INFLUENCERS ═════════════════════════════════════
 
 type InflTab = "season" | "platform" | "campaign" | "compare" | "list";
+type InflPlatformPick = "YouTube" | "Instagram";
 
 export function InfluencerPerformance({ sb, meta }: { sb: Client; meta: Meta }) {
   const [f, setF] = useState<Filters>({ from: yearAgo(), to: "", campaign: "", live: "live" });
   const [tab, setTab] = useState<InflTab>("season");
+  // kept here, not inside InflPlatform: a filter change shows "Loading…" and remounts the tab, which used to put it back on YouTube
+  const [platform, setPlatform] = useState<InflPlatformPick>("YouTube");
   const { rows, err } = usePerf(sb, "influencers", { from: f.from, to: f.to, campaign_ids: f.campaign ? [f.campaign] : null, live: f.live });
   const perCamp = !!f.campaign;
   return (
@@ -301,7 +304,7 @@ export function InfluencerPerformance({ sb, meta }: { sb: Client; meta: Meta }) 
       {tab === "campaign" ? <InflCampaigns sb={sb} meta={meta} f={f} /> : tab === "compare" ? <InflCompare sb={sb} meta={meta} f={f} /> : rows === null ? <p className="mk-mid">Loading…</p> : (
         <>
           {tab === "season" && <InflSeason rows={rows} />}
-          {tab === "platform" && <InflPlatform rows={rows} />}
+          {tab === "platform" && <InflPlatform rows={rows} p={platform} setP={setPlatform} />}
           {tab === "list" && <InflList rows={rows} />}
         </>
       )}
@@ -327,8 +330,12 @@ function InflCards({ rows, only }: { rows: PerfRow[]; only?: "YouTube" | "Instag
         ]}
         steps={[
           { label: only ? `${only} views` : "Views", tone: "vw", value: fmtCompact(m.views), title: fmtInt(m.views),
-            chip: only ? undefined : <><span className="mk-fs-pair"><b>{fmtCompact(views(yt))}</b><span>YouTube</span></span><span className="mk-fs-pair"><b>{fmtCompact(views(ig))}</b><span>Instagram</span></span></> },
-          { label: "Leads", tone: "ld", value: fmtInt(m.leads), bar: shareBar(m.leads, m.leads) },
+            // CPV = the card's cost ÷ these views. On a Platform tab it stands alone; on Season it sits above the two view counts.
+            // With no cost counted (for example "Planned only") CPV and CPL show —, not ₹0.
+            chip: only
+              ? <><b>{fmtInr2(whenSpent(m.spend, m.cpv))}</b><span>per view (CPV)</span></>
+              : <><span className="mk-fs-full"><b>{fmtInr2(whenSpent(m.spend, m.cpv))}</b><span>per view (CPV)</span></span><span className="mk-fs-pair"><b>{fmtCompact(views(yt))}</b><span>YouTube</span></span><span className="mk-fs-pair"><b>{fmtCompact(views(ig))}</b><span>Instagram</span></span></> },
+          { label: "Leads", tone: "ld", value: fmtInt(m.leads), bar: shareBar(m.leads, m.leads), chip: <><b>{fmtInr(whenSpent(m.spend, m.cpl))}</b><span>per lead (CPL)</span></> },
           { label: "Payments", tone: "py", value: fmtInt(m.payments), bar: shareBar(m.payments, m.leads), chip: <><b>{fmtInr(m.cpp)}</b><span>per payment (CPP)</span></> },
           { label: "Enrollments", tone: "en", value: fmtInt(m.enrollments), bar: shareBar(m.enrollments, m.leads) },
         ]}
@@ -378,8 +385,7 @@ function InflSeason({ rows }: { rows: PerfRow[] }) {
   );
 }
 
-function InflPlatform({ rows }: { rows: PerfRow[] }) {
-  const [p, setP] = useState<"YouTube" | "Instagram">("YouTube");
+function InflPlatform({ rows, p, setP }: { rows: PerfRow[]; p: InflPlatformPick; setP: (p: InflPlatformPick) => void }) {
   const sub = rows.filter((r) => (p === "YouTube" ? isYouTube(r.platform) : !isYouTube(r.platform)));
   return (
     <>
