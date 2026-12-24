@@ -4,7 +4,7 @@ import {
   aliasesByRow, labelIndexes, lastDays, lowestCpp, parseAliasInput, parseAmount, shareBar, unmatchedTotals, matchesTerms, metrics, mondayOf, splitTerms, timingParts, totals, youTubeId,
   type AdRow, type CustomColumn, type PerfRow, type PostRow,
 } from "./marketing";
-import { fmtInr, fmtInr2 } from "./marketing";
+import { fmtInr, fmtInr2, whenSpent } from "./marketing";
 
 const perf = (o: Partial<PerfRow>): PerfRow => ({
   id: "r", utm_key: null, campaign_id: null, campaign: null, cost: 0, platform: "Meta", live_date: null, label: "x",
@@ -309,5 +309,38 @@ describe("CPV and CPL (influencer funnel card)", () => {
     expect(totals([], "2026-12-20")).toMatchObject({ spend: 0, views: 0, cpv: null, cpl: null });
     const noViews = totals([perf({ id: "a", influencer_id: "i1", status: "Live", live_date: "2026-12-01", cost: 1000, views: null, leads: 0 })], "2026-12-20");
     expect(noViews).toMatchObject({ spend: 1000, cpv: null, cpl: null });
+  });
+});
+
+// ───────────────────────────── no cost counted → no "cost per …" ─────────────────────────────
+describe("whenSpent (CPV / CPL with no cost counted)", () => {
+  it("keeps the value when some cost is counted, gives null for ₹0 spend", () => {
+    expect(whenSpent(782000, 0.4725)).toBe(0.4725);
+    expect(whenSpent(1, 0)).toBe(0);
+    expect(whenSpent(0, 0)).toBeNull();
+    expect(whenSpent(0, 12.5)).toBeNull();
+    expect(whenSpent(-5, 12.5)).toBeNull();
+    expect(whenSpent(Number.NaN, 12.5)).toBeNull();
+    expect(whenSpent(782000, null)).toBeNull();
+  });
+  it("Planned only: views and leads but no cost → CPV and CPL show —, not ₹0", () => {
+    const planned = [
+      perf({ id: "p1", influencer_id: "i1", status: "Planned", live_date: "2026-12-05", cost: 40000, views: 30000, leads: 5 }),
+      perf({ id: "p2", influencer_id: "i2", status: "Planned", live_date: null, cost: 25000, views: 17000, leads: 3 }),
+    ];
+    const m = totals(planned, "2026-12-20");
+    expect(m).toMatchObject({ spend: 0, views: 47000, leads: 8, cpv: 0, cpl: 0 }); // metrics() itself is not changed
+    expect(fmtInr2(whenSpent(m.spend, m.cpv))).toBe("—");
+    expect(fmtInr(whenSpent(m.spend, m.cpl))).toBe("—");
+  });
+  it("Live only is unchanged: the card still shows the real CPV and CPL", () => {
+    const m = metrics(782000, 306, 35, 9, 1655000);
+    expect(fmtInr2(whenSpent(m.spend, m.cpv))).toBe("₹0.47");
+    expect(fmtInr(whenSpent(m.spend, m.cpl))).toBe("₹2,556");
+  });
+  it("nothing at all still shows —", () => {
+    const m = totals([], "2026-12-20");
+    expect(fmtInr2(whenSpent(m.spend, m.cpv))).toBe("—");
+    expect(fmtInr(whenSpent(m.spend, m.cpl))).toBe("—");
   });
 });
