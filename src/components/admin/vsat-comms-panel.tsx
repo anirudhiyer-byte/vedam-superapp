@@ -17,6 +17,10 @@ type Step = {
 };
 type Settings = { master: boolean; test_email: string; test_phone: string };
 
+/** 0279: only comms managers change anything here; the database refuses everyone else with this code. */
+const MANAGER_ONLY_TEXT = "Only comms managers can change Stage communications.";
+const saveError = (code: unknown, fallback: string) => (code === "COMMS_MANAGER_ONLY" ? MANAGER_ONLY_TEXT : fallback);
+
 /** Interview (0140) and counselling (0145) steps are sent by the meeting jobs, by email only, with their own placeholders. */
 const isInterviewStep = (key: string) => /^(interview(er)?|counselling|counsellor)_/.test(key);
 /** The offer steps (0144 offer, 0189 reminders 1 + 2, 0157 lapsed) are sent by the offer job, by email only, with the offer placeholders. */
@@ -48,10 +52,10 @@ const stepVars = (key: string): readonly string[] =>
   (isInterviewStep(key) ? INTERVIEW_VARS : isOfferStep(key) ? OFFER_EMAIL_VARS : isStageEmailStep(key) ? STAGE_EMAIL_VARS : STAGE_VARS);
 const varList = (vars: readonly string[]) => vars.map((v) => `{{${v}}}`).join(" ");
 
-function Toggle({ on, onClick, text }: { on: boolean; onClick: () => void; text: string }) {
+function Toggle({ on, onClick, text, disabled = false }: { on: boolean; onClick: () => void; text: string; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick}
-      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold ${on ? "bg-vx-green/20 text-vx-green" : "bg-white/10 text-vx-faint"}`}>
+    <button type="button" onClick={onClick} disabled={disabled}
+      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold ${on ? "bg-vx-green/20 text-vx-green" : "bg-white/10 text-vx-faint"} ${disabled ? "cursor-not-allowed opacity-60" : ""}`}>
       <span className={`h-2 w-2 rounded-full ${on ? "bg-vx-green" : "bg-white/40"}`} />{text}: {on ? "ON" : "OFF"}
     </button>
   );
@@ -62,6 +66,7 @@ export function VsatCommsPanel() {
   const [steps, setSteps] = useState<Step[]>([]);
   const [settings, setSettings] = useState<Settings>({ master: false, test_email: "", test_phone: "" });
   const [loading, setLoading] = useState(true);
+  const [canEdit, setCanEdit] = useState(false); // 0279: comms managers only (the database decides)
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({}); // steps collapsed by default
@@ -72,6 +77,7 @@ export function VsatCommsPanel() {
       setSteps([...((data.steps as Step[]) ?? [])].sort(byPlace));
       const s = data.settings as Settings | null;
       if (s) setSettings({ master: !!s.master, test_email: s.test_email || "", test_phone: s.test_phone || "" });
+      setCanEdit(data.can_edit === true);
     }
     setLoading(false);
   }, [supabase]);
@@ -88,14 +94,14 @@ export function VsatCommsPanel() {
       email_subject: s.email_subject, email_body: s.email_body, wa_enabled: s.wa_enabled, wa_template_id: s.wa_template_id ?? "",
     } });
     setBusy(false);
-    setMsg(data?.ok ? `Saved “${s.title}”.` : "Couldn't save — admin only.");
+    setMsg(data?.ok ? `Saved “${s.title}”.` : saveError(data?.code, "Couldn't save — admin only."));
   }
 
   async function saveSettings() {
     setBusy(true); setMsg("");
     const { data } = await supabase.rpc("vsat_comm_step_update", { p: { master: settings.master, test_email: settings.test_email, test_phone: settings.test_phone } });
     setBusy(false);
-    setMsg(data?.ok ? "Settings saved." : "Couldn't save settings.");
+    setMsg(data?.ok ? "Settings saved." : saveError(data?.code, "Couldn't save settings."));
   }
 
   async function submitTemplates() {
@@ -104,7 +110,7 @@ export function VsatCommsPanel() {
     try {
       const res = await fetch("/api/admin/vsat-comm/submit-templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: session?.access_token }) });
       const j = await res.json();
-      setMsg(j.ok ? "Templates submitted to TrustSignal — they'll show here once approved. Then turn each step's WhatsApp ON." : `Submit issue: ${JSON.stringify(j.results ?? j.error).slice(0, 200)}`);
+      setMsg(j.error === "comms_manager_only" ? MANAGER_ONLY_TEXT : j.ok ? "Templates submitted to TrustSignal — they'll show here once approved. Then turn each step's WhatsApp ON." : `Submit issue: ${JSON.stringify(j.results ?? j.error).slice(0, 200)}`);
       await load();
     } catch { setMsg("Couldn't reach the submit endpoint."); }
     setBusy(false);
@@ -117,25 +123,30 @@ export function VsatCommsPanel() {
           <h2 className="font-sans text-[17px] font-semibold tracking-[-0.01em]">Stage communications (email + WhatsApp)</h2>
           <p className="mt-1 text-sm text-vx-mut">Automatic emails + WhatsApp at each VSAT stage. Edit the email copy; WhatsApp uses approved utility templates.</p>
         </div>
-        <Toggle on={settings.master} onClick={() => setSettings((s) => ({ ...s, master: !s.master }))} text="Master" />
+        <Toggle on={settings.master} onClick={() => setSettings((s) => ({ ...s, master: !s.master }))} text="Master" disabled={!canEdit} />
       </div>
+      {!loading && !canEdit && (
+        <p className="mt-3 rounded-lg border border-vx-line bg-white/[0.03] px-3 py-2 text-xs text-vx-mut">
+          View only. {MANAGER_ONLY_TEXT}
+        </p>
+      )}
 
       {loading ? <p className="mt-4 text-sm text-vx-faint">Loading…</p> : (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div><label className={label}>Test email (used while a step is in test mode)</label>
-              <input className={input} value={settings.test_email} onChange={(e) => setSettings((s) => ({ ...s, test_email: e.target.value }))} placeholder="you@vedam.org" /></div>
+              <input className={input} readOnly={!canEdit} value={settings.test_email} onChange={(e) => setSettings((s) => ({ ...s, test_email: e.target.value }))} placeholder="you@vedam.org" /></div>
             <div><label className={label}>Test phone (digits, e.g. 9198…)</label>
-              <input className={input} value={settings.test_phone} onChange={(e) => setSettings((s) => ({ ...s, test_phone: e.target.value }))} placeholder="9198XXXXXXXX" /></div>
+              <input className={input} readOnly={!canEdit} value={settings.test_phone} onChange={(e) => setSettings((s) => ({ ...s, test_phone: e.target.value }))} placeholder="9198XXXXXXXX" /></div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button onClick={saveSettings} disabled={busy} className={btn}>Save settings</button>
-            <button onClick={submitTemplates} disabled={busy} className={btnGhost}>Submit WhatsApp templates for approval</button>
+            <button onClick={saveSettings} disabled={busy || !canEdit} className={btn}>Save settings</button>
+            <button onClick={submitTemplates} disabled={busy || !canEdit} className={btnGhost}>Submit WhatsApp templates for approval</button>
             <span className="text-xs text-vx-faint">Master OFF = nothing sends. A step in test mode sends only to the test email/phone above.</span>
           </div>
 
           <div className="mt-5 flex items-center justify-between">
-            <p className="text-xs text-vx-faint">{steps.length} automated step{steps.length === 1 ? "" : "s"} — tap to expand &amp; edit.</p>
+            <p className="text-xs text-vx-faint">{steps.length} automated step{steps.length === 1 ? "" : "s"} — tap to expand{canEdit ? " & edit" : ""}.</p>
             <div className="flex gap-2 text-[11px]">
               <button type="button" onClick={() => setOpen(Object.fromEntries(steps.map((s) => [s.step_key, true])))} className="text-vx-faint hover:text-vx-ink">Expand all</button>
               <button type="button" onClick={() => setOpen({})} className="text-vx-faint hover:text-vx-ink">Collapse all</button>
@@ -160,18 +171,18 @@ export function VsatCommsPanel() {
                   {isOpen && (
                     <div className="border-t border-vx-line p-4 pt-3">
                       <div className="flex flex-wrap gap-2">
-                        <Toggle on={s.enabled} onClick={() => patch(i, { enabled: !s.enabled })} text="Step" />
-                        <Toggle on={s.test_mode} onClick={() => patch(i, { test_mode: !s.test_mode })} text="Test mode" />
+                        <Toggle on={s.enabled} onClick={() => patch(i, { enabled: !s.enabled })} text="Step" disabled={!canEdit} />
+                        <Toggle on={s.test_mode} onClick={() => patch(i, { test_mode: !s.test_mode })} text="Test mode" disabled={!canEdit} />
                       </div>
 
                       {/* ── Email channel (its own content) ── */}
                       <div className="mt-3 rounded-lg border border-vx-line bg-white/[0.02] p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-vx-mut">✉️ Email</span>
-                          <Toggle on={s.email_enabled} onClick={() => patch(i, { email_enabled: !s.email_enabled })} text="Email" />
+                          <Toggle on={s.email_enabled} onClick={() => patch(i, { email_enabled: !s.email_enabled })} text="Email" disabled={!canEdit} />
                         </div>
-                        <input className={`${input} mt-2`} value={s.email_subject} onChange={(e) => patch(i, { email_subject: e.target.value })} placeholder="Email subject" />
-                        <textarea className={`${input} mt-2 min-h-[120px] font-mono text-[12px]`} value={s.email_body} onChange={(e) => patch(i, { email_body: e.target.value })}
+                        <input className={`${input} mt-2`} readOnly={!canEdit} value={s.email_subject} onChange={(e) => patch(i, { email_subject: e.target.value })} placeholder="Email subject" />
+                        <textarea className={`${input} mt-2 min-h-[120px] font-mono text-[12px]`} readOnly={!canEdit} value={s.email_body} onChange={(e) => patch(i, { email_body: e.target.value })}
                           placeholder={`Email body (HTML). Placeholders: ${varList(stepVars(s.step_key))}`} />
                         {isOfferStep(s.step_key) && (
                           <p className="mt-1.5 text-[11px] text-vx-faint">
@@ -203,14 +214,14 @@ export function VsatCommsPanel() {
                       <div className="mt-3 rounded-lg border border-vx-line bg-white/[0.02] p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-vx-mut">💬 WhatsApp</span>
-                          <Toggle on={s.wa_enabled} onClick={() => patch(i, { wa_enabled: !s.wa_enabled })} text="WhatsApp" />
+                          <Toggle on={s.wa_enabled} onClick={() => patch(i, { wa_enabled: !s.wa_enabled })} text="WhatsApp" disabled={!canEdit} />
                         </div>
-                        <input className={`${input} mt-2`} value={s.wa_template_id ?? ""} onChange={(e) => patch(i, { wa_template_id: e.target.value })} placeholder="WhatsApp template id (set after approval)" />
+                        <input className={`${input} mt-2`} readOnly={!canEdit} value={s.wa_template_id ?? ""} onChange={(e) => patch(i, { wa_template_id: e.target.value })} placeholder="WhatsApp template id (set after approval)" />
                         <p className="mt-1.5 text-[11px] text-vx-faint">WhatsApp copy is set by the approved template — kept separate from the email content above.</p>
                       </div>
                       )}
 
-                      <div className="mt-3"><button onClick={() => saveStep(s)} disabled={busy} className={btn}>Save step</button></div>
+                      <div className="mt-3"><button onClick={() => saveStep(s)} disabled={busy || !canEdit} className={btn}>Save step</button></div>
                     </div>
                   )}
                 </div>
