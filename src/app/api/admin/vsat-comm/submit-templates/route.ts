@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import { waCreateTemplate } from "@/lib/whatsapp/client";
 import { isAdminUser } from "@/lib/auth/is-admin";
+import { isCommsManager } from "@/lib/auth/is-comms-manager";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -72,6 +73,8 @@ export async function POST(req: Request) {
   const scoped = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${body.accessToken}` } } });
   const isAdmin = await isAdminUser(scoped);
   if (!isAdmin) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+  // 0279: only comms managers change Stage communications (this route sets each step's WhatsApp template)
+  if (!(await isCommsManager(scoped))) return Response.json({ ok: false, error: "comms_manager_only" }, { status: 403 });
 
   const svc = createClient(url, svcKey);
   const results: { step_key: string; name: string; ok: boolean; created: boolean; already: boolean; status: number; detail?: unknown }[] = [];
