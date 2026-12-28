@@ -61,12 +61,18 @@ export async function POST(req: Request) {
   const { error } = await admin.from("application_manager").insert(row);
   if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
   // These follow-ups are independent of each other — run them together instead of serially.
-  const [, , { data: fflags }] = await Promise.all([
-    admin.from("lead_manager").update({ lead_stage: "applicant_unpaid", application_submitted: true }).eq("lead_id", user.id),
+  const [, , , { data: fflags }, { data: paid, error: paidErr }] = await Promise.all([
+    // School Connect leads can pay before they apply: only a lead that has not moved on yet becomes
+    // "unpaid", so a paid (or later) stage is never set back. One conditional update, so no race.
+    admin.from("lead_manager").update({ lead_stage: "applicant_unpaid" }).eq("lead_id", user.id).eq("lead_stage", "lead"),
+    admin.from("lead_manager").update({ application_submitted: true }).eq("lead_id", user.id),
     admin.from("crm_activity_log").insert({ entity_type: "application", application_id, lead_id: user.id, action: "stage_change", stage_type: "application", to_value: "applicant", actor: "applicant", path: "/apply" }),
     // stage comm fee (early-bird amount). Fires once, best-effort.
     admin.from("app_flags").select("key, value").in("key", ["vsat_fee", "vsat_discount_24h"]),
+    admin.from("vsat_payments").select("lead_id").eq("lead_id", user.id).maybeSingle(),
   ]);
+  // The message below asks for the fee: skip it when the fee is paid, or when we could not check.
+  if (paid || paidErr) return Response.json({ ok: true, application_id });
   const fee = Number(fflags?.find((f) => f.key === "vsat_fee")?.value ?? 1000);
   const disc = Number(fflags?.find((f) => f.key === "vsat_discount_24h")?.value ?? 200);
   await sendVsatStepComms("application_started", { leadId: user.id, name: (A.name as string) ?? null, email: (A.email as string) ?? null, phone: (A.phone as string) ?? null, amount: Math.max(0, fee - disc) });
