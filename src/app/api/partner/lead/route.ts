@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { verifyPartnerRequest } from "@/lib/partner/verify";
 import { partnerStream } from "@/lib/partner/stream";
+import { applyPartnerUpdate, parentFields } from "@/lib/partner/repush";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,12 @@ export const preferredRegion = "bom1";
  * A later phone-OTP login lands the student on that same account. No application_manager is
  * created here — that waits until the student reaches the dashboard.
  *
+ * Re-push (migration 0280): when a push carries an external_id that an account already claimed, that
+ * account is the lead — whatever the phone / e-mail in the push say — and the corrected name, mobile,
+ * e-mail, stream and parent details are written over the old ones (lib/partner/repush.ts). So a
+ * corrected mobile no longer makes a second account. A push without an external_id, or with a new one,
+ * behaves as before (match by phone / e-mail, fill empty fields only).
+ *
  * Inert until PARTNER_INBOUND_SECRET is set.
  */
 type InLead = {
@@ -25,6 +32,7 @@ type InLead = {
   utm_campaign?: unknown; bdm?: unknown; bdm_name?: unknown; session_date?: unknown; utm_source?: unknown; utm_medium?: unknown;
   // SIF first-half fields (explicit; also mirrored into extra for the claim to pre-fill)
   stream?: unknown; graduation_year?: unknown; grad_year?: unknown; state?: unknown; city?: unknown; school_name?: unknown;
+  parent_name?: unknown; parent_mobile?: unknown; parent_phone?: unknown;
   prepaid?: unknown; prepaid_amount?: unknown; extra?: unknown;
 };
 
@@ -79,6 +87,8 @@ export async function POST(req: Request) {
     // source_school / source_bdm / session_date (kept separate from the form's own school/BDM).
     const bdm = str(raw.bdm ?? raw.bdm_name, 120); if (bdm) sif.bdm = bdm;
     const sessionDate = str(raw.session_date, 10); if (sessionDate) sif.session_date = sessionDate;
+    // parent's name / mobile (0280) → extra.parent_name / extra.parent_mobile → lead_manager.parent_name / parent_phone
+    Object.assign(sif, parentFields(raw as Record<string, unknown>, baseExtra));
     const row = {
       partner: "elevate",
       external_id: str(raw.external_id, 120),
@@ -115,8 +125,18 @@ export async function POST(req: Request) {
     try {
       const phoneE164 = "+91" + phoneNorm.slice(-10);
       const emailLc = row.email; // already lowercased, or null
-      const { data: foundId } = await admin.rpc("partner_find_user", { p_phone: phoneE164, p_email: emailLc });
-      let userId = (foundId as string | null) ?? null;
+      // 0280: an external_id that an account already claimed IS that account (strong key) — look there first,
+      // so a corrected mobile / e-mail updates the lead instead of creating a second account.
+      let ownerId: string | null = null;
+      if (row.external_id) {
+        const { data: own } = await admin.rpc("partner_lead_owner", { p_partner: row.partner, p_external_id: row.external_id });
+        ownerId = typeof own === "string" && own ? own : null;
+      }
+      let userId = ownerId;
+      if (!userId) {
+        const { data: foundId } = await admin.rpc("partner_find_user", { p_phone: phoneE164, p_email: emailLc });
+        userId = (foundId as string | null) ?? null;
+      }
       if (!userId) {
         const meta: Record<string, unknown> = {
           source: "partner_seeded", consent_given: "true",
@@ -141,7 +161,14 @@ export async function POST(req: Request) {
       }
       const { data: mat, error: mErr } = await admin.rpc("partner_materialize", { p_lead_id: userId, p_phone: phoneE164, p_email: emailLc });
       if (mErr) { results.push({ phone, ok: true, status: "staged", error: "materialize: " + mErr.message }); continue; }
-      results.push({ phone, ok: true, status: (mat as { prepaid?: boolean } | null)?.prepaid ? "materialized_paid" : "materialized" });
+      const m = mat as { prepaid?: boolean; partner_lead_id?: string } | null;
+      // 0280: a re-push of a known external_id → write the corrected values over the old ones.
+      // Best-effort: the push is already stored and claimed, so a failure here never fails the lead
+      // (the admin catch-up picks it up again). The response to the partner is exactly what it was.
+      if (ownerId && m?.partner_lead_id) {
+        try { await applyPartnerUpdate(admin, ownerId, m.partner_lead_id, "push"); } catch { /* stays listed for the catch-up */ }
+      }
+      results.push({ phone, ok: true, status: m?.prepaid ? "materialized_paid" : "materialized" });
     } catch (e) {
       results.push({ phone, ok: true, status: "staged", error: "materialize: " + (e instanceof Error ? e.message : "exception") });
     }
